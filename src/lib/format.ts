@@ -77,14 +77,37 @@ export function imageUrl(
   return `/img/${key}${preset ? `?p=${preset}&` : '?'}v=${IMAGE_VERSION}`;
 }
 
-/** Flattens to a single line - for meta descriptions and Telegram blurbs. */
-export function stripTags(html: string | null | undefined): string {
-  return (html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ',
 };
+
+/**
+ * Flattens to a single line of plain text - for meta descriptions, Telegram
+ * blurbs, the feed and the catalogue JSON.
+ *
+ * Plain text, entities included: the description is stored as HTML, and
+ * leaving "&amp;" in here meant every consumer escaped it a second time.
+ * Google's snippet for "A Translation & Commentary" read "A Translation
+ * &amp; Commentary", and a curly apostrophe came out as "&#8217;".
+ */
+export function stripTags(html: string | null | undefined): string {
+  return (html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (m, name: string) => {
+      const lower = name.toLowerCase();
+      if (lower.startsWith('#x')) return safeChar(Number.parseInt(lower.slice(2), 16)) ?? m;
+      if (lower.startsWith('#')) return safeChar(Number.parseInt(lower.slice(1), 10)) ?? m;
+      return ENTITIES[lower] ?? m;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A code point worth turning back into text: printable, and not a control. */
+function safeChar(code: number): string | null {
+  if (!Number.isFinite(code) || code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+  return String.fromCodePoint(code);
+}
 
 /**
  * Reverses the editor's text→HTML conversion, keeping paragraph breaks.

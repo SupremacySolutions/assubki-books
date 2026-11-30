@@ -389,7 +389,10 @@ const jsonLd = {
       }
     </nav>
 
-    <div class="grid gap-8 md:grid-cols-[minmax(0,340px)_1fr] md:gap-12 lg:gap-16">
+    {/* grid-cols-1 is minmax(0, 1fr): without it the one phone column grew to
+        fit the whole row of thumbnails, so a book with seven photos made the
+        page wider than the screen and the phone zoomed out to show it. */}
+    <div class="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,340px)_1fr] md:gap-12 lg:gap-16">
       <div>
         <div
           class="relative bg-white rounded-[var(--radius-card)] shadow-[var(--shadow-cover-detail),inset_5px_0_0_rgba(14,42,85,0.12)] aspect-[5/7] grid place-items-center overflow-hidden"
