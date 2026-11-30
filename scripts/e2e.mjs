@@ -8215,7 +8215,7 @@ async function multibuy() {
     'with the price, the crossed-out original and the saving');
 
   const search = await html(`/catalogue?q=${encodeURIComponent(nameOf)}`);
-  t.ok(search.includes('Multi-buy discounts available'), 'the catalogue card says multi-buy is available');
+  t.ok(/\d+\+? copies for £\d/.test(search), 'the catalogue card names the multi-buy offer');
 
   const basket = await json(`/api/basket?ids=${book.id}`);
   t.ok(basket.body.books?.[0]?.multibuy?.length === 2, 'the basket is told the offers');

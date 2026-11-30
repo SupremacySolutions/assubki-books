@@ -108,6 +108,8 @@ export interface BookRow {
   incoming_vague: string | null;
   incoming_month: string | null;
   cat_slugs: string | null;
+  /** One subject in words, for the card. See the query. */
+  subject_name: string | null;
 }
 
 export interface BookDetail extends BookRow {
@@ -207,7 +209,20 @@ const BOOK_SELECT = `
          i.image_key, i.width, i.height,
          (SELECT group_concat(c2.slug) FROM book_categories bc2
             JOIN categories c2 ON c2.id = bc2.category_id
-           WHERE bc2.book_id = b.id) AS cat_slugs
+           WHERE bc2.book_id = b.id) AS cat_slugs,
+         /*
+          * One plain subject for the card, in words rather than shelf codes.
+          * The deepest shelf wins (Hanafi Fiqh over Fiqh), and the umbrella
+          * shelves that say where a book is from or which course it is on
+          * rather than what it is about are passed over unless nothing else
+          * is left.
+          */
+         (SELECT c3.name FROM book_categories bc3
+            JOIN categories c3 ON c3.id = bc3.category_id
+           WHERE bc3.book_id = b.id
+           ORDER BY (c3.slug IN ('syllabus', 'uncategorised') OR c3.slug LIKE '%-books'),
+                    (length(c3.path) - length(replace(c3.path, '/', ''))) DESC, c3.sort
+           LIMIT 1) AS subject_name
     FROM books b
     /*
      * A choice shows its own photo - the green one - when the owner picked one,
@@ -1046,7 +1061,7 @@ export async function bookBySlug(slug: string): Promise<BookDetail | null> {
               (SELECT percent_off FROM sale_items
                 WHERE book_id = b.id
                   AND sale_id = (SELECT id FROM sales WHERE status = 'live')) AS sale_percent,
-              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs
+              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs, NULL AS subject_name
          FROM books b
          WHERE b.slug = ? AND b.status != 'archived' AND ${NOT_DELETED}
            /*
