@@ -915,3 +915,33 @@
   .buybar.is-added > div:first-child { display: none; }
   body:has(.buybar) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* The basket's Continue button rides just above the tab bar on a phone. */
+@media (max-width: 767.98px) {
+  .basketbar {
+    position: fixed;
+    inset: auto 0 calc(56px + env(safe-area-inset-bottom)) 0;
+    z-index: 39;
+    padding: 10px 16px;
+    background: var(--color-paper-raised);
+    border-top: 1px solid var(--color-rule-soft);
+    box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.45);
+  }
+  body.has-tabbar:has(.basketbar) { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+}
+
+/* Checkout's Back / Continue / Send on a phone: an action bar at the bottom. */
+@media (max-width: 767.98px) {
+  .checkoutbar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 40;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--color-paper-raised);
+    border-top: 1px solid var(--color-rule-soft);
+    box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.45);
+  }
+  .checkoutbar > #next,
+  .checkoutbar > #submit { flex: 1; justify-content: center; }
+  body:has(.checkoutbar) { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
