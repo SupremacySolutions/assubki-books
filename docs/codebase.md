@@ -102,7 +102,7 @@ Per-volume rather than a single "sets in stock" because after selling volumes
 1–2 out of three sets you hold two complete sets *and* three of volumes 3–4,
 and no single number says both.
 
-**Choices** (migration 0059) — one listing sold in colours, sizes, bindings or
+**Choices** (migration 0060) — one listing sold in colours, sizes, bindings or
 editions: the 13-line Mushaf in brown, burgundy, navy and green. The listing is
 the **parent**: title, photos, description, shelves, multi-buy offers and the
 channel post, and `choice_name` says what the choice is ("Colour"). Each choice
@@ -358,7 +358,7 @@ key never propagates; `IMAGE_VERSION` in the URL is what busts it.
 - **`setOptions` is the shop's view** and filters to live listings. The portal
   wants `setOptionsForOwner`, which does not. The same split for choices:
   `choicesFor(id)` and `choicesFor(id, true)`.
-- **A choice listing's `stock` is written by triggers** (0059): the sum of what
+- **A choice listing's `stock` is written by triggers** (0060): the sum of what
   its choices have free, so the catalogue, sorting and "in stock only" read it
   like any other listing. Never write it by hand, never hold it - checkout
   (`sellable`) and `booksByIds` refuse the parent, and a trigger aborts a hold

@@ -3,7 +3,7 @@
  *
  * A listing can be sold three ways - as one thing, in choices (colours, sizes,
  * bindings), or as a set of volumes bought whole or in parts. The data model
- * is in migration 0059; this is how the shop and the portal talk about it.
+ * is in migration 0060; this is how the shop and the portal talk about it.
  *
  * Pure, so the book page, the card, the portal and the API all say the same
  * thing about the same row.

@@ -8479,6 +8479,9 @@ async function choices() {
     part_1_name: 'Burgundy', part_1_from: '2', part_1_to: '2', part_1_price: '13.00',
     part_2_name: 'Green', part_2_from: '3', part_2_to: '3', part_2_price: '13.00',
   });
+  await db(`INSERT INTO book_images(book_id,image_key,sort)
+    SELECT id,'uploads/test-choice-green.webp',0 FROM books
+    WHERE set_id=(SELECT set_id FROM books WHERE id=${mushaf.id}) AND set_part=1 AND set_from=3`);
   const misbuilt = await html(`/admin/books/${mushaf.id}`);
   t.ok(misbuilt.includes('These are really choices'),
     'a set whose parts are one volume each is offered the way out');
@@ -8492,6 +8495,9 @@ async function choices() {
     'each part a colour, under the name the owner gave it');
   t.ok(converted.every((c) => c.stock === 2 && c.set_id === null && c.part === 1),
     'each with the shelf count of its volume, and out of the set');
+  const photo = await one(`SELECT i.book_id AS owner FROM books c JOIN book_images i ON i.id=c.choice_image_id
+    WHERE c.choice_of=${mushaf.id} AND c.choice_label='Green'`);
+  t.ok(photo?.owner === mushaf.id, 'the converted colour keeps its photo in the listing gallery');
   const whole = await one(`SELECT set_id, choice_name AS name, stock, volumes FROM books WHERE id = ${mushaf.id}`);
   t.ok(whole.set_id === null && whole.name === 'Colour' && whole.stock === 6 && whole.volumes === null,
     'and the "complete set" is now the listing, with the colours between them');

@@ -129,7 +129,7 @@ export {createCheckout,getOrder} from './src/lib/orders';
 export {receiveDelivery,fillClaims} from './src/lib/arrival';
 export {importLines} from './src/lib/shipments';
 export {createGroup,getGroup,setGroupLine} from './src/lib/group';
-export {expireOrders} from './src/lib/stock-release';
+export {flagLapsedReservations} from './src/lib/stock-release';
 export {pruneCompletedOrders,completedOrderCutoff} from './src/lib/order-retention';
 export {drainArrivalNotices,pendingNotices} from './src/lib/shipment-notify';
 export {drainStockAlerts,leaseAlert,alertFailed,alertSent} from './src/lib/stock-alerts';
@@ -500,7 +500,7 @@ async function test(name, fn) {
       reserved: 0,
     });
   });
-  await test('expiry cannot override concurrent payment or release another customer hold', async () => {
+  await test('the lapse sweep skips a paid reservation and preserves another customer hold', async () => {
     const s = shipment(),
       b = book(s, 2);
     const [o] = await order([b]);
@@ -509,13 +509,8 @@ async function test(name, fn) {
     await app.drainArrivalNotices(db, 'https://example.invalid');
     await app.confirm(request(o.ref, { payment_message: 'Test' }));
     sql(`UPDATE orders SET pay_by=unixepoch()-60 WHERE id=${o.id}`);
-    hook = async (q) => {
-      if (q.includes('ORDER BY o.id LIMIT 100')) {
-        hook = null;
-        await app.status(request(o.ref, { status: 'paid' }));
-      }
-    };
-    assert.equal((await app.expireOrders(db, true)).orders, 0);
+    await app.status(request(o.ref, { status: 'paid' }));
+    assert.equal(await app.flagLapsedReservations(db), 0);
     assert.equal(row(`SELECT status FROM orders WHERE id=${o.id}`).status, 'paid');
     assert.equal(row(`SELECT reserved FROM books WHERE id=${b}`).reserved, 1);
   });
@@ -649,12 +644,14 @@ async function test(name, fn) {
     assert.equal((await app.drainArrivalNotices(db, 'https://example.invalid')).failed, 1);
     globalThis.reservationTestEnv.EMAIL_DRY_RUN = '1';
     sql(`UPDATE orders SET pay_by=unixepoch()-60 WHERE id=${o.id}`);
-    assert.equal((await app.expireOrders(db, true)).orders, 0);
+    assert.equal(await app.flagLapsedReservations(db), 0);
     sql('UPDATE shipment_notices SET attempts=8,next_attempt_at=0');
     assert.equal((await app.drainArrivalNotices(db, 'https://example.invalid')).sent, 1);
     sql(`UPDATE orders SET pay_by=unixepoch()-60 WHERE id=${o.id}`);
-    assert.equal((await app.expireOrders(db, true)).orders, 1);
-    assert.equal(row(`SELECT reserved FROM books WHERE id=${b}`).reserved, 0);
+    assert.equal(await app.flagLapsedReservations(db), 1);
+    assert.equal(await app.flagLapsedReservations(db), 0);
+    assert.ok(row(`SELECT lapsed_at FROM orders WHERE id=${o.id}`).lapsed_at);
+    assert.equal(row(`SELECT reserved FROM books WHERE id=${b}`).reserved, 1);
   });
   await test('a legacy order spanning two shipments waits for both deliveries', async () => {
     const s1 = shipment(),
@@ -683,19 +680,14 @@ async function test(name, fn) {
     await app.status(request(o.ref, { status: 'paid' }));
     assert.equal(row(`SELECT MAX(have) n FROM book_set_stock WHERE set_id=${set}`).n, 0);
   });
-  await test('an extension made during expiry selection preserves the order and stock', async () => {
+  await test('the lapse sweep skips an extended reservation and preserves its stock', async () => {
     const b = book(null, 1);
     const [o] = await order([b]);
     await app.fillClaims(b, 1, crypto.randomUUID(), 0);
     await app.drainArrivalNotices(db, 'https://example.invalid');
     sql(`UPDATE orders SET pay_by=unixepoch()-60 WHERE id=${o.id}`);
-    hook = async (q) => {
-      if (q.includes('ORDER BY o.id LIMIT 100')) {
-        hook = null;
-        sql(`UPDATE orders SET pay_by=unixepoch()+604800 WHERE id=${o.id}`);
-      }
-    };
-    assert.equal((await app.expireOrders(db, true)).orders, 0);
+    sql(`UPDATE orders SET pay_by=unixepoch()+604800 WHERE id=${o.id}`);
+    assert.equal(await app.flagLapsedReservations(db), 0);
     assert.equal(row(`SELECT reserved FROM books WHERE id=${b}`).reserved, 1);
   });
   await test('two notice drainers cannot claim and send the same notice', async () => {

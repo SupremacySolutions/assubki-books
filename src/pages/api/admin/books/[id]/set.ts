@@ -93,7 +93,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       choice_name: string | null; choice_of: number | null;
     }>();
   if (!book) return new Response('No such listing', { status: 404 });
-  // A listing is sold one way. Colours are not volumes; see migration 0059.
+  // A listing is sold one way. Colours are not volumes; see migration 0060.
   if (book.choice_name || book.choice_of) {
     return new Response(null, { status: 302, headers: { Location: `/admin/books/${id}?e=ischoices` } });
   }
@@ -403,7 +403,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       /*
        * The name is the part's label in the picker, and its title is the
        * listing's with the name after it - what an order line needs to say
-       * which book was bought. See migration 0059.
+       * which book was bought. See migration 0060.
        */
       statements.push(
         env.DB.prepare(

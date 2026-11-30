@@ -18,7 +18,7 @@ export const prerender = false;
  * Selling one listing in choices: colours, sizes, bindings, editions.
  *
  * Each choice is an ordinary `books` row pointing at the listing (migration
- * 0059), the same decision the set builder made for parts: holds, the ledger,
+ * 0060), the same decision the set builder made for parts: holds, the ledger,
  * cancellation, the sweep and stock alerts keep working without learning what a
  * colour is. Unlike a set nothing is pooled - every choice has its own stock -
  * and the listing's own stock is their sum, kept by trigger.
@@ -255,9 +255,17 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         env.DB.prepare(
           `UPDATE books SET set_id = NULL, set_from = NULL, set_to = NULL, volumes = NULL,
                             set_part = 1, choice_of = ?2, choice_label = ?3, title = ?4,
-                            choice_sort = ?5, stock = ?6, updated_at = unixepoch()
+                            choice_sort = ?5, stock = ?6,
+                            choice_image_id = (SELECT id FROM book_images WHERE book_id = ?1
+                                                ORDER BY sort, id LIMIT 1), updated_at = unixepoch()
             WHERE id = ?1`,
         ).bind(p.id, id, label, choiceTitle(book.title, label), p.set_from, stock),
+        // The picker and photo editor both read the parent gallery.
+        env.DB.prepare(
+          `UPDATE book_images SET book_id = ?2,
+                  sort = sort + (SELECT COALESCE(MAX(sort), -1) + 1 FROM book_images WHERE book_id = ?2)
+            WHERE book_id = ?1`,
+        ).bind(p.id, id),
       );
     }
     statements.push(
