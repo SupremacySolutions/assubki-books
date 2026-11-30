@@ -8921,6 +8921,78 @@ async function invoices() {
   t.ok(outsiderInvoice.status !== 200, 'or open the owner\'s copy');
 }
 
+// ---------------------------------------------------------------------------
+async function pushNotifications() {
+  const t = suite('32. Order notifications');
+  const book = await makeBook({ stock: '6', price: '6.00' });
+  const o = await placeOrder(book.id, 'delivery');
+
+  const page = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(/data-push[\s\S]*?data-push-key="B/.test(page), 'a live order offers notifications, with the public key');
+  t.ok(/<section[^>]*data-push[^>]*hidden/.test(page), 'and keeps the offer hidden until the browser says it can');
+
+  const call = (body, type = 'application/json') =>
+    fetch(`${SITE}/api/orders/push`, {
+      method: 'POST',
+      headers: { ...ORIGIN, 'Content-Type': type, Accept: 'application/json' },
+      body: type === 'application/json' ? JSON.stringify(body) : new URLSearchParams(body).toString(),
+    });
+  // A real browser key and secret (RFC 8291's example), so validation passes on shape.
+  const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+  const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${o.ref}`;
+  const on = (ep = endpoint, k = keys) => ({ ref: o.ref, t: o.token, action: 'on', subscription: { endpoint: ep, keys: k } });
+  const rows = async () => db(`SELECT p.endpoint FROM push_subscriptions p JOIN orders o ON o.id = p.order_id WHERE o.ref = '${o.ref}'`);
+
+  t.ok((await call({ ...on(), t: 'not-the-token' })).status === 404, 'a wrong token turns nothing on');
+  t.ok((await call({ ref: o.ref, t: o.token, action: 'on' }, 'application/x-www-form-urlencoded')).status === 415,
+    'a form post is refused - it is JSON or nothing');
+  t.ok((await call(on('https://attacker.example/hook'))).status === 400,
+    'an endpoint that is not a push service is refused, so the shop cannot be made to POST anywhere');
+  t.ok((await call(on('http://fcm.googleapis.com/fcm/send/x'))).status === 400, 'and so is one over plain http');
+  t.ok((await call(on('https://fcm.googleapis.com:8443/fcm/send/x'))).status === 400, 'or on another port');
+  t.ok((await call(on(endpoint, { p256dh: 'short', auth: keys.auth }))).status === 400, 'a malformed browser key is refused');
+  t.ok((await rows()).length === 0, 'and none of that stored anything');
+
+  const first = await call(on());
+  const firstBody = await first.json().catch(() => ({}));
+  t.ok(first.status === 200 && firstBody.on === true, 'a valid subscription turns notifications on');
+  await call(on());
+  t.ok((await rows()).length === 1, 'subscribing twice from one browser keeps one row');
+
+  // A handful of browsers per order, and no more.
+  const codes = [];
+  for (let i = 0; i < 9; i++) codes.push((await call(on(`${endpoint}-${i}`))).status);
+  t.ok((await rows()).length === 8 && codes.includes(429), 'an order follows at most eight browsers');
+
+  // The owner confirms: every following browser is told (a dry run here).
+  await admin(`/api/admin/orders/${o.ref}/confirm`, { postage: '3.95' });
+  await new Promise((r) => setTimeout(r, 800));
+  const log = process.env.E2E_SERVER_LOG ? readFileSync(process.env.E2E_SERVER_LOG, 'utf8') : '';
+  t.ok(log.includes(`[push dry run] ${o.ref} -> 8 browser(s): Your order is confirmed`),
+    'confirming the order sends a notification to every browser following it');
+
+  await admin(`/api/admin/orders/${o.ref}/message`, { body: 'Your second volume is in too.' });
+  await new Promise((r) => setTimeout(r, 800));
+  const after = process.env.E2E_SERVER_LOG ? readFileSync(process.env.E2E_SERVER_LOG, 'utf8') : '';
+  t.ok(after.includes(`[push dry run] ${o.ref} -> 8 browser(s): A message from the shop | Your second volume is in too.`),
+    'and so does a message from the shop');
+
+  const off = await call({ ref: o.ref, t: o.token, action: 'off', endpoint });
+  t.ok(off.status === 200 && !(await rows()).some((r) => r.endpoint === endpoint), 'turning it off removes that browser');
+  t.ok((await call({ ref: o.ref, t: o.token, action: 'off', endpoint: 'https://attacker.example/x' })).status === 400,
+    'and off is held to the same list of push services');
+
+  await admin(`/api/admin/orders/${o.ref}/status`, { status: 'cancelled' });
+  t.ok((await call(on(`${endpoint}-late`))).status === 409, 'a finished order takes no new subscriptions');
+  const done = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(!done.includes('data-push-toggle'), 'and stops offering them');
+
+  const sw = await get('/sw.js');
+  const swText = await sw.text();
+  t.ok(sw.status === 200 && swText.includes("addEventListener('push'") && !swText.includes("addEventListener('fetch'"),
+    'the service worker shows notifications and never serves pages from a cache');
+}
+
 const SUITES = [
   ['catalogue', publicCatalogue, true], ['legacy', legacyUrls, false],
   ['validation', validation, true], ['stock', stockAndHolds, true],
@@ -8949,6 +9021,7 @@ const SUITES = [
   ['choices', choices, true],
   ['preorders', preorders, true],
   ['invoices', invoices, true],
+  ['push', pushNotifications, true],
   ['integrity', integrity, true],
 ];
 

@@ -44,6 +44,7 @@ import {
 } from './order-status';
 import { lineSummary } from './amend';
 import { getSetting } from './settings';
+import { pushToOrder } from './push';
 
 export interface PlacedInput {
   order: CreatedOrder;
@@ -452,6 +453,13 @@ export async function notifyOrderConfirmed(
     input.telegramChatId && botConfigured()
       ? sendMessage(input.telegramChatId, confirmedTelegram(input))
       : Promise.resolve(false),
+    pushToOrder(input.ref, {
+      title: `Your order is confirmed · ${input.ref}`,
+      body: input.cashPayment
+        ? `The total is ${price(input.totalPence)}, paid in cash. Tap to see what happens next.`
+        : `The total is ${price(input.totalPence)}. Tap for how to pay.`,
+      url: `${input.origin}/order?ref=${input.ref}&t=${input.token}`,
+    }),
   ]);
 
   return {
@@ -582,6 +590,7 @@ export async function notifyOrderAmended(
     input.telegramChatId && botConfigured()
       ? sendMessage(input.telegramChatId, telegram)
       : Promise.resolve(false),
+    pushToOrder(input.ref, { title: copy.subject, body: copy.line, url: link }),
   ]);
 
   const sent = {
@@ -726,6 +735,7 @@ export async function notifyBooksAdded(
     input.telegramChatId && botConfigured()
       ? sendMessage(input.telegramChatId, telegram)
       : Promise.resolve(false),
+    pushToOrder(input.ref, { title: copy.subject, body: copy.line, url: link }),
   ]);
 
   const sent = {
@@ -959,6 +969,7 @@ export async function notifyCancelDeclined(input: {
             (input.note ? `\n\n${esc(input.note)}` : ''),
         )
       : Promise.resolve(false),
+    pushToOrder(input.ref, { title: `Your order stands · ${input.ref}`, body: line, url: link }),
   ]);
 }
 
@@ -1119,6 +1130,11 @@ async function sendStatusChange(input: {
             (copy.trackingLink ? `\n\n${mdLink('Track it here', copy.trackingLink)}` : ''),
         )
       : Promise.resolve(false),
+    pushToOrder(input.ref, {
+      title: heading,
+      body: copy.line + (paidLine ? ` ${paidLine}` : ''),
+      url: link,
+    }),
   ]);
 }
 
@@ -1365,6 +1381,11 @@ async function tellCustomer(input: {
    * three answers in a row arrived as one, cut at 140 characters, and the
    * customer was left asking "?" into a chat that had stopped answering.
    */
+  // Every message, not only the first in half an hour: the debounce below is
+  // there for the email allowance, and a notification costs nothing. The
+  // newest one replaces the last on the lock screen anyway.
+  await pushToOrder(input.ref, { title: heading, body: line, url: `${link}#thread` });
+
   let delivered = false;
 
   if (input.telegramChatId && botConfigured()) {

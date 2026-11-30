@@ -57,6 +57,10 @@ if (mode === 'status' || mode === 'stop') {
     vars.TELEGRAM_CHANNEL_ID !== shipped.TELEGRAM_CHANNEL_ID;
   const telegramDry = ownChannel && vars.TELEGRAM_DRY_RUN === '0' ? '0' : '1';
   if (mode === 'dev') {
+    // A private push key locally would send real notifications to real phones.
+    if (vars.VAPID_PRIVATE_KEY && vars.PUSH_DRY_RUN !== '1') {
+      throw new Error('Set PUSH_DRY_RUN=1 in .dev.vars, or remove VAPID_PRIVATE_KEY, before local development.');
+    }
     if (vars.EMAIL_DRY_RUN !== '1' || vars.TELEGRAM_DRY_RUN !== '1') {
       if (telegramDry === '1') throw new Error('Set EMAIL_DRY_RUN=1 and TELEGRAM_DRY_RUN=1 in .dev.vars before local development.');
     }
@@ -77,7 +81,7 @@ if (mode === 'status' || mode === 'stop') {
     const job = mode === 'dev'
       ? managed(process.execPath, [resolve('scripts/astro-foreground.mjs'), ...args])
       : managed(wrangler, ['dev', '--local', '--ip', '127.0.0.1', '--port', process.env.PORT || (mode === 'sweep' ? '4322' : '4321'), '--inspector-port', '0',
-        '--var', 'EMAIL_DRY_RUN:1', '--var', `TELEGRAM_DRY_RUN:${telegramDry}`,
+        '--var', 'EMAIL_DRY_RUN:1', '--var', `TELEGRAM_DRY_RUN:${telegramDry}`, '--var', 'PUSH_DRY_RUN:1',
         ...(mode === 'sweep' ? ['-c', 'workers/expire-holds/wrangler.jsonc', '--persist-to', resolve('.wrangler/state'), '--test-scheduled'] : []), ...args]);
     const dispose = shutdownHooks(job.stop);
     try { process.exitCode = await job.exited; }

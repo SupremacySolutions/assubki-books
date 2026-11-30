@@ -27,6 +27,7 @@ import { markRead, thread, threadOpen } from '../../lib/messages';
 import { takePublicAction } from '../../lib/public-throttle';
 import { readForm } from '../../lib/request-body';
 import QRCode from 'qrcode';
+import { pushPublicKey } from '../../lib/push';
 
 const params = Astro.url.searchParams;
 let ref = params.get('ref')?.trim() ?? '';
@@ -301,6 +302,11 @@ const telegramLinked = Boolean(order?.telegram_chat_id);
 // Whether the page asks them to connect Telegram at all: only while the order
 // is still waiting on a reply, and only if the chat is not already linked.
 const offerTelegram = Boolean(telegramLink) && awaitingReply && !telegramLinked;
+
+// Notifications: offered on any order that can still change, once the shop has
+// a key to send them with.
+const pushKey = pushPublicKey();
+const offerPush = Boolean(order && pushKey && threadOpen(order.status));
 
 // The QR code is the way in for someone reading this on a desktop, where
 // tapping the link does nothing. Drawn only when the invitation is actually on
@@ -671,6 +677,31 @@ if (offerTelegram && telegramLink) {
             >
               Connect
             </a>
+            </div>
+          </section>
+        )}
+
+        {/* Notifications on this phone or computer, for people who use neither
+            Telegram nor their inbox much. Hidden until the script has checked
+            the browser can do it: offering a button that cannot work is worse
+            than not offering it. On an iPhone, Safari can only do it from a
+            Home Screen app, so there it explains that instead. */}
+        {offerPush && (
+          <section
+            data-push
+            data-push-key={pushKey}
+            data-ref={order.ref}
+            data-t={token}
+            hidden
+            class="mt-3 flex items-start gap-3 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-left"
+          >
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-navy)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+            <div class="flex-1 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+              <p class="flex-1 min-w-[12rem] text-[14.5px] text-[var(--color-ink-soft)] leading-snug" aria-live="polite">
+                <span class="block font-medium text-[var(--color-ink)]" data-push-title>Get a notification when this order changes</span>
+                <span data-push-note>No app needed - it arrives like a message.</span>
+              </p>
+              <button type="button" data-push-toggle hidden class="btn btn-primary !py-2 !px-4 !text-[14px]">Turn on</button>
             </div>
           </section>
         )}
@@ -1326,6 +1357,7 @@ if (offerTelegram && telegramLink) {
   <script>
     import '../../scripts/thread.ts';
     import '../../scripts/reorder.ts';
+    import '../../scripts/order-push.ts';
   </script>
 
   {/* Connecting happens inside the Telegram app, so this page never learns of

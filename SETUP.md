@@ -130,6 +130,33 @@ not decorative choices.
 
 ---
 
+## 5. Order notifications (Web Push)
+
+Customers can press **Turn on** on their order page to get a phone or browser
+notification when the order changes or the shop writes to them. Nothing to sign
+up for: the shop signs its own messages with a VAPID key pair.
+
+The public half is `VAPID_PUBLIC_KEY` in `wrangler.jsonc`. The private half is a
+secret:
+
+```bash
+npx wrangler secret put VAPID_PRIVATE_KEY
+```
+
+It is the base64url `d` value of the P-256 key whose public point is
+`VAPID_PUBLIC_KEY`. Until it is set the order page still offers the button and
+subscriptions are stored, but nothing is sent. Replacing the pair stops every
+existing subscription working, so rotate both together and only on purpose.
+
+Locally, `PUSH_DRY_RUN=1` logs what would be sent; preview and the E2E suite
+force it. Do not put the private key in `.dev.vars` without it.
+
+On iPhone and iPad, Safari only allows notifications for sites added to the
+Home Screen (iOS 16.4 and later); the order page says so there instead of
+offering a button that cannot work.
+
+---
+
 ## Checking it worked
 
 The portal's **Settings** page reports what is connected, and the **Dashboard**

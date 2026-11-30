@@ -17,7 +17,13 @@
   // gone. Not secrets - they name the account and database, they do not open
   // them. The token that does is set with `wrangler secret put`.
   "CLOUDFLARE_ACCOUNT_ID": "a7bafdf9f1a31187a2c073c6a1dc059e",
-  "D1_DATABASE_ID": "efc0b55d-885f-44cb-9baf-a4431bb169ce"
+  "D1_DATABASE_ID": "efc0b55d-885f-44cb-9baf-a4431bb169ce",
+  // Order notifications (src/lib/push.ts). The public half of the shop's VAPID
+  // key pair, which every browser is given when it subscribes; the private half
+  // is set with `wrangler secret put VAPID_PRIVATE_KEY`. Changing this key
+  // orphans every existing subscription, so rotate both together, deliberately.
+  "VAPID_PUBLIC_KEY": "BJ9vaC50tAy053i_QVYlAnIXZ_2Jj19V1-ayYTQJdqmoYvAvxAQV1PyrFY5hMzQiPZN6J7NONNnjB4US2zZDBCg",
+  "VAPID_SUBJECT": "https://assubkibooks.co.uk"
 },
 
   "assets": {
