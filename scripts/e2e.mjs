@@ -6108,6 +6108,72 @@ async function languages() {
   t.ok(foundArabic.includes(arabic.title), 'and by its Arabic one, as before');
 
   /*
+   * However the Arabic is spelled (migration 0059).
+   *
+   * On the live shop "أصول الشاشي" found nothing and "اصول الشاشي" found three
+   * books: the index read أ and ا as different letters, split words at every
+   * vowel mark, and could not reach "الهداية" from "هداية". The fixture is
+   * stored the awkward way - hamza, pointing, tatweel - and searched the ways
+   * people type it. The tag keeps the search to this one book.
+   */
+  const tag = Math.random().toString(36).slice(2, 7);
+  const authorTag = Math.random().toString(36).slice(2, 7);
+  const pointed = await makeBook({
+    title_ar: `أُصُولُ الهِدايَة كـتـاب ${tag}`,
+    title_ur: '',
+    author_ar: `الإمام ${authorTag}`,
+  });
+  const stored = await one(`SELECT title_ar, author_ar FROM books WHERE id = ${pointed.id}`);
+  t.ok(stored.title_ar === `أُصُولُ الهِدايَة كتاب ${tag}`,
+    'tatweel is taken out on save, and the pointing kept');
+  t.ok(stored.author_ar === `الإمام ${authorTag}`, 'the Arabic author is saved from the portal form');
+  for (const typed of [`اصول ${tag}`, `أصول ${tag}`, `هداية ${tag}`, `الهدايه ${tag}`, `كتاب ${tag}`]) {
+    const found = await html('/catalogue?q=' + encodeURIComponent(typed));
+    t.ok(found.includes(pointed.title), `"${typed}" finds a book stored as "${stored.title_ar}"`);
+  }
+  const byAuthor = await html('/catalogue?q=' + encodeURIComponent(`امام ${authorTag}`));
+  t.ok(byAuthor.includes(pointed.title), 'and the Arabic author finds it too');
+  const suggested = await (await get(`/api/search/suggest?q=${encodeURIComponent(`اصول ${tag}`)}`)).json();
+  t.ok(suggested.results.some((r) => r.title === pointed.title),
+    'the search box suggests it as the hamza-less spelling is typed');
+
+  /* Where Google reads a page: its heading, its picture and its data. */
+  const pointedSlug = (await one(`SELECT slug FROM books WHERE id = ${pointed.id}`)).slug;
+  const pointedPage = await html(`/book/${pointedSlug}`);
+  const h1 = (pointedPage.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) ?? [])[1] ?? '';
+  t.ok(h1.includes(stored.title_ar) && h1.includes(pointed.title),
+    'the page heading carries the Arabic title beside the English one');
+  const ld = [...pointedPage.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+    .map((m) => { try { return JSON.parse(m[1]); } catch { return null; } })
+    .find((o) => Array.isArray(o?.['@type']) && o['@type'].includes('Book'));
+  t.ok(Array.isArray(ld?.alternateName) && ld.alternateName.includes(stored.title_ar),
+    'structured data names the book by its Arabic title');
+  t.ok(ld?.author?.alternateName === stored.author_ar, 'and its author by the Arabic name');
+  const pointedTitle = (pointedPage.match(/<title>([^<]*)<\/title>/) ?? [])[1] ?? '';
+  t.ok(pointedTitle.includes(stored.author_ar), 'the title tag carries the Arabic author');
+
+  /*
+   * Two listings under one title compete for one search. The page names what
+   * tells them apart, and the portal lists the pair for the owner to settle.
+   */
+  const twinTitle = `E2E twin ${tag}`;
+  const twinA = await makeBook({ title: twinTitle, title_ar: `توأم ${tag}`, publisher: 'Press A' });
+  const twinB = await makeBook({ title: twinTitle, title_ar: `توأم ${tag}`, publisher: 'Press B' });
+  const titleOf = async (id) => {
+    const slug = (await one(`SELECT slug FROM books WHERE id = ${id}`)).slug;
+    return ((await html(`/book/${slug}`)).match(/<title>([^<]*)<\/title>/) ?? [])[1] ?? '';
+  };
+  const [tagA, tagB] = [await titleOf(twinA.id), await titleOf(twinB.id)];
+  t.ok(tagA.includes('Press A') && tagB.includes('Press B') && tagA !== tagB,
+    'two listings with one title get title tags that tell them apart');
+  const solo = await titleOf(pointed.id);
+  t.ok(!solo.includes('Test Press'), 'a book with no namesake keeps its title tag as it was');
+  const dashboard = await html('/admin');
+  t.ok(dashboard.includes('Same title, more than one listing') &&
+       dashboard.includes(`/admin/books/${twinA.id}`) && dashboard.includes(`/admin/books/${twinB.id}`),
+    'the portal lists the pair');
+
+  /*
    * The owner asks the same question of a wider set. His list is every
    * listing, drafts and archived included - which is the point of a portal -
    * so it is counted against that rather than against the live shop.

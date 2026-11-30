@@ -16,6 +16,8 @@ interface Props {
    * has fetched the picture, and draws it large rather than as a thumbnail.
    */
   imageSize?: { width: number; height: number } | null;
+  /** What the picture shows, when the page title alone does not say it all. */
+  imageAlt?: string | null;
   noindex?: boolean;
   /** Off on the home page, whose hero carries the search. */
   headerSearch?: boolean;
@@ -27,6 +29,7 @@ const {
   description = SITE.tagline,
   image = null,
   imageSize = null,
+  imageAlt = null,
   noindex = false,
   headerSearch = true,
   wide = false,
@@ -75,7 +78,7 @@ const ogType = !image || /[?&]p=share\b|\.jpe?g(\?|$)/.test(image) ? 'image/jpeg
         <meta property="og:image:height" content={String(ogSize.height)} />
       </>
     )}
-    <meta property="og:image:alt" content={image ? (title ?? SITE.name) : `${SITE.name} - ${SITE.tagline}`} />
+    <meta property="og:image:alt" content={image ? (imageAlt ?? title ?? SITE.name) : `${SITE.name} - ${SITE.tagline}`} />
     <meta property="og:locale" content="en_GB" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />

@@ -10,6 +10,21 @@ import { imageUrl } from '../lib/format';
 /** `imageUrl` carries `&` between its parameters, which XML will not take bare. */
 const xml = (value: string) => value.replace(/&/g, '&amp;');
 
+/**
+ * When the book page itself last changed, for every book at once.
+ *
+ * `lastmod` follows a listing's own edits, but a change to the page template
+ * changes every page without touching a row - and Google re-reads a page
+ * sooner when its sitemap says it changed. Bump this when a release changes
+ * what every book page says to a search engine. It is not `updated_at`
+ * because that also orders the portal's "recently edited" list and decides
+ * whether a channel post is out of date (admin/books/[id].astro).
+ *
+ * 2026-11-30: the Arabic title moved into the page heading and the cover's
+ * description, and the Arabic author joined the title tag.
+ */
+const BOOK_PAGE_REVISION = Date.UTC(2026, 10, 30) / 1000;
+
 export const GET: APIRoute = async ({ site, url }) => {
   const origin = (site ?? new URL(url.origin)).origin;
 
@@ -50,7 +65,7 @@ export const GET: APIRoute = async ({ site, url }) => {
    * newest book's date: they list the catalogue, so they genuinely change when
    * it does.
    */
-  const newest = Math.max(0, ...books.results.map((b) => b.updated_at));
+  const newest = Math.max(BOOK_PAGE_REVISION, ...books.results.map((b) => b.updated_at));
   const day = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
 
   const entry = (loc: string, lastmod: number, image?: string | null) =>
@@ -79,7 +94,11 @@ export const GET: APIRoute = async ({ site, url }) => {
       entry(`/preorders/${p.slug}`, p.updated_at, imageUrl(p.image_key, 'detail')),
     ),
     ...books.results.map((b) =>
-      entry(`/book/${b.slug}`, b.updated_at, imageUrl(b.image_key, 'detail')),
+      entry(
+        `/book/${b.slug}`,
+        Math.max(b.updated_at, BOOK_PAGE_REVISION),
+        imageUrl(b.image_key, 'detail'),
+      ),
     ),
     '</urlset>',
   ].join('\n');
