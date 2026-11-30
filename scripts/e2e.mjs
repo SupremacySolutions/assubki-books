@@ -712,7 +712,7 @@ async function orderPageAndLookup() {
   t.ok(old.status === 301 && old.headers.get('location')?.includes(`/order?ref=${o.ref}`),
     'the old URL still works, via a redirect');
 
-  t.ok((await html('/order')).includes('Look up your order'), 'with no query it shows the form');
+  t.ok((await html('/order')).includes('Find an order'), 'with no query it shows the form');
 
   const found = await fetch(`${SITE}/api/orders/lookup`, {
     method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -739,7 +739,8 @@ async function orderPageAndLookup() {
 
   const journey = await html(`/order?ref=${o.ref}&t=${o.token}`);
   t.ok(journey.includes('Request received'), 'the journey shows the first step');
-  t.ok(journey.includes('in progress'), 'and marks where the order currently sits');
+  // The current step is named as what is happening now, not "<done thing> in progress".
+  t.ok(journey.includes('Checking your books and working out the total'), 'and marks where the order currently sits');
 
   // Tracking belongs to a posted order only.
   await admin(`/api/admin/orders/${o.ref}/confirm`, { postage: '3.95' });
@@ -779,7 +780,9 @@ async function orderHistory() {
   t.ok(found.includes(first.ref), 'a reference and its email open the order');
   t.ok(found.includes('Your other orders') && found.includes(second.ref),
     'and list everything else that customer has ordered');
-  t.ok(found.includes('data-reorder'), 'with a way to order it all again');
+  // "Order these again" waits until an order is finished: on one placed a
+  // moment ago it only invited a duplicate.
+  t.ok(!found.includes('data-reorder'), 'with no "order again" while the order is still open');
 
   const wrong = await lookup({ ref: first.ref, email: 'someone@else.example' });
   t.ok(!wrong.includes(second.ref) && !wrong.includes('Your other orders'),
@@ -4799,7 +4802,7 @@ async function botAndOptIn() {
   const fresh = () => `e2e-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
   const invited = await placeOrder(book.id, 'delivery', { email: fresh() });
-  t.ok((await html(`/order?ref=${invited.ref}&t=${invited.token}`)).includes('Connect Telegram'),
+  t.ok((await html(`/order?ref=${invited.ref}&t=${invited.token}`)).includes('data-connect-telegram'),
     'an unanswered order is invited to connect Telegram');
 
   // --- the invitation gives way to a confirmation ---------------------------
@@ -4814,7 +4817,7 @@ async function botAndOptIn() {
   const linkUrl = `/order?ref=${link.ref}&t=${link.token}`;
   const beforeRaw = await html(linkUrl);
   const beforeLink = visibleText(beforeRaw);
-  t.ok(beforeLink.includes('Get your payment details on Telegram'), 'before connecting, the invitation is shown');
+  t.ok(beforeLink.includes('on Telegram') && beforeLink.includes('Connect this order'), 'before connecting, the invitation is shown');
 
   // Following the link in place lost the order page for anyone without
   // Telegram on that device, which on a laptop is most people.
@@ -8557,7 +8560,9 @@ async function preorders() {
     t.ok(apiShut.status === 302 || apiShut.status === 403, 'and so is saving one');
 
     const home = await html('/');
-    t.ok(home.includes('href="/preorders"'), 'the header has a Pre-order tab');
+    // Pre-orders sit under "Coming soon", which opens on shipments with a tab across.
+    t.ok(home.includes('>Coming soon<') && (await html('/shipments')).includes('href="/preorders"'),
+      'the header reaches pre-orders through Coming soon');
 
     const draft = await save({ price: '' });
     t.ok(draft.id > 0 && draft.location.includes('saved=1'), 'the owner can create a pre-order');
