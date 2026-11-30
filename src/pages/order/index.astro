@@ -367,8 +367,8 @@ if (offerTelegram && telegramLink) {
           </div>
         )}
 
-        <div class="flex items-start justify-center gap-4 text-center">
-          <div class:list={['shrink-0 mt-1 grid place-items-center w-11 h-11 rounded-full', dropped ? 'bg-[var(--color-rule)]/60 text-[var(--color-ink-soft)]' : status.tone === 'wait' ? 'bg-[#f6efdc] text-[var(--color-brass)]' : 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]']} aria-hidden="true">
+        <div class="flex items-center gap-3.5">
+          <div class:list={['shrink-0 grid place-items-center w-11 h-11 rounded-full', dropped ? 'bg-[var(--color-rule)]/60 text-[var(--color-ink-soft)]' : status.tone === 'wait' ? 'bg-[#f6efdc] text-[var(--color-brass)]' : 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]']} aria-hidden="true">
             {stateIcon === 'clock' && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>}
             {stateIcon === 'card' && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M3 10h18M7 15h3" /></svg>}
             {stateIcon === 'van' && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z" /><circle cx="7" cy="17.5" r="1.6" /><circle cx="17.5" cy="17.5" r="1.6" /></svg>}
@@ -620,7 +620,7 @@ if (offerTelegram && telegramLink) {
             thing on this page the customer came back for. It used to sit below
             the timeline in the quietest card on the page. */}
         {showTracking && (
-          <div class="mt-6 p-5 bg-white border border-[var(--color-navy)]/25 rounded-[3px] text-center">
+          <div class="mt-6 p-5 bg-white border border-[var(--color-navy)]/25 rounded-[3px]">
             <p class="eyebrow">
               {order.postage_provider && order.postage_provider !== 'Other'
                 ? `Tracking · ${order.postage_provider}`
@@ -645,10 +645,11 @@ if (offerTelegram && telegramLink) {
         )}
 
         {offerTelegram && telegramLink && (
-          <section class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-left">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="#229ED9" class="shrink-0"><path d="M21.7 3.4 18.4 20c-.25 1.17-.92 1.46-1.87.91l-5.14-3.79-2.48 2.39c-.27.27-.5.5-1.03.5l.37-5.23 9.52-8.6c.41-.37-.09-.58-.64-.21L5.36 13.5.28 11.91c-1.1-.34-1.12-1.1.23-1.63L20.4 2.54c.93-.34 1.74.21 1.3.86Z" /></svg>
+          <section class="mt-5 flex items-start gap-3 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-left">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="#229ED9" class="shrink-0 mt-0.5"><path d="M21.7 3.4 18.4 20c-.25 1.17-.92 1.46-1.87.91l-5.14-3.79-2.48 2.39c-.27.27-.5.5-1.03.5l.37-5.23 9.52-8.6c.41-.37-.09-.58-.64-.21L5.36 13.5.28 11.91c-1.1-.34-1.12-1.1.23-1.63L20.4 2.54c.93-.34 1.74.21 1.3.86Z" /></svg>
             {/* One quiet row. It was a large panel above the progress that
                 still offered to "send the total" after it had been sent. */}
+            <div class="flex-1 flex flex-wrap items-center gap-x-4 gap-y-2.5">
             <p class="flex-1 min-w-[12rem] text-[14.5px] text-[var(--color-ink-soft)] leading-snug">
               <span class="block font-medium text-[var(--color-ink)]">
                 {order.status === 'requested'
@@ -670,7 +671,7 @@ if (offerTelegram && telegramLink) {
             >
               Connect
             </a>
-
+            </div>
           </section>
         )}
 
@@ -734,7 +735,7 @@ if (offerTelegram && telegramLink) {
             already says what happened, and this said it a second time. */}
         {!dropped && (
           <section class="mt-8">
-            <h2 class="eyebrow mb-4 text-center">Progress</h2>
+            <h2 class="eyebrow mb-4 ">Progress</h2>
             <OrderJourney order={order} />
           </section>
         )}
@@ -742,7 +743,7 @@ if (offerTelegram && telegramLink) {
         {/* Asking again is the useful thing after a cancel or a lapse, so it
             sits right under the status rather than at the foot of the page. */}
         {dropped && order.items.some((i) => i.slug) && (
-          <div class="mt-5 text-center">
+          <div class="mt-5">
             <button
               type="button"
               class="btn btn-primary"
@@ -755,7 +756,7 @@ if (offerTelegram && telegramLink) {
         )}
 
         <section class="mt-9">
-          <h2 class="eyebrow mb-3 text-center">What you asked for</h2>
+          <h2 class="eyebrow mb-3 ">What you asked for</h2>
 
           {/* Said before the list, not after it: this is the explanation for
               why the list below does not match the message in their inbox. */}
@@ -979,7 +980,7 @@ if (offerTelegram && telegramLink) {
           */}
         {history.length > 1 && (
           <section class="mt-10">
-            <h2 class="eyebrow mb-3 text-center">Your other orders</h2>
+            <h2 class="eyebrow mb-3 ">Your other orders</h2>
             <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
               {history.filter((o) => o.ref !== order.ref).map((o) => (
                 <li>
@@ -1023,7 +1024,7 @@ if (offerTelegram && telegramLink) {
           * that has since gone is simply not added.
           */}
         {finished && !dropped && order.items.some((i) => i.slug) && (
-          <div class="mt-8 text-center">
+          <div class="mt-8">
             <button
               type="button"
               class="btn btn-ghost"
@@ -1149,7 +1150,7 @@ if (offerTelegram && telegramLink) {
           </div>
         )}
 
-        <div class="mt-10 border-t border-[var(--color-rule)] pt-6 text-center">
+        <div class="mt-10 border-t border-[var(--color-rule)] pt-6">
           <p class="text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
             Keep this page - it updates as we work through your request, and anything you
             send us is on it. Quote{' '}
@@ -1161,9 +1162,9 @@ if (offerTelegram && telegramLink) {
               should not be pushed onto a web page. Below the thread rather
               than beside it, so the box on the page is the obvious first move
               and this is the alternative for people who prefer it. */}
-          {/* Centred under the centred paragraph above them; flush left they
-              looked dropped from somewhere else on a phone. */}
-          <div class="mt-4 flex flex-wrap items-start justify-center gap-3">
+          {/* Flush left like everything else on the page: the centred block
+              here was the one part of a left-aligned page that was not. */}
+          <div class="mt-4 flex flex-wrap items-start gap-3">
             <MessageUs subject={`Order ${order.ref}`} />
             <a href="/catalogue" class="btn btn-ghost">Keep browsing</a>
           </div>
@@ -1185,7 +1186,7 @@ if (offerTelegram && telegramLink) {
         )}
       </div>
     ) : (
-      <div class="mx-auto max-w-md py-10 text-center md:py-16">
+      <div class="mx-auto max-w-md py-8 sm:text-center md:py-16">
         {/* Orders opened on this device, listed by your-orders.ts - no
             account, nothing sent anywhere. Hidden when there are none. */}
         <section data-your-orders hidden class="mb-10 text-left">
@@ -1197,7 +1198,7 @@ if (offerTelegram && telegramLink) {
           <ul data-your-orders-list class="mt-4 grid gap-2.5"></ul>
         </section>
 
-        <div class="mb-5 flex justify-center text-[var(--color-wash)]">
+        <div class="mb-5 hidden sm:flex justify-center text-[var(--color-wash)]">
           <Rosette size={40} />
         </div>
 
@@ -1283,9 +1284,9 @@ if (offerTelegram && telegramLink) {
             </p>
           )}
 
-          <div class="text-center pt-1">
-        <button type="submit" class="btn btn-primary">Look up order</button>
-      </div>
+          <div class="pt-1 sm:text-center">
+            <button type="submit" class="btn btn-primary w-full justify-center sm:w-auto">Look up order</button>
+          </div>
         </form>
 
         <p class="mt-8 pt-6 border-t border-[var(--color-rule)] text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
