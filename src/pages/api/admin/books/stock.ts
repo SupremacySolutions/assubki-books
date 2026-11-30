@@ -4,6 +4,7 @@ import { setStock } from '../../../../lib/admin-db';
 import { forgetHomeRows } from '../../../../lib/db';
 import { tellWaiting } from '../../../../lib/stock-alerts';
 import { readForm } from '../../../../lib/request-body';
+import { env } from 'cloudflare:workers';
 
 export const prerender = false;
 
@@ -16,6 +17,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   if (!Number.isInteger(id) || !Number.isInteger(stock) || stock < 0) {
     return new Response('Bad request', { status: 400 });
+  }
+
+  /*
+   * A listing in choices has no stock of its own to set: the figure is the
+   * colours' total, kept by trigger, and writing it would be overwritten on the
+   * next sale. Each colour is counted on the listing's page.
+   */
+  const row = await env.DB.prepare('SELECT choice_name FROM books WHERE id = ?')
+    .bind(id)
+    .first<{ choice_name: string | null }>();
+  if (row?.choice_name) {
+    return new Response(null, { status: 302, headers: { Location: `/admin/books/${id}?e=perchoice#s-selling` } });
   }
 
   await setStock(id, stock, 'quick edit in portal');

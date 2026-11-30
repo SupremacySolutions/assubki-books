@@ -88,7 +88,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
     import { readGroup, leaveGroup, escapeHtml } from '../scripts/group.ts';
     // The same rules the server applies, so the two cannot drift apart.
     import { wireCheckoutForm } from '../scripts/checkout-form.ts';
-    import { lineCost, type Offer } from '../lib/multibuy';
+    import { groupSavings, type Offer } from '../lib/multibuy';
 
     const gbp = (p: number) => `£${(p / 100).toFixed(2)}`;
 
@@ -210,6 +210,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
           id: number; title: string; pricePence: number; available: number;
           reservable?: number; expected?: string | null; salePercent?: number; shipmentId?:number|null;
           multibuy?: Offer[];
+          multibuyGroup?: number | null;
         }[];
       };
       const books = payload.books;
@@ -222,6 +223,17 @@ import CheckoutFields from '../components/CheckoutFields.astro';
       list.innerHTML = '';
       let subtotal = 0;
 
+      // Colours of one listing count together for multi-buy, as at checkout.
+      const ckSavings = groupSavings(
+        books.map((b) => ({
+          key: b.id,
+          qty: Math.max(0, planBasketLine(b, basket[String(b.id)] ?? 0).qty),
+          unitPence: ckSalePence(b),
+          offers: b.multibuy ?? [],
+          group: b.multibuyGroup ?? null,
+        })),
+      );
+
       for (const book of books) {
         const {qty} = planBasketLine(book,basket[String(book.id)]??0);
         if (qty !== basket[String(book.id)]) setQty(book.id,qty);
@@ -231,7 +243,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         }
         subtotal += ckSalePence(book) * qty;
         ckFullPrice += book.pricePence * qty;
-        const lineNow = lineCost(qty, ckSalePence(book), book.multibuy ?? []);
+        const lineNow = ckSalePence(book) * qty - (ckSavings.get(book.id) ?? 0);
         ckMultibuy += ckSalePence(book) * qty - lineNow;
         const li = document.createElement('li');
         li.className = 'flex justify-between gap-3';

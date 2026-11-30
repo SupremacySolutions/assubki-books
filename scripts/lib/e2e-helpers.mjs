@@ -443,6 +443,8 @@ export async function teardown() {
         WHERE oi.book_id > ${REAL_CATALOGUE}
      );
      DELETE FROM sale_items WHERE book_id > ${REAL_CATALOGUE};
+     /* A listing's choices point at it, so they go first. */
+     DELETE FROM books WHERE id > ${REAL_CATALOGUE} AND choice_of IS NOT NULL;
      DELETE FROM books WHERE id > ${REAL_CATALOGUE};
      /* Attribution on a surviving line would hold a fixture sale hostage:
         order_items.sale_id references sales(id), so the sale cannot go while

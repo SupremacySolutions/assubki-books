@@ -82,7 +82,15 @@ export async function softDelete(
   actor: string | null,
 ): Promise<SoftDeleted | 'held' | null> {
   const book = await env.DB.prepare(
-    `SELECT id, title, status, reserved, telegram_message_id, telegram_album_ids
+    /*
+     * A listing in choices holds nothing itself - its colours do - so what it
+     * has promised is theirs, counted here, or a listing with a green one on
+     * an open order could be binned out from under the order.
+     */
+    `SELECT id, title, status,
+            reserved + COALESCE((SELECT SUM(c.reserved + c.reserved_incoming) FROM books c
+                                  WHERE c.choice_of = books.id), 0) AS reserved,
+            telegram_message_id, telegram_album_ids
        FROM books WHERE id = ? AND deleted_at IS NULL`,
   )
     .bind(id)
@@ -226,7 +234,10 @@ export async function softDeleteMany(
   actor: string | null,
 ): Promise<BulkDeleted> {
   const { results: books } = await env.DB.prepare(
-    `SELECT id, title, status, reserved, telegram_message_id, telegram_album_ids
+    `SELECT id, title, status,
+            reserved + COALESCE((SELECT SUM(c.reserved + c.reserved_incoming) FROM books c
+                                  WHERE c.choice_of = books.id), 0) AS reserved,
+            telegram_message_id, telegram_album_ids
        FROM books
       WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL`,
   )
@@ -409,7 +420,15 @@ export async function purgeOne(
   // book_images, book_categories and stock_ledger cascade; order_items null
   // out, and each keeps its own title and price snapshot, so a past order
   // still reads correctly after the book itself is gone.
-  await db.prepare('DELETE FROM books WHERE id = ?').bind(id).run();
+  /*
+   * Its choices go with it, first: each points at the listing, and the
+   * database will not delete a row something still points at. They have no
+   * photos of their own to clear - a choice's photo is one of the listing's.
+   */
+  await db.batch([
+    db.prepare('DELETE FROM books WHERE choice_of = ?').bind(id),
+    db.prepare('DELETE FROM books WHERE id = ?').bind(id),
+  ]);
 
   forgetCategoryCounts();
   forgetHomeRows();

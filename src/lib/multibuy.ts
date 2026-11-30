@@ -142,6 +142,88 @@ export function multibuySaving(qty: number, unitPence: number, offers: Offer[]):
 }
 
 /**
+ * One line of a basket or an order, for pricing offers across choices.
+ *
+ * `group` is the listing a choice belongs to, when the choice is priced at the
+ * listing's own price - the case where its copies count towards the listing's
+ * offers together with every other colour. Null for an ordinary book, and for
+ * a choice priced differently, which is priced on its own.
+ */
+export interface GroupLine<K> {
+  key: K;
+  qty: number;
+  unitPence: number;
+  offers: Offer[];
+  group: number | null;
+}
+
+/**
+ * Which offers a listing's line is priced against, and with whom.
+ *
+ * An ordinary book has its own offers. A choice has none of its own: it takes
+ * its listing's, and counts with the other choices, when it is priced at the
+ * listing's price. A choice priced differently - the leather binding at £15
+ * beside £13 cloth - is outside the listing's offers, because "10 for £120"
+ * was a price for ten of the £13 thing.
+ */
+export function offersForLine(row: {
+  multibuy: string | null;
+  price_pence: number;
+  choice_of?: number | null;
+  listing_multibuy?: string | null;
+  listing_price_pence?: number | null;
+}): { offers: Offer[]; group: number | null } {
+  if (row.choice_of == null) return { offers: parseOffers(row.multibuy), group: null };
+  if (row.listing_price_pence != null && row.price_pence === row.listing_price_pence) {
+    return { offers: parseOffers(row.listing_multibuy ?? null), group: row.choice_of };
+  }
+  return { offers: [], group: null };
+}
+
+/**
+ * What multi-buy takes off each line, with choices of one listing counted
+ * together.
+ *
+ * "10 for £120" on the Mushaf is ten Mushafs, whichever colours they are: five
+ * green and five blue are priced as ten, and the saving shared between the two
+ * lines in proportion to their copies, whole pence, with whatever rounding
+ * leaves going to the last line - so the lines always add up to exactly what
+ * the ten cost. Lines in a group share one unit price by construction (same
+ * listing price, same sale), and are only grouped when they do.
+ *
+ * Pure, like everything here: the basket, the book page and checkout all call
+ * it and must agree to the penny.
+ */
+export function groupSavings<K>(lines: GroupLine<K>[]): Map<K, number> {
+  const out = new Map<K, number>();
+  const groups = new Map<string, GroupLine<K>[]>();
+  for (const line of lines) {
+    if (line.group === null) {
+      out.set(line.key, multibuySaving(line.qty, line.unitPence, line.offers));
+      continue;
+    }
+    const id = `${line.group}:${line.unitPence}`;
+    const list = groups.get(id) ?? [];
+    list.push(line);
+    groups.set(id, list);
+  }
+  for (const list of groups.values()) {
+    const total = list.reduce((n, l) => n + Math.max(0, Math.floor(l.qty)), 0);
+    const saving = multibuySaving(total, list[0].unitPence, list[0].offers);
+    let left = saving;
+    list.forEach((line, i) => {
+      const share =
+        i === list.length - 1 || total === 0
+          ? left
+          : Math.floor((saving * Math.max(0, Math.floor(line.qty))) / total);
+      out.set(line.key, share);
+      left -= share;
+    });
+  }
+  return out;
+}
+
+/**
  * The saving on copies *added* to a line that already holds `existing`.
  *
  * The existing copies keep whatever they were quoted; the new ones get exactly

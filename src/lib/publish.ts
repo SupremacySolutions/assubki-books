@@ -47,7 +47,31 @@ async function availableNow(bookId: number, db: D1Database = env.DB): Promise<nu
   return Math.max(0, row?.available ?? 0);
 }
 
-function buildPost(book: AdminBookDetail, available: number, origin: string): ListingPost {
+/**
+ * A listing's choices as the post lists them: name, price and what is free.
+ * Empty for every listing that is not sold in choices, without a read.
+ */
+async function postChoices(book: AdminBookDetail, db: D1Database): Promise<ListingPost['choices']> {
+  if (!book.choice_name) return null;
+  const { results } = await db
+    .prepare(
+      `SELECT choice_label AS label, price_pence AS pricePence,
+              MAX(0, stock - reserved) AS available
+         FROM books
+        WHERE choice_of = ? AND status = 'live' AND deleted_at IS NULL
+        ORDER BY choice_sort, id`,
+    )
+    .bind(book.id)
+    .all<{ label: string; pricePence: number; available: number }>();
+  return results;
+}
+
+async function buildPost(
+  book: AdminBookDetail,
+  available: number,
+  origin: string,
+  db: D1Database = env.DB,
+): Promise<ListingPost> {
   /*
    * Every photo on the listing, in the order the owner arranged them.
    *
@@ -64,6 +88,8 @@ function buildPost(book: AdminBookDetail, available: number, origin: string): Li
     caption: book.telegram_caption,
     available,
     volumes: book.volumes,
+    choiceName: book.choice_name,
+    choices: await postChoices(book, db),
     url: `${origin}/book/${book.slug}`,
     imageUrl: photos[0] ?? null,
     imageUrls: photos,
@@ -110,7 +136,7 @@ export async function publishListing(bookId: number, origin: string): Promise<Pu
   if (book.status !== 'live') return 'not-live';
 
   const available = await availableNow(bookId);
-  const post = buildPost(book, available, origin);
+  const post = await buildPost(book, available, origin);
 
   if (book.telegram_message_id) {
     const ok = await editListing(book.telegram_message_id, post);
@@ -154,7 +180,7 @@ export async function repostListing(bookId: number, origin: string): Promise<Pub
   const available = await availableNow(bookId);
   const old = channelMessages(book);
 
-  const posted = await postListing(buildPost(book, available, origin));
+  const posted = await postListing(await buildPost(book, available, origin));
   if (!posted) return 'failed';
 
   await env.DB.prepare(
@@ -206,7 +232,11 @@ export async function syncChannelStock(
     const scope = bookIds
       ? `AND (b.id IN (SELECT value FROM json_each(?1))
               OR b.set_id IN (SELECT set_id FROM books WHERE id IN (SELECT value FROM json_each(?1))
-                                AND set_id IS NOT NULL AND deleted_at IS NULL))`
+                                AND set_id IS NOT NULL AND deleted_at IS NULL)
+              /* A colour sold is its listing's post to change: that is the
+                 post the channel has, and the colours have none of their own. */
+              OR b.id IN (SELECT choice_of FROM books WHERE id IN (SELECT value FROM json_each(?1))
+                            AND choice_of IS NOT NULL))`
       : '';
     const stmt = db.prepare(
       `SELECT id, available FROM (
@@ -228,7 +258,7 @@ export async function syncChannelStock(
     for (const row of results) {
       const book = await getBookAdmin(row.id);
       if (!book?.telegram_message_id) continue;
-      const ok = await editListing(book.telegram_message_id, buildPost(book, row.available, origin));
+      const ok = await editListing(book.telegram_message_id, await buildPost(book, row.available, origin, db));
       if (!ok) {
         tally.failed += 1;
         continue;

@@ -8,7 +8,7 @@
  * promise a copy that a single-customer order then takes.
  */
 
-import { lineCost, parseOffers } from './multibuy';
+import { groupSavings, offersForLine } from './multibuy';
 import { salePrice } from './sales';
 import { env } from 'cloudflare:workers';
 import { booksByIds } from './db';
@@ -188,9 +188,17 @@ export async function getGroup(code: string, key: string): Promise<GroupView | n
    */
   const perBook = new Map<number, number>();
   for (const line of lines) perBook.set(line.bookId, (perBook.get(line.bookId) ?? 0) + line.qty);
+  /* Colours of one listing count together, as `createCheckout` counts them. */
+  const savings = groupSavings(
+    [...perBook].map(([bookId, qty]) => {
+      const book = byId.get(bookId)!;
+      const { offers, group } = offersForLine(book);
+      return { key: bookId, qty, unitPence: salePrice(book.price_pence, book.sale_percent), offers, group };
+    }),
+  );
   for (const [bookId, qty] of perBook) {
     const book = byId.get(bookId)!;
-    subtotalPence += lineCost(qty, salePrice(book.price_pence, book.sale_percent), parseOffers(book.multibuy));
+    subtotalPence += salePrice(book.price_pence, book.sale_percent) * qty - (savings.get(bookId) ?? 0);
   }
 
   return {

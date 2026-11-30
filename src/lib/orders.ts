@@ -10,7 +10,7 @@ import { env } from 'cloudflare:workers';
 import { whenText } from './incoming';
 import { sellable } from './availability';
 import { salePrice, orderDiscount, totals } from './sales';
-import { parseOffers, multibuySaving, lineTotal as lineTotalOf } from './multibuy';
+import { groupSavings, offersForLine, lineTotal as lineTotalOf } from './multibuy';
 import { flagLapsedHolds, flagLapsedReservations } from './stock-release';
 import type { AddressParts } from './address';
 
@@ -151,6 +151,24 @@ export async function createCheckout(input: OrderInput): Promise<CreatedOrder[]>
   }
   if (problems.length) throw new StockConflict(problems);
 
+  /*
+   * Multi-buy for the whole basket at once, because choices of one listing are
+   * priced together: five green and five blue Mushafs are "10 for £120".
+   */
+  const savings = groupSavings(
+    input.items.map((item) => {
+      const book = byId.get(item.bookId)!;
+      const { offers, group } = offersForLine(book);
+      return {
+        key: item.bookId,
+        qty: item.qty,
+        unitPence: salePrice(book.price_pence, book.sale_percent),
+        offers,
+        group,
+      };
+    }),
+  );
+
   const items = input.items.map((item) => {
     const book = byId.get(item.bookId)!;
     return {
@@ -165,11 +183,7 @@ export async function createCheckout(input: OrderInput): Promise<CreatedOrder[]>
        * saving beside the unit price rather than folded into it, because
        * "3 for £10" is not a whole number of pence per copy.
        */
-      multibuyPence: multibuySaving(
-        item.qty,
-        salePrice(book.price_pence, book.sale_percent),
-        parseOffers(book.multibuy),
-      ),
+      multibuyPence: savings.get(item.bookId) ?? 0,
       /*
        * And what it was reduced *from*, plus which sale did it.
        *

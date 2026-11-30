@@ -71,6 +71,29 @@ export interface BookRow {
   set_id: number | null;
   set_from: number | null;
   set_to: number | null;
+  /**
+   * What this listing's choices are called ("Colour"), when it is sold in
+   * choices. Its `stock` is then what its choices have free, kept by trigger
+   * (migration 0060), so availability reads the same as any other listing's.
+   */
+  choice_name: string | null;
+  /** On a choice: the listing it is a choice of. */
+  choice_of: number | null;
+  /** The short name in a picker: "Green", "Hardback", or a set part's name. */
+  choice_label: string | null;
+  choice_sort: number;
+  choice_image_id: number | null;
+  /** On a choice listing: how many choices, and the cheapest and dearest. */
+  choice_count: number;
+  choice_min_pence: number | null;
+  choice_max_pence: number | null;
+  /** For a choice: its listing's offers and price - see `offersForLine`. */
+  listing_multibuy: string | null;
+  listing_price_pence: number | null;
+  /** Other editions of the same book, linked: the A4 and the A5. */
+  edition_group: number | null;
+  edition_name: string | null;
+  edition_label: string | null;
   /** Copies on their way to the shop, and how many are already claimed. */
   incoming: number;
   reserved_incoming: number;
@@ -94,7 +117,7 @@ export interface BookDetail extends BookRow {
   author_ar: string | null;
   publisher: string | null;
   description_html: string | null;
-  images: { image_key: string; alt: string | null; width: number | null; height: number | null }[];
+  images: { id: number; image_key: string; alt: string | null; width: number | null; height: number | null }[];
   categories: Category[];
 }
 
@@ -160,6 +183,10 @@ const BOOK_SELECT = `
   SELECT b.id, b.slug, b.title, b.title_ar, b.title_ur, b.language, b.shipment_id,
          b.price_pence, b.stock, b.reserved, b.volumes, b.multibuy,
          b.set_id, b.set_from, b.set_to, b.isbn,
+         b.choice_name, b.choice_of, b.choice_label, b.choice_sort, b.choice_image_id,
+         b.choice_count, b.choice_min_pence, b.choice_max_pence,
+         b.edition_group, b.edition_name, b.edition_label,
+         lp.multibuy AS listing_multibuy, lp.price_pence AS listing_price_pence,
          b.incoming, b.reserved_incoming, b.incoming_vague, b.incoming_month,
          (b.stock - b.reserved) AS available,
          /* Free to claim from a delivery. Deliberately a separate number from
@@ -182,11 +209,21 @@ const BOOK_SELECT = `
             JOIN categories c2 ON c2.id = bc2.category_id
            WHERE bc2.book_id = b.id) AS cat_slugs
     FROM books b
-    LEFT JOIN book_images i ON i.id = (
-      SELECT first_image.id FROM book_images first_image
-       WHERE first_image.book_id = b.id ORDER BY first_image.sort, first_image.id LIMIT 1
+    /*
+     * A choice shows its own photo - the green one - when the owner picked one,
+     * and its listing's cover otherwise. Only a row with no photo of its own
+     * reaches the later arguments, so an ordinary book costs what it always did.
+     */
+    LEFT JOIN book_images i ON i.id = COALESCE(
+      b.choice_image_id,
+      (SELECT first_image.id FROM book_images first_image
+        WHERE first_image.book_id = b.id ORDER BY first_image.sort, first_image.id LIMIT 1),
+      (SELECT parent_image.id FROM book_images parent_image
+        WHERE parent_image.book_id = b.choice_of ORDER BY parent_image.sort, parent_image.id LIMIT 1)
     )
-    LEFT JOIN sale_items si ON si.book_id = b.id
+    LEFT JOIN books lp ON lp.id = b.choice_of
+    /* A choice is in the sale its listing is in. */
+    LEFT JOIN sale_items si ON si.book_id = COALESCE(b.choice_of, b.id)
          AND si.sale_id = (SELECT id FROM sales WHERE status = 'live')
 `;
 
@@ -1035,7 +1072,7 @@ export async function bookBySlug(slug: string): Promise<BookDetail | null> {
 
   const [images, cats] = await Promise.all([
     db()
-      .prepare('SELECT image_key, alt, width, height FROM book_images WHERE book_id = ? ORDER BY sort, id')
+      .prepare('SELECT id, image_key, alt, width, height FROM book_images WHERE book_id = ? ORDER BY sort, id')
       .bind(book.id)
       .all<BookDetail['images'][number]>(),
     db()
@@ -1504,7 +1541,14 @@ export async function booksByIds(ids: number[]): Promise<BookRow[]> {
      * with no separate flag to keep in step.
      */
     .prepare(
-      `${BOOK_SELECT} WHERE b.id IN (${placeholders}) AND ${NOT_DELETED} AND (
+      /*
+       * Never a choice listing itself: the colour is what goes in the box, and
+       * the listing is only the page it is chosen on. An id for one - a basket
+       * from before it was split into colours - reads as no longer available,
+       * which is the truth.
+       */
+      `${BOOK_SELECT} WHERE b.id IN (${placeholders}) AND ${NOT_DELETED}
+         AND b.choice_name IS NULL AND (
          (b.status = 'live' AND b.shipment_id IS NULL)
          OR EXISTS (SELECT 1 FROM shipments s
                      WHERE s.id = b.shipment_id AND s.status = 'open')
@@ -1513,4 +1557,75 @@ export async function booksByIds(ids: number[]): Promise<BookRow[]> {
     .bind(...ids)
     .all<BookRow>();
   return applySetAvailability(results);
+}
+
+// ---------------------------------------------------------------------------
+// Choices and editions
+// ---------------------------------------------------------------------------
+
+/**
+ * The choices a listing is sold in, in the owner's order.
+ *
+ * Exempt from `NOT_A_PART` for the reason `setOptions` is: reading the
+ * choices is the whole point. The shop reads live ones; the portal passes
+ * `forOwner` and sees drafts too, because a draft listing's choices are
+ * drafts with it.
+ */
+export async function choicesFor(parentId: number, forOwner = false): Promise<BookRow[]> {
+  const { results } = await db()
+    .prepare(
+      `${BOOK_SELECT}
+        WHERE b.choice_of = ? AND ${NOT_DELETED}
+          AND ${forOwner ? "b.status <> 'archived'" : "b.status = 'live'"}
+        ORDER BY b.choice_sort, b.id`,
+    )
+    .bind(parentId)
+    .all<BookRow>();
+  return results;
+}
+
+/**
+ * Where a choice's own address should send somebody.
+ *
+ * A choice has a slug because every `books` row does, and set parts that
+ * became choices have had addresses customers were sent. None of them is a
+ * page: the listing is, with that choice picked.
+ */
+export async function choiceAddress(choiceOf: number, slug: string): Promise<string | null> {
+  const parent = await db()
+    .prepare(`SELECT slug FROM books WHERE id = ? AND ${NOT_DELETED_BARE} AND status != 'archived'`)
+    .bind(choiceOf)
+    .first<{ slug: string }>();
+  return parent ? `/book/${parent.slug}?choice=${encodeURIComponent(slug)}` : null;
+}
+
+export interface Edition {
+  id: number;
+  slug: string;
+  edition_label: string | null;
+  price_pence: number;
+  available: number;
+  status: string;
+}
+
+/**
+ * The other editions linked to a listing: the A5 beside the A4.
+ *
+ * Separate listings with their own pages, shown on each other's as one more
+ * row of the picker so a customer sees "Size: A4 · A5" without the shop
+ * pretending the two are one thing with one stock.
+ */
+export async function editionsOf(group: number, forOwner = false): Promise<Edition[]> {
+  const { results } = await db()
+    .prepare(
+      `SELECT b.id, b.slug, b.edition_label, b.price_pence, b.status,
+              MAX(0, b.stock - b.reserved) AS available
+         FROM books b
+        WHERE b.edition_group = ? AND ${NOT_DELETED} AND ${NOT_A_PART}
+          AND ${forOwner ? "b.status <> 'archived'" : "b.status = 'live'"}
+        ORDER BY b.edition_label COLLATE NOCASE, b.id`,
+    )
+    .bind(group)
+    .all<Edition>();
+  return results;
 }

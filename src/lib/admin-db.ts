@@ -258,6 +258,9 @@ export interface AdminBookRow {
      filter returned, since every other filter excludes them. */
   deleted_at: number | null;
   /* Set when the owner posted the announcement themselves. See migration 0042. */
+  /** Sold in choices: its stock is the choices' sum and is edited per choice. */
+  choice_name: string | null;
+  choice_count: number;
 }
 
 /**
@@ -502,7 +505,7 @@ export async function listBooksAdmin(opts: BookScope & {
       `SELECT b.id, b.slug, b.title, b.title_ar, b.title_ur, b.language,
               b.price_pence, b.stock, b.reserved,
               (b.stock - b.reserved) AS available, b.status, b.telegram_message_id,
-              b.deleted_at,
+              b.deleted_at, b.choice_name, b.choice_count,
               (SELECT image_key FROM book_images WHERE book_id = b.id ORDER BY sort LIMIT 1) AS image_key,
               (SELECT MIN(i.width, CAST(i.height * 5.0 / 7.0 AS INTEGER))
                  FROM book_images i
@@ -579,6 +582,18 @@ export interface AdminBookDetail extends AdminBookRow {
   set_part: number;
   set_from: number | null;
   set_to: number | null;
+  /** Choices - see migration 0060 and `src/lib/choices.ts`. */
+  choice_name: string | null;
+  choice_of: number | null;
+  choice_label: string | null;
+  choice_sort: number;
+  choice_image_id: number | null;
+  choice_count: number;
+  choice_min_pence: number | null;
+  choice_max_pence: number | null;
+  edition_group: number | null;
+  edition_name: string | null;
+  edition_label: string | null;
   telegram_note: string | null;
   description_html: string | null;
   updated_at: number;

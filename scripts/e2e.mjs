@@ -1433,6 +1433,7 @@ async function listings() {
     ['booksByIds', 'explicit ids from a basket or an order, which must still sell a part'],
     ['bookBySlug', "a part's own address keeps working rather than 404ing a bookmark"],
     ['applySetAvailability', 'pools the set, and is given the rows already'],
+    ['choicesFor', "exists to read a listing's choices, which are all parts"],
     ['legacySlug', 'one row by its old WordPress address'],
     // Its WHERE comes from `bookListWhere`, which carries the rule for every
     // filter at once - the same exemption the bin rule makes, for the same query.
@@ -3317,7 +3318,7 @@ async function integrity() {
   // And the catalogue reports the same numbers the arithmetic does.
   const setPage = await html('/book/e2eset-b');
   t.ok(setPage.includes('E2E volumes 3-4'), 'a set option has an ordinary book page');
-  t.ok(setPage.includes('This set can be bought as') && setPage.includes('Volumes 1-2'),
+  t.ok(setPage.includes('Buy as') && setPage.includes('Volumes 1-2') && setPage.includes('Complete set'),
     'and offers the other ways of buying it');
 
   await db(`DELETE FROM books WHERE slug LIKE 'e2eset-%'`);
@@ -3394,16 +3395,18 @@ async function integrity() {
 
   // But it is still buyable, which is the whole point of leaving it a row.
   /*
-   * The picker labels each way of buying by the volumes it covers rather than by
-   * the name the owner typed; the name is what the basket and the order line
-   * carry. Asserted as it is, not as it might read better - a test that wants a
-   * different design fails on working code.
+   * The picker names each way of buying by the name the owner typed, with the
+   * volumes it covers underneath. It used to print only the range, whatever the
+   * owner had called the part - which is how a Mushaf in four colours came to be
+   * offered as "Volume 1" to "Volume 4" (see migration 0059).
    */
   const pickerPage = visibleText(await html(`/book/${wholeRow.slug}`));
-  t.ok(pickerPage.includes('This set can be bought as'), 'the listing offers a picker');
+  t.ok(pickerPage.includes('Buy as'), 'the listing offers a picker');
+  t.ok(pickerPage.includes('First half') && pickerPage.includes('Second half'),
+    'naming each part as the owner did');
   t.ok(pickerPage.includes('Volumes 1-2') && pickerPage.includes('Volumes 3-4')
-       && pickerPage.includes('Volumes 1-4'),
-    'and every part is in it, beside the complete set');
+       && pickerPage.includes('Complete set') && pickerPage.includes('Volumes 1-4'),
+    'with the volumes each covers, beside the complete set');
   t.ok((await get(`/book/${aPart.slug}`)).status === 200,
     "and a part's own address still resolves rather than 404ing a bookmark");
 
@@ -3421,9 +3424,13 @@ async function integrity() {
   });
   t.ok(renamed.status === 302 && !renamed.location.includes('e='),
     `a part can be renamed and repriced in place (${renamed.location})`);
-  const after = await one(`SELECT title, price_pence AS p FROM books WHERE id = ${aPart.id}`);
-  t.ok(after.title === 'Volumes one and two' && after.p === 1950,
-    `and the change is what was typed (${after.title} / ${after.p})`);
+  const after = await one(
+    `SELECT title, choice_label AS label, price_pence AS p FROM books WHERE id = ${aPart.id}`,
+  );
+  t.ok(after.label === 'Volumes one and two' && after.p === 1950,
+    `and the change is what was typed (${after.label} / ${after.p})`);
+  t.ok(after.title.endsWith(' - Volumes one and two') && after.title.startsWith(setBook.title),
+    `and its title says which book it is part of, for the order line (${after.title})`);
 
   // Adding one without rebuilding, which was the other half of the problem.
   const addedPart = await admin(`/api/admin/books/${setBook.id}/set`, {
@@ -3583,7 +3590,7 @@ async function integrity() {
     `SELECT id FROM books
       WHERE set_id = (SELECT set_id FROM books WHERE id = ${setBook.id})
         AND set_part = 1 AND status = 'live'
-        AND (title LIKE 'Bundle %' OR title LIKE 'More %')`,
+        AND (choice_label LIKE 'Bundle %' OR choice_label LIKE 'More %')`,
   );
   await admin(`/api/admin/books/${setBook.id}/set`, {
     action: 'parts',
@@ -4370,7 +4377,7 @@ async function integrity() {
    * right thing and cost a third of the screen to say it.
    */
   t.ok(/After saving/i.test(editorPage), 'the rail says what waits for a saved listing');
-  for (const waits of ['Photos', 'Telegram', 'Sold in parts', 'Delete']) {
+  for (const waits of ['Photos', 'Telegram', 'How it is sold', 'Delete']) {
     t.ok(editorPage.includes(waits), `and names ${waits}`);
   }
   t.ok(editorPage.includes('need a listing to attach to'), 'and says why, once rather than thrice');
@@ -4462,7 +4469,8 @@ async function integrity() {
   // And nothing outside a set claims to be part of one, which would hide an
   // ordinary listing from the whole shop with nothing to explain why.
   const orphanParts = await db(
-    `SELECT id FROM books WHERE set_part = 1 AND set_id IS NULL AND deleted_at IS NULL`,
+    `SELECT id FROM books WHERE set_part = 1 AND set_id IS NULL AND choice_of IS NULL
+        AND deleted_at IS NULL`,
   );
   t.ok(orphanParts.length === 0,
     `no listing is marked a part of a set it does not belong to${orphanParts.length ? ` (${orphanParts.map((r) => r.id).join(', ')})` : ''}`);
@@ -8284,6 +8292,241 @@ async function multibuy() {
 }
 
 // ---------------------------------------------------------------------------
+async function choices() {
+  const t = suite('31. Choices');
+
+  // The order discount would take its own share and blur the multi-buy figures.
+  const wasOn = await one("SELECT value FROM settings WHERE key = 'order_discount_active'");
+  await db("INSERT INTO settings (key, value) VALUES ('order_discount_active', '0') ON CONFLICT(key) DO UPDATE SET value = '0'");
+
+  const book = await makeBook({ stock: '5', price: '13.00' });
+  const slug = (await one(`SELECT slug FROM books WHERE id = ${book.id}`)).slug;
+  await db(`UPDATE books SET multibuy = '[{"kind":"bundle","qty":10,"pence":12000}]' WHERE id = ${book.id}`);
+  const choicesApi = (fields) => admin(`/api/admin/books/${book.id}/choices`, fields);
+
+  // --- the owner ------------------------------------------------------------
+  let r = await choicesApi({ action: 'save', choice_name: 'Colour', n_0_stock: '3' });
+  t.ok(r.location.includes('e=choicehalf'), 'a choice with a count and no name is refused, not guessed');
+  r = await choicesApi({
+    action: 'save', choice_name: 'Colour', n_0_label: 'Green', n_1_label: 'green',
+  });
+  t.ok(r.location.includes('e=choicedupe'), 'and so are two choices with the same name');
+
+  r = await choicesApi({
+    action: 'save', choice_name: 'Colour',
+    n_0_label: 'Brown', n_0_stock: '6', n_0_sort: '0',
+    n_1_label: 'Green', n_1_stock: '4', n_1_sort: '1',
+    n_2_label: 'Navy Blue', n_2_price: '15.00', n_2_stock: '0', n_2_sort: '2',
+  });
+  t.ok(r.location.includes('saved=1'), `a listing starts selling in colours (${r.location})`);
+
+  const rows = await db(
+    `SELECT id, slug, title, choice_label AS label, price_pence AS p, stock, set_part AS part
+       FROM books WHERE choice_of = ${book.id} ORDER BY choice_sort`,
+  );
+  t.ok(rows.length === 3 && rows.every((c) => c.part === 1),
+    'each choice is a row of its own, hidden from browsing');
+  t.ok(rows[0].title === `${book.title} - Brown` && rows[0].label === 'Brown',
+    `named for the order line with the listing's title (${rows[0].title})`);
+  t.ok(rows[1].p === 1300 && rows[2].p === 1500,
+    'a blank price is the listing price, and a typed one is kept');
+  const [brown, green, navy] = rows;
+
+  const parent = () => one(
+    `SELECT stock, reserved, choice_name AS name, choice_count AS n,
+            choice_min_pence AS lo, choice_max_pence AS hi, volumes
+       FROM books WHERE id = ${book.id}`,
+  );
+  let p = await parent();
+  t.ok(p.name === 'Colour' && p.n === 3 && p.lo === 1300 && p.hi === 1500,
+    'the listing knows it has three colours, from £13 to £15');
+  t.ok(p.stock === 10 && p.reserved === 0,
+    `and its stock is what the colours have between them (${p.stock})`);
+
+  const asSet = await admin(`/api/admin/books/${book.id}/set`, { action: 'create', volumes: '4', sets: '1' });
+  t.ok(asSet.location.includes('e=ischoices'), 'a listing in choices cannot also be split into volumes');
+
+  const editor = await html(`/admin/books/${book.id}`);
+  t.ok(editor.includes('How it is sold') && editor.includes('value="Navy Blue"'),
+    'the editor shows the choices back for editing');
+  t.ok(editor.includes('10 in all') && !/id="stock"/.test(editor),
+    'and stock is counted per colour, with no single number to type');
+  const choiceEditor = await get(`/admin/books/${green.id}`);
+  t.ok(choiceEditor.status === 302 && choiceEditor.headers.get('location')?.includes(`/admin/books/${book.id}`),
+    "a colour's own address in the portal sends the owner to its listing");
+
+  // --- the shop -------------------------------------------------------------
+  const search = await html(`/catalogue?q=${encodeURIComponent(book.title)}`);
+  t.ok(search.includes(`/book/${slug}"`), 'the listing is in the catalogue once');
+  t.ok(!rows.some((c) => search.includes(`/book/${c.slug}"`)), 'and none of its colours is a card of its own');
+  t.ok(visibleText(search).includes('3 colours'), 'the card says how many colours');
+  t.ok(/from\s*<\/span>\s*<span class="price[^"]*"[^>]*>£13\.00/.test(search),
+    'and the cheapest price, "from" because they differ');
+
+  const sitemap = await html('/sitemap.xml');
+  t.ok(!rows.some((c) => sitemap.includes(`/book/${c.slug}<`)), 'no colour is in the sitemap');
+
+  const page = await html(`/book/${slug}`);
+  const pageText = visibleText(page);
+  t.ok(pageText.includes('Colour') && pageText.includes('Brown') && pageText.includes('Navy Blue'),
+    'the book page names every colour as the owner did');
+  t.ok(!pageText.includes('Volume 1') && !pageText.includes('volume set'),
+    'and says nothing about volumes');
+  t.ok(page.includes(`data-book-id="${brown.id}"`),
+    'the first colour on the shelf is the one picked to begin with');
+  t.ok(pageText.includes('sold out'), 'a colour with none left is marked, not hidden');
+  t.ok(pageText.includes('Mix and match'), 'and the multi-buy says colours count together');
+
+  const greenPage = await html(`/book/${slug}?choice=${green.slug}`);
+  t.ok(greenPage.includes(`data-book-id="${green.id}"`), '?choice= picks the colour that is sold');
+  const navyPage = await html(`/book/${slug}?choice=${navy.slug}`);
+  t.ok(navyPage.includes('£15.00') && navyPage.includes(`name="bookId" value="${navy.id}"`),
+    'a sold-out colour shows its own price and asks to tell them when it is back');
+
+  const old = await get(`/book/${green.slug}?tell=added`);
+  const to = old.headers.get('location') ?? '';
+  t.ok(old.status === 301 && to.includes(`/book/${slug}?`) && to.includes(`choice=${green.slug}`)
+       && to.includes('tell=added'),
+    `a colour's own address sends people to the listing with it picked (${to})`);
+
+  const basket = await json(`/api/basket?ids=${book.id},${brown.id}`);
+  t.ok(basket.body.books?.length === 1 && basket.body.books[0].id === brown.id,
+    'the basket never holds the listing itself, only a colour of it');
+  t.ok(basket.body.books[0].multibuyGroup === book.id && basket.body.books[0].multibuy?.length === 1,
+    "and a colour carries its listing's offers and which colours it counts with");
+
+  // --- the order ------------------------------------------------------------
+  const order = (items) => json('/api/orders', {
+    name: 'Mikail Bhana', email: `choices${Date.now()}@example.com`, phone: '07700 900321',
+    fulfilment: 'collection', items,
+  });
+  const refused = await order([{ bookId: book.id, qty: 1 }]);
+  t.ok(refused.body.ok !== true, 'the listing itself cannot be ordered - which colour?');
+
+  const placed = await order([{ bookId: brown.id, qty: 6 }, { bookId: green.id, qty: 4 }]);
+  t.ok(placed.body.ok === true, 'six brown and four green can be ordered');
+  created.orders.push(placed.body.ref);
+  const lines = await db(
+    `SELECT oi.book_id AS id, oi.title_snapshot AS title, oi.qty, oi.multibuy_pence AS mb,
+            o.subtotal_pence AS sub
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.ref = '${placed.body.ref}' ORDER BY oi.book_id`,
+  );
+  t.ok(lines.some((l) => l.title === `${book.title} - Green`),
+    'the order line says which book and which colour');
+  const saved = lines.reduce((n, l) => n + l.mb, 0);
+  t.ok(saved === 1000 && lines[0].sub === 12000,
+    `ten in two colours are "10 for £120" (saved ${saved}p, subtotal ${lines[0]?.sub}p)`);
+
+  p = await parent();
+  t.ok(p.stock === 0 && p.reserved === 0,
+    `the listing reads as sold out once its colours are held, and holds nothing itself (${p.stock})`);
+  let blocked = false;
+  try {
+    await db(`UPDATE books SET reserved = 1, stock = 1 WHERE id = ${book.id}`);
+  } catch {
+    blocked = true;
+  }
+  t.ok(blocked || (await parent()).reserved === 0, 'the database refuses a hold on the listing itself');
+
+  // Renaming the listing renames its colours, which is what the next order sees.
+  await admin('/api/admin/books/save', {
+    id: String(book.id), title: `${book.title} renamed`, title_ar: 'اختبار', price: '13.00',
+    stock: '0', status: 'live', categories: '20',
+  });
+  const renamed = await one(`SELECT title FROM books WHERE id = ${green.id}`);
+  t.ok(renamed.title === `${book.title} renamed - Green`, `a renamed listing renames its colours (${renamed.title})`);
+  t.ok((await one(`SELECT stock FROM books WHERE id = ${green.id}`)).stock === 4,
+    "and saving the listing leaves each colour's stock alone");
+
+  const held = await choicesApi({ action: 'save', choice_name: 'Colour', [`c_${brown.id}_label`]: 'Brown',
+    [`c_${green.id}_label`]: 'Green', [`c_${green.id}_remove`]: '1', [`c_${navy.id}_label`]: 'Navy Blue' });
+  t.ok(held.location.includes('e=heldchoice'), 'a colour somebody is holding cannot be taken away');
+
+  // --- other editions -------------------------------------------------------
+  const a5 = await makeBook({ stock: '2', price: '7.00' });
+  const a5slug = (await one(`SELECT slug FROM books WHERE id = ${a5.id}`)).slug;
+  r = await admin(`/api/admin/books/${book.id}/editions`, {
+    action: 'save', edition_name: 'Size', edition_label: 'A4',
+    link: `https://example.test/book/${a5slug}`, link_label: 'A5',
+  });
+  t.ok(r.location.includes('saved=1'), 'another listing can be linked as an edition');
+  const linked = await db(`SELECT edition_group AS g, edition_name AS n, edition_label AS l FROM books WHERE id IN (${book.id}, ${a5.id})`);
+  t.ok(linked.length === 2 && linked[0].g === linked[1].g && linked.every((e) => e.n === 'Size'),
+    'both are in one group, under one name');
+  const a5page = visibleText(await html(`/book/${a5slug}`));
+  t.ok(a5page.includes('Size') && a5page.includes('A4') && a5page.includes('A5'),
+    'and each page shows the other as a choice of its own');
+  await admin(`/api/admin/books/${a5.id}/editions`, { action: 'unlink' });
+  t.ok((await db(`SELECT id FROM books WHERE edition_group IS NOT NULL AND id IN (${book.id}, ${a5.id})`)).length === 0,
+    'unlinking one of two leaves neither in a group');
+
+  // --- stopping -------------------------------------------------------------
+  await admin(`/api/admin/orders/${placed.body.ref}/status`, { status: 'cancelled' });
+  r = await choicesApi({ action: 'stop', stock: '7' });
+  t.ok(r.location.includes('saved=1'), 'once nothing is held, it can go back to one item');
+  p = await parent();
+  t.ok(p.name === null && p.stock === 7, 'with the count the owner gave');
+  t.ok((await db(`SELECT id FROM books WHERE choice_of = ${book.id}`)).length === 0
+       && (await one(`SELECT status FROM books WHERE id = ${green.id}`)).status === 'archived',
+    'and its colours archived rather than deleted, for the orders that point at them');
+
+  // --- a set that was really colours ---------------------------------------
+  const mushaf = await makeBook({ stock: '2', price: '13.00' });
+  await admin(`/api/admin/books/${mushaf.id}/set`, {
+    action: 'create', volumes: '3', sets: '2',
+    part_0_name: 'Brown', part_0_from: '1', part_0_to: '1', part_0_price: '13.00',
+    part_1_name: 'Burgundy', part_1_from: '2', part_1_to: '2', part_1_price: '13.00',
+    part_2_name: 'Green', part_2_from: '3', part_2_to: '3', part_2_price: '13.00',
+  });
+  await db(`INSERT INTO book_images(book_id,image_key,sort)
+    SELECT id,'uploads/test-choice-green.webp',0 FROM books
+    WHERE set_id=(SELECT set_id FROM books WHERE id=${mushaf.id}) AND set_part=1 AND set_from=3`);
+  const misbuilt = await html(`/admin/books/${mushaf.id}`);
+  t.ok(misbuilt.includes('These are really choices'),
+    'a set whose parts are one volume each is offered the way out');
+  r = await admin(`/api/admin/books/${mushaf.id}/choices`, { action: 'fromset', choice_name: 'Colour' });
+  t.ok(r.location.includes('saved=1'), `and becomes a listing in colours (${r.location})`);
+  const converted = await db(
+    `SELECT choice_label AS label, stock, set_id, set_part AS part FROM books
+      WHERE choice_of = ${mushaf.id} ORDER BY choice_sort`,
+  );
+  t.ok(converted.length === 3 && converted.map((c) => c.label).join() === 'Brown,Burgundy,Green',
+    'each part a colour, under the name the owner gave it');
+  t.ok(converted.every((c) => c.stock === 2 && c.set_id === null && c.part === 1),
+    'each with the shelf count of its volume, and out of the set');
+  const photo = await one(`SELECT i.book_id AS owner FROM books c JOIN book_images i ON i.id=c.choice_image_id
+    WHERE c.choice_of=${mushaf.id} AND c.choice_label='Green'`);
+  t.ok(photo?.owner === mushaf.id, 'the converted colour keeps its photo in the listing gallery');
+  const whole = await one(`SELECT set_id, choice_name AS name, stock, volumes FROM books WHERE id = ${mushaf.id}`);
+  t.ok(whole.set_id === null && whole.name === 'Colour' && whole.stock === 6 && whole.volumes === null,
+    'and the "complete set" is now the listing, with the colours between them');
+  t.ok(!visibleText(await html(`/book/${(await one(`SELECT slug FROM books WHERE id = ${mushaf.id}`)).slug}`)).includes('Complete set'),
+    'the shop no longer offers all the colours as one set');
+
+  const halves = await makeBook({ stock: '1' });
+  await admin(`/api/admin/books/${halves.id}/set`, {
+    action: 'create', volumes: '4', sets: '1',
+    part_0_name: 'First half', part_0_from: '1', part_0_to: '2', part_0_price: '9.00',
+  });
+  r = await admin(`/api/admin/books/${halves.id}/choices`, { action: 'fromset', choice_name: 'Colour' });
+  t.ok(r.location.includes('e=notchoicelike'), 'a real set split into halves is not turned into choices');
+
+  // --- the invariant --------------------------------------------------------
+  const drift = await db(
+    `SELECT p.id FROM books p
+      WHERE p.choice_name IS NOT NULL
+        AND p.stock != COALESCE((SELECT SUM(c.stock - c.reserved) FROM books c
+                                  WHERE c.choice_of = p.id AND c.status <> 'archived'
+                                    AND c.deleted_at IS NULL), 0)`,
+  );
+  t.ok(drift.length === 0, `every listing's stock is what its choices have free${drift.length ? ` (${drift.map((d) => d.id).join(', ')})` : ''}`);
+
+  if (wasOn) await db(`UPDATE settings SET value = '${wasOn.value}' WHERE key = 'order_discount_active'`);
+  else await db("DELETE FROM settings WHERE key = 'order_discount_active'");
+}
+
+// ---------------------------------------------------------------------------
 async function preorders() {
   const t = suite('29. Pre-orders');
   const made = [];
@@ -8698,6 +8941,7 @@ const SUITES = [
   ['bulk', bulkEdits, true],
   ['requests', bookRequests, true],
   ['multibuy', multibuy, true],
+  ['choices', choices, true],
   ['preorders', preorders, true],
   ['invoices', invoices, true],
   ['integrity', integrity, true],

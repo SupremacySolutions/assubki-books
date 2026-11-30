@@ -1,0 +1,109 @@
+---
+/**
+ * One row of "which one?" on a book page.
+ *
+ * The same component for every kind of choice the shop has - another edition
+ * of the book (A4 · A5), a choice of this listing (Brown · Green), a way of
+ * buying a set (Complete set · Volumes 1-2) - so they look and behave alike
+ * and a customer learns the control once.
+ *
+ * Every chip is a link. Choosing one loads the page for it, which works with
+ * no JavaScript and leaves the server as the only thing that decides price
+ * and stock. `stay` marks a row whose links land on this same page with a
+ * different choice picked: those replace the history entry rather than add
+ * one, and keep the scroll position, so trying four colours is not four
+ * presses of Back and a jump to the top each time.
+ */
+import { price } from '../lib/format';
+
+interface Option {
+  key: string;
+  label: string;
+  /** A second line under the name - a set part's volume range. */
+  detail?: string | null;
+  href: string;
+  current: boolean;
+  pricePence: number;
+  out: boolean;
+}
+
+interface Props {
+  /** What the row chooses: "Colour", "Size", "Buy as". */
+  name: string;
+  options: Option[];
+  stay?: boolean;
+}
+
+const { name, options, stay = false } = Astro.props;
+const picked = options.find((o) => o.current) ?? null;
+// Prices only when they differ: four chips each saying £13 say nothing the
+// price panel does not, and crowd out the names.
+const showPrices = new Set(options.map((o) => o.pricePence)).size > 1;
+---
+
+<div class="choice-row" data-stay={stay ? '' : undefined}>
+  <p class="eyebrow mb-2">
+    {name}{picked && (
+      <>
+        : <span class="normal-case tracking-normal text-[13.5px] font-medium text-[var(--color-ink)]">{picked.label}</span>
+      </>
+    )}
+  </p>
+  <ul class="flex flex-wrap gap-2" aria-label={name}>
+    {options.map((o) => (
+      <li>
+        <a
+          href={o.current ? undefined : o.href}
+          aria-current={o.current ? 'true' : undefined}
+          data-choice-link={stay && !o.current ? '' : undefined}
+          class:list={[
+            'block min-h-[44px] px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight',
+            o.current
+              ? 'border-[var(--color-navy)] bg-[var(--color-navy)] text-white'
+              : 'border-[var(--color-rule)] hover:border-[var(--color-navy)]',
+            o.out && !o.current && 'opacity-60',
+          ]}
+        >
+          <span class:list={['block font-medium', o.out && !o.current && 'line-through decoration-1']}>
+            {o.label}
+          </span>
+          {(o.detail || showPrices || o.out) && (
+            <span class:list={['block mt-0.5', o.current ? 'text-white/80' : 'text-[var(--color-ink-faint)]']}>
+              {[o.detail, showPrices ? price(o.pricePence) : null, o.out ? 'sold out' : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </a>
+      </li>
+    ))}
+  </ul>
+</div>
+
+<script>
+  const KEY = 'asb.choiceScroll';
+
+  // Back where they were, once the chosen colour's page has loaded.
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { path: string; y: number } | null;
+    if (kept && kept.path === location.pathname) {
+      sessionStorage.removeItem(KEY);
+      window.scrollTo(0, kept.y);
+    }
+  } catch {
+    /* Private mode without storage: the page simply loads at the top. */
+  }
+
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-choice-link]')) {
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      try {
+        sessionStorage.setItem(KEY, JSON.stringify({ path: location.pathname, y: window.scrollY }));
+      } catch {
+        /* ignore */
+      }
+      location.replace(link.href);
+    });
+  }
+</script>

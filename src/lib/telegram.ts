@@ -9,6 +9,7 @@
  * fallback for anyone who never taps it.
  */
 
+import { choicePlural } from './choices';
 import { env } from 'cloudflare:workers';
 import { contactTelegram } from './settings';
 import { SITE } from './format';
@@ -285,6 +286,13 @@ export interface ListingPost {
   /** Only when it is a set, so the channel says the same as the card. */
   volumes?: number | null;
   /**
+   * A listing sold in choices: what they are called and each one's name,
+   * price and stock, so the post says "Colours: Brown, Green" rather than
+   * nothing - the channel is where most customers first see a listing.
+   */
+  choiceName?: string | null;
+  choices?: { label: string; pricePence: number; available: number }[] | null;
+  /**
    * The post as the owner wrote it, replacing everything below.
    *
    * Sent exactly as typed, with no parse mode. MarkdownV2 would mean hand
@@ -308,13 +316,45 @@ export interface ListingPost {
  * same facts written the way a person would type them, with the URL bare
  * because Telegram links that by itself.
  */
+/**
+ * "Colours: Brown, Burgundy, Navy Blue (sold out)" - every choice, the sold-out
+ * ones marked rather than dropped, because "is there a green one?" is the
+ * question the post should already have answered.
+ */
+function choiceLine(post: ListingPost): string | null {
+  if (!post.choices?.length) return null;
+  const name = (post.choiceName ?? 'Choice').trim();
+  const plural = choicePlural(name);
+  const heading = plural.charAt(0).toUpperCase() + plural.slice(1);
+  const showPrices = new Set(post.choices.map((c) => c.pricePence)).size > 1;
+  const items = post.choices.map((c) =>
+    [c.label, showPrices ? `£${(c.pricePence / 100).toFixed(2)}` : null, c.available > 0 ? null : 'sold out']
+      .filter(Boolean)
+      .join(' '),
+  );
+  return `${heading}: ${items.join(', ')}`;
+}
+
+/** The headline price: "from £7.00" when the choices differ. */
+function priceText(post: ListingPost): string {
+  if (post.choices?.length) {
+    const prices = post.choices.map((c) => c.pricePence);
+    const low = Math.min(...prices);
+    const text = `£${(low / 100).toFixed(2)}`;
+    return low === Math.max(...prices) ? text : `from ${text}`;
+  }
+  return `£${(post.pricePence / 100).toFixed(2)}`;
+}
+
 export function plainCaption(post: ListingPost): string {
   const lines = [post.title];
   if (post.titleAr) lines.push(post.titleAr);
   if (post.volumes && post.volumes > 1) lines.push(`${post.volumes} volume set`);
+  const choices = choiceLine(post);
+  if (choices) lines.push(choices);
   lines.push('');
   if (post.blurb) lines.push(post.blurb, '');
-  lines.push(`£${(post.pricePence / 100).toFixed(2)}`);
+  lines.push(priceText(post));
   lines.push(post.available > 0 ? `${post.available} available` : 'out of stock');
   lines.push('', linkPhrase(post));
   return lines.join('\n');
@@ -378,10 +418,12 @@ function linkEntities(text: string, url: string, phrase = ORDER_HERE) {
 
 /** The caption shown under a listing in the channel. */
 export function listingCaption(post: ListingPost): string {
-  const price = `£${(post.pricePence / 100).toFixed(2)}`;
+  const price = priceText(post);
   const lines = [`*${esc(post.title)}*`];
   if (post.titleAr) lines.push(esc(post.titleAr));
   if (post.volumes && post.volumes > 1) lines.push(esc(`${post.volumes} volume set`));
+  const choices = choiceLine(post);
+  if (choices) lines.push(esc(choices));
   lines.push('');
   if (post.blurb) lines.push(esc(post.blurb), '');
   lines.push(`*${esc(price)}*`);

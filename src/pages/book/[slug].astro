@@ -4,7 +4,9 @@ import { allCategories } from '../../lib/db';
 import { shelfTrail, breadcrumbJsonLd } from '../../lib/breadcrumbs';
 import BookCard from '../../components/BookCard.astro';
 import Rosette from '../../components/Rosette.astro';
-import { bookBySlug, namesakes, relatedBooks, setOptions } from '../../lib/db';
+import { bookBySlug, namesakes, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
+import ChoicePicker from '../../components/ChoicePicker.astro';
+import { setOptionLabel } from '../../lib/choices';
 import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY } from '../../lib/format';
 import { SHARE_SIZE } from '../../lib/image-presets';
 import { delivery } from '../../lib/incoming';
@@ -14,14 +16,44 @@ import { IMAGE_PRESETS } from '../../lib/image-presets';
 import { fillsTheBox } from '../../lib/cover-fit';
 import MessageUs from '../../components/MessageUs.astro';
 import { BACK_IN_STOCK } from '../../lib/order-status';
-import { parseOffers, sortOffers, lineCost, offerHeading, offerPrice, offerWas } from '../../lib/multibuy';
+import { sortOffers, lineCost, offerHeading, offerPrice, offerWas, offersForLine } from '../../lib/multibuy';
 
 const { slug } = Astro.params;
 const book = slug ? await bookBySlug(slug) : null;
 if (!book) return Astro.rewrite('/404');
 
+/*
+ * A choice's own address is not a page: the listing is, with that choice
+ * picked. Anything else on the query - "tell me when it is back" coming home -
+ * travels with it.
+ */
+if (book.choice_of) {
+  const to = await choiceAddress(book.choice_of, book.slug);
+  if (!to) return Astro.rewrite('/404');
+  const next = new URL(to, Astro.url.origin);
+  for (const [k, v] of Astro.url.searchParams) if (k !== 'choice') next.searchParams.set(k, v);
+  return Astro.redirect(`${next.pathname}${next.search}`, 301);
+}
+
+/*
+ * What is being sold on this page.
+ *
+ * For an ordinary book that is the book. For a listing in choices it is the
+ * choice picked - by `?choice=`, or else the first one that is on the shelf -
+ * and the listing supplies everything else: title, photos, description. Every
+ * figure in the price panel, the button and "tell me when it is back" reads
+ * `item`, so a page can never show the green one's stock beside the blue one's
+ * price.
+ */
+const choices = book.choice_name ? await choicesFor(book.id) : [];
+const wanted = Astro.url.searchParams.get('choice');
+const chosen = choices.length
+  ? (choices.find((c) => c.slug === wanted) ?? choices.find((c) => c.available > 0) ?? choices[0])
+  : null;
+const item = chosen ?? book;
+
 const related = await relatedBooks(book.id, 6);
-const avail = availability(book.available);
+const avail = availability(item.available);
 
 /*
  * A delivery on its way, and whether this customer already has one of it.
@@ -105,9 +137,9 @@ const pageTitle = [book.title, nativeTitle, book.author?.trim() || null, authorA
 /* The cover, described in both scripts - Google Images is searched in Arabic too. */
 const coverAlt = [book.title, nativeTitle].filter(Boolean).join(' - ');
 
-const off = book.sale_percent ?? 0;
-const nowPence = off > 0 ? Math.round((book.price_pence * (100 - off)) / 100) : book.price_pence;
-const savedPence = book.price_pence - nowPence;
+const off = item.sale_percent ?? 0;
+const nowPence = off > 0 ? Math.round((item.price_pence * (100 - off)) / 100) : item.price_pence;
+const savedPence = item.price_pence - nowPence;
 const sale = off > 0 ? await liveSale() : null;
 
 /*
@@ -115,7 +147,8 @@ const sale = off > 0 ? await liveSale() : null;
  * sale price when there is one. An offer the sale already beats is left off:
  * it would be a chip promising a saving the basket then does not give.
  */
-const offers = parseOffers(book.multibuy);
+/* A choice priced at the listing's price takes the listing's offers. */
+const offers = offersForLine(item).offers;
 const deals = sortOffers(offers)
   .map((o) => {
     const full = nowPence * o.qty;
@@ -124,25 +157,85 @@ const deals = sortOffers(offers)
   })
   .filter((d) => d.save > 0);
 
-const coming = delivery(book);
+const coming = delivery(item);
 const mine: string | null = null;
 
 const pillLabel = mine
   ? 'Reserved for you'
-  : coming && book.available <= 0
+  : coming && item.available <= 0
     ? coming.free > 0
       ? 'On its way'
       : 'Fully reserved'
     : avail.label;
-const cover = imageUrl(book.images[0]?.image_key, 'detail');
+/*
+ * The chosen colour's photo leads, when the owner gave it one; the gallery is
+ * otherwise the listing's, in the owner's order.
+ */
+const leadIndex = chosen?.choice_image_id
+  ? Math.max(0, book.images.findIndex((img) => img.id === chosen.choice_image_id))
+  : 0;
+const gallery = leadIndex
+  ? [book.images[leadIndex], ...book.images.filter((_, i) => i !== leadIndex)]
+  : book.images;
+const cover = imageUrl(gallery[0]?.image_key, 'detail');
 /* The link preview: the cover framed for a wide card, as a JPEG. See `share`. */
 const shareImage = imageUrl(book.images[0]?.image_key, 'share');
 
 // The other ways this set can be bought. Empty for an ordinary book, which is
 // every listing that is not part of one.
 const options = book.set_id ? await setOptions(book.set_id) : [];
-const volumeLabel = (o: { set_from: number | null; set_to: number | null }) =>
-  o.set_from === o.set_to ? `Volume ${o.set_from}` : `Volumes ${o.set_from}-${o.set_to}`;
+const setTotal = Math.max(0, ...options.map((o) => o.set_to ?? 0));
+
+/*
+ * The picker's rows, each one the same component: other editions first (they
+ * are other pages - "Size: A4 · A5"), then this listing's choices or a set's
+ * ways of buying. Prices are shown on the chips only when they differ; when
+ * every chip says £13 the chip says nothing the price panel does not.
+ */
+const editions = book.edition_group ? await editionsOf(book.edition_group) : [];
+const editionRow = editions.length > 1
+  ? {
+      name: book.edition_name ?? 'Edition',
+      options: editions.map((e) => ({
+        key: e.slug,
+        label: e.edition_label ?? e.slug,
+        href: `/book/${e.slug}`,
+        current: e.id === book.id,
+        pricePence: e.price_pence,
+        out: !(e.available > 0),
+      })),
+    }
+  : null;
+const choiceRow = choices.length
+  ? {
+      name: book.choice_name ?? 'Choice',
+      options: choices.map((c) => ({
+        key: c.slug,
+        label: c.choice_label ?? c.title,
+        href: `/book/${book.slug}?choice=${encodeURIComponent(c.slug)}`,
+        current: c.id === item.id,
+        pricePence: c.price_pence,
+        out: !(c.available > 0),
+      })),
+    }
+  : null;
+const setRow = options.length > 1
+  ? {
+      name: 'Buy as',
+      options: options.map((o) => {
+        const { label, detail } = setOptionLabel(o, setTotal);
+        return {
+          key: o.slug,
+          label,
+          detail,
+          href: `/book/${o.slug}`,
+          current: o.id === book.id,
+          pricePence: o.price_pence,
+          out: !(o.available > 0),
+        };
+      }),
+    }
+  : null;
 const plain = stripTags(book.description_html);
 
 /*
@@ -243,13 +336,27 @@ const jsonLd = {
   description: plain || undefined,
   // Same reasoning as the OG tags in Base.astro: follow the served host.
   image: cover ? new URL(cover, Astro.url.origin).toString() : undefined,
-  offers: {
+  /*
+   * A listing in choices is one product at a range of prices, which is what
+   * an AggregateOffer says. Its availability is the listing's, which is the
+   * sum of its choices'.
+   */
+  offers: choices.length > 1 ? {
+    '@type': 'AggregateOffer',
+    lowPrice: (Math.min(...choices.map((c) => c.price_pence)) / 100).toFixed(2),
+    highPrice: (Math.max(...choices.map((c) => c.price_pence)) / 100).toFixed(2),
+    offerCount: choices.length,
+    priceCurrency: 'GBP',
+    availability:
+      book.available > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
+  } : {
     '@type': 'Offer',
     // The sale price, or search results advertise one the shop is not charging.
     price: (nowPence / 100).toFixed(2),
     priceCurrency: 'GBP',
     availability:
-      book.available > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      item.available > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     seller: { '@type': 'Organization', name: SITE.name },
     url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
     hasMerchantReturnPolicy: RETURN_POLICY,
@@ -291,10 +398,10 @@ const jsonLd = {
               <img
                 id="cover"
                 src={cover}
-                alt={book.images[0]?.alt ?? coverAlt}
+                alt={gallery[0]?.alt ?? coverAlt}
                 width={IMAGE_PRESETS.detail.width}
                 height={IMAGE_PRESETS.detail.height}
-                class:list={['absolute inset-0 h-full w-full', fillsTheBox(book.images[0]?.width, book.images[0]?.height) ? 'object-cover' : 'object-contain']}
+                class:list={['absolute inset-0 h-full w-full', fillsTheBox(gallery[0]?.width, gallery[0]?.height) ? 'object-cover' : 'object-contain']}
                 fetchpriority="high"
               />
             ) : (
@@ -306,9 +413,9 @@ const jsonLd = {
         </div>
 
         {
-          book.images.length > 1 && (
+          gallery.length > 1 && (
             <ul class="mt-3 flex gap-2.5 flex-wrap">
-              {book.images.map((img, i) => (
+              {gallery.map((img, i) => (
                 <li>
                   <button
                     type="button"
@@ -400,47 +507,16 @@ const jsonLd = {
         }
 
         {/* Above the price, because which option they are looking at decides
-            what the price means. The one they are on is marked rather than
-            linked - a link to the page you are already on reads as broken. */}
-        {
-          options.length > 1 && (
-            <div class="mt-6">
-              <p class="eyebrow mb-2">This set can be bought as</p>
-              <ul class="flex flex-wrap gap-2">
-                {options.map((o) => {
-                  const here = o.id === book.id;
-                  const gone = !(o.available > 0);
-                  return (
-                    <li>
-                      <a
-                        href={here ? undefined : `/book/${o.slug}`}
-                        aria-current={here ? 'true' : undefined}
-                        class:list={[
-                          'block px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight',
-                          here
-                            ? 'border-[var(--color-navy)] bg-[var(--color-navy)] text-white'
-                            : 'border-[var(--color-rule)] hover:border-[var(--color-navy)]',
-                          gone && !here && 'opacity-55',
-                        ]}
-                      >
-                        <span class="block font-medium">{volumeLabel(o)}</span>
-                        <span
-                          class:list={[
-                            'block mt-0.5',
-                            here ? 'text-white/80' : 'text-[var(--color-ink-faint)]',
-                          ]}
-                        >
-                          {price(o.price_pence)}
-                          {gone && ' · out of stock'}
-                        </span>
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )
-        }
+            what the price means. One component for every kind of choice -
+            another edition, a colour, a part of a set - so they look and
+            behave alike: the one in view is marked, the others are links. */}
+        {(editionRow || choiceRow || setRow) && (
+          <div class="mt-6 space-y-4">
+            {editionRow && <ChoicePicker name={editionRow.name} options={editionRow.options} />}
+            {choiceRow && <ChoicePicker name={choiceRow.name} options={choiceRow.options} stay />}
+            {setRow && <ChoicePicker name={setRow.name} options={setRow.options} />}
+          </div>
+        )}
 
         {/*
           * Multi-buy offers, in the same chip style as a set's options, because
@@ -451,13 +527,21 @@ const jsonLd = {
           deals.length > 0 && (
             <div class="mt-6" id="multibuyOffers">
               <p class="eyebrow mb-2">Multi-buy - buy more, pay less</p>
+              {/* Said, because a customer buying ten in mixed colours would
+                  otherwise assume the offer means ten of one. */}
+              {chosen && offersForLine(chosen).group !== null && (
+                <p class="-mt-1 mb-2 text-[13px] text-[var(--color-ink-soft)]">
+                  Mix and match - every {(book.choice_name ?? 'choice').toLowerCase()}
+                  {book.choice_min_pence !== book.choice_max_pence && ` at ${price(book.price_pence)}`} counts towards these.
+                </p>
+              )}
               <ul class="flex flex-wrap gap-2">
                 <li>
                   <button
                     type="button"
                     data-mb-qty="1"
                     aria-pressed="true"
-                    disabled={!(book.available > 0)}
+                    disabled={!(item.available > 0)}
                     class="mb-chip block text-left px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight border-[var(--color-rule)] hover:border-[var(--color-navy)] aria-pressed:border-[var(--color-navy)] aria-pressed:ring-1 aria-pressed:ring-[var(--color-navy)] disabled:cursor-default"
                   >
                     <span class="block font-medium">1 copy</span>
@@ -465,7 +549,7 @@ const jsonLd = {
                   </button>
                 </li>
                 {deals.map(({ offer, save }) => {
-                  const short = book.available > 0 && offer.qty > book.available;
+                  const short = item.available > 0 && offer.qty > item.available;
                   return (
                     <li>
                       <button
@@ -473,7 +557,7 @@ const jsonLd = {
                         data-mb-qty={offer.qty}
                         data-mb-kind={offer.kind}
                         aria-pressed="false"
-                        disabled={!(book.available > 0) || short}
+                        disabled={!(item.available > 0) || short}
                         class:list={[
                           'mb-chip block text-left px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight border-[var(--color-rule)] hover:border-[var(--color-navy)] aria-pressed:border-[var(--color-navy)] aria-pressed:ring-1 aria-pressed:ring-[var(--color-navy)] disabled:cursor-default',
                           short && 'opacity-55',
@@ -487,7 +571,7 @@ const jsonLd = {
                           </span>
                         </span>
                         <span class="block mt-0.5 text-[12px] font-medium text-[var(--color-outstock)]">
-                          {short ? `Only ${book.available} in stock` : `Save ${price(save)}`}
+                          {short ? `Only ${item.available} in stock` : `Save ${price(save)}`}
                         </span>
                       </button>
                     </li>
@@ -505,7 +589,7 @@ const jsonLd = {
           id="pricePanel"
           class="mt-7 max-w-[520px] bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-[22px]"
           data-unit={nowPence}
-          data-full={book.price_pence}
+          data-full={item.price_pence}
           data-offers={deals.length ? JSON.stringify(offers) : undefined}
         >
           {/* The three facts of a reduced price - what you pay, what it was, by
@@ -514,7 +598,7 @@ const jsonLd = {
           <div class="flex items-center gap-3.5 flex-wrap">
             <span id="priceNow" class="price text-[34px] leading-none" data-gbp={nowPence}>{price(nowPence)}</span>
             <span id="priceWas" hidden={!(off > 0)} class="text-[18px] text-[var(--color-ink-faint)] line-through decoration-1">
-              {price(book.price_pence)}
+              {price(item.price_pence)}
             </span>
             <span id="priceSave" hidden={!(off > 0)} class="text-[13px] font-medium px-3 py-1 rounded-[var(--radius-pill)] text-[var(--color-outstock)] bg-[var(--color-outstock)]/10">
               Save {price(savedPence)}
@@ -546,7 +630,7 @@ const jsonLd = {
             * two shades of the same fact, and a customer who reads them as one
             * will be waiting for a parcel nobody has sent.
             */}
-          {coming && book.available <= 0 && (
+          {coming && item.available <= 0 && (
             <div class="mt-4 bg-[var(--color-paper-raised)] border border-[var(--color-rule-soft)] rounded-[10px] p-4">
               <p class="eyebrow !text-[10.5px] mb-1.5">Delivery on its way</p>
               <p class="text-[15px]">
@@ -564,7 +648,7 @@ const jsonLd = {
           )}
 
           {
-            book.available > 0 ? (
+            item.available > 0 ? (
               <>
               <div class="mt-5 flex flex-wrap items-center gap-3">
                 {/* A stepper rather than a bare number field: on a phone the
@@ -582,7 +666,7 @@ const jsonLd = {
                     id="qty"
                     type="number"
                     min="1"
-                    max={book.available}
+                    max={item.available}
                     value="1"
                     inputmode="numeric"
                     class="w-11 h-11 text-center bg-transparent border-0 outline-none tabular-nums text-[15.5px] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
@@ -598,8 +682,8 @@ const jsonLd = {
                   type="button"
                   id="add"
                   class="btn btn-primary !text-[16px] !py-[13px] !px-6 flex-1 min-w-[10rem]"
-                  data-book-id={book.id}
-                  data-max={book.available}
+                  data-book-id={item.id}
+                  data-max={item.available}
                 >
                   Add to basket
                 </button>
@@ -628,9 +712,9 @@ const jsonLd = {
                   type="button"
                   id="reserve"
                   class="mt-5 w-full sm:w-auto rounded-[var(--radius-pill)] bg-[var(--color-brass)] px-6 py-[13px] text-[16px] font-medium text-white hover:brightness-110 transition-[filter]"
-                  data-book-id={book.id}
+                  data-book-id={item.id}
                   data-max={coming.free}
-                  data-slug={book.slug}
+                  data-slug={item.slug}
                 >
                   Reserve a copy
                 </button>
@@ -639,7 +723,7 @@ const jsonLd = {
             ) : coming ? (
               <p class="mt-4 text-[15px] text-[var(--color-ink-soft)]">
                 Every copy of this delivery is spoken for.{' '}
-                <MessageUs variant="inline" label="Ask us" subject={`Next delivery: ${book.title}`} />{' '}
+                <MessageUs variant="inline" label="Ask us" subject={`Next delivery: ${item.title}`} />{' '}
                 and we will add you to the one after.
               </p>
             ) : (
@@ -647,15 +731,15 @@ const jsonLd = {
                 <p class="text-[15px] text-[var(--color-ink-soft)]">
                   This title is out of stock. Leave your email and we will tell you the moment it
                   is back, or{' '}
-                  <MessageUs variant="inline" label="ask us" subject={`Back in stock: ${book.title}`} />.
+                  <MessageUs variant="inline" label="ask us" subject={`Back in stock: ${item.title}`} />.
                 </p>
 
                 {/* Its own form, never nested inside another - a nested form is
                     discarded by the browser and its button submits the outer
                     one, which has broken this codebase twice. */}
                 <form method="post" action="/api/books/alert" class="mt-3 flex flex-wrap gap-2">
-                  <input type="hidden" name="bookId" value={book.id} />
-                  <input type="hidden" name="slug" value={book.slug} />
+                  <input type="hidden" name="bookId" value={item.id} />
+                  <input type="hidden" name="slug" value={item.slug} />
                   <label class="sr-only" for="tell-email">{BACK_IN_STOCK.placeholder}</label>
                   <input
                     id="tell-email"
@@ -692,7 +776,7 @@ const jsonLd = {
             )
           }
           <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
-            {coming && book.available <= 0 && !mine
+            {coming && item.available <= 0 && !mine
               ? 'A reservation is not a hold that runs out while you wait - it stands until the delivery lands, and then you have seven days to reply. Nothing is paid now.'
               : 'Adding to the basket reserves nothing yet. You send a request, we confirm, then we send payment details - no card details are taken on this site.'}
           </p>

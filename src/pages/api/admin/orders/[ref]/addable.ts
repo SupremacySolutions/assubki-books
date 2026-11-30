@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { getOrderByRef, getOrderItems } from '../../../../../lib/admin-db';
-import { parseOffers } from '../../../../../lib/multibuy';
+import { offersForLine } from '../../../../../lib/multibuy';
 import { sellable } from '../../../../../lib/availability';
 import { canAmend, howToAdd } from '../../../../../lib/amend';
 import { ftsQuery } from '../../../../../lib/db';
@@ -102,7 +102,7 @@ export const GET: APIRoute = async ({ params, url }) => {
        * the panel's preview can show the saving the endpoint will write. The
        * endpoint works it out again from its own read; this is display only.
        */
-      multibuy: parseOffers(book.multibuy),
+      multibuy: offersForLine(book).offers,
       holding: lines.filter((l) => l.book_id === book.id).reduce((n, l) => n + l.qty, 0),
       fromIncoming: verdict.fromIncoming,
       image: imageUrl(candidate.image_key, 'thumb'),
