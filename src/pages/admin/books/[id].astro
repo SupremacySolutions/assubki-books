@@ -7,7 +7,8 @@ import { getBookAdmin, partCandidates } from '../../../lib/admin-db';
 /* The endpoint is the authority on how many new part rows one save carries;
    importing it stops this page quietly offering two of an eight-row form. */
 import { MAX_PARTS } from '../../api/admin/books/[id]/set';
-import { allCategories, categoryCounts, publisherSpellings, setOptionsForOwner } from '../../../lib/db';
+import { allCategories, categoryCounts, publisherSpellings, setOptionsForOwner, choicesFor, editionsOf } from '../../../lib/db';
+import { CHOICE_NAMES, MAX_CHOICES, MAX_LABEL, MAX_CHOICE_NAME, choiceCount, choicePlural, setOptionLabel } from '../../../lib/choices';
 import { imageUrl, price, stripTags, truncate, htmlToPlainText } from '../../../lib/format';
 import { botConfigured, plainCaption } from '../../../lib/telegram';
 import { backInStock } from '../../../lib/publish';
@@ -21,6 +22,13 @@ const bookId = isNew ? null : Number.parseInt(id ?? '', 10);
 if (!isNew && (!bookId || Number.isNaN(bookId))) return Astro.rewrite('/404');
 
 const book = bookId ? await getBookAdmin(bookId) : null;
+
+/*
+ * A choice has no page of its own to edit. Its name, price, stock and photo
+ * are a row on its listing's page, beside the other colours, which is where
+ * the owner is sent.
+ */
+if (book?.choice_of) return Astro.redirect(`/admin/books/${book.choice_of}#s-selling`);
 
 // The other options, when this listing is already part of a set.
 const siblings = book?.set_id ? await setOptionsForOwner(book.set_id) : [];
@@ -52,6 +60,40 @@ const parentListing = isPart ? siblings.find((o) => o.id === wholeId) ?? null : 
    worth splitting. Worked out here because a `>` inside a tag's attribute is
    where the source check for stray builder fields stops reading. */
 const builderVolumes = (book?.volumes ?? 0) > 1 ? book!.volumes : '';
+
+/*
+ * How this listing is sold: one item, in choices, or as a set of volumes.
+ *
+ * Asked as a question at the top of its own section, because the answer
+ * decides what the rest of that section is - and because the set builder was
+ * the only "pick one of these" the portal had, which is how a Mushaf in four
+ * colours came to be sold as volumes 1 to 4.
+ */
+const inChoices = Boolean(book?.choice_name);
+const isSet = siblings.length > 0;
+const choiceRows = inChoices ? await choicesFor(book!.id, true) : [];
+const choiceTotal = choiceRows.reduce((n, c) => n + Math.max(0, c.stock), 0);
+const choiceHeld = choiceRows.reduce((n, c) => n + c.reserved, 0);
+const choiceNameValue = book?.choice_name ?? 'Colour';
+const choiceNamePreset = (CHOICE_NAMES as readonly string[]).includes(choiceNameValue);
+/* Spare rows to type new choices into, so the form works with scripting off. */
+const spareChoices = Math.min(inChoices ? 2 : 4, MAX_CHOICES - choiceRows.length);
+/* Photos a choice can show, in the owner's order. */
+const choicePhotos = (book?.images ?? []).map((img, i) => ({ id: img.id, key: img.image_key, n: i + 1 }));
+/*
+ * A set that is really choices: every part one volume, no two alike. That is
+ * the shape the Mushaf was built in, and the only shape that converts without
+ * a guess about which volumes a colour stands for.
+ */
+const choiceLike =
+  isSet && !isPart && parts.length > 0 &&
+  parts.every((p) => p.set_from !== null && p.set_from === p.set_to) &&
+  new Set(parts.map((p) => p.set_from)).size === parts.length;
+const sellingMode = inChoices ? 'choices' : isSet ? 'set' : 'one';
+
+/* Other editions linked to this one: the A5 beside the A4. */
+const editions = book?.edition_group ? await editionsOf(book.edition_group, true) : [];
+const otherEditions = editions.filter((e) => e.id !== book?.id);
 
 /* Listings that already exist and look like parts of this one. Only worth
    asking about for a listing that says it has volumes and is not yet a set. */
@@ -128,7 +170,51 @@ const SET_REFUSALS: Record<string, string> = {
     'The parts are managed on the listing they belong to, not on a part. Open that listing and edit them there, beside each other.',
   volumes: 'A set needs between 2 and 200 volumes.',
   badaction: 'That form did not say what it wanted to do. Reload the page and try again.',
+  ischoices:
+    'This listing is sold in choices, so it cannot also be split into volumes. Colours, sizes and bindings are choices; volumes are separate books that make up one work.',
+
+  /* From `choices.ts`. */
+  choiceof: 'Choices are changed on the listing they belong to.',
+  notchoices: 'This listing is not sold in choices, so there was nothing to stop.',
+  heldchoice:
+    'A customer is holding one of those choices, so it cannot be taken away yet. Complete or cancel their order first.',
+  choicename: 'Say what the choice is - Colour, Size, Binding - or type your own under "Something else".',
+  choicehalf:
+    'One of those rows has a price or a count but no name. A choice needs a name - "Green", "A5", "Hardback" - or leave the whole row empty.',
+  choiceprice: 'One of those choices has a price that is not a number. Write it as 13.00, or leave it blank for the listing price.',
+  choicelong: `A choice's name can be up to ${MAX_LABEL} characters - it has to fit on a button.`,
+  choiceimage: 'That photo is not one of this listing\'s. Reload the page and pick again.',
+  choicedupe: 'Two choices have the same name. Each needs its own, or customers cannot tell them apart.',
+  nochoices:
+    'That would leave no choices at all. Add at least one, or use "Stop selling in choices" to go back to one item.',
+  toomany: `Up to ${MAX_CHOICES} choices on one listing.`,
+  heldlisting:
+    'A customer is holding a copy of this listing as it is, so it cannot be split into choices until their order is complete or cancelled.',
+  isaset:
+    'This listing is sold as a set of volumes. If its parts are really colours or sizes, use "These are really choices" in How it is sold.',
+  onshipment: 'A listing still on a shipment cannot have choices yet. Finish it from the shipment first.',
+  heldset:
+    'A customer is holding the complete set, so it cannot become choices until that order is complete or cancelled.',
+  notchoicelike:
+    'Only a set whose parts are one volume each can become choices. A part covering several volumes is a share of the set, not a colour of it.',
+  fromsetempty: 'This set has no parts to turn into choices.',
+  perchoice: 'This listing is counted per choice. Change each one\'s stock under How it is sold.',
+
+  /* From `editions.ts`. */
+  editionhalf: 'An edition needs both a name for what differs (Size) and its own label (A4).',
+  editionnotfound:
+    'No listing has that address. Paste the other edition\'s link from the shop, or its address after /book/.',
+  editionself: 'That is this listing. Paste the address of the other edition.',
+  editionnolink: 'Paste the address of the other edition to link it.',
+  editionpart: 'A part or a choice is not a listing of its own, so it has no editions.',
 };
+
+/*
+ * Codes with a banner of their own further down - or none, because the field
+ * they belong to says it. The catch-all must not repeat them as "something was
+ * refused", which put two banners on the page for one mistake.
+ */
+const OWN_BANNER = new Set(['upload', 'held', 'multibuy', 'isbn']);
 
 const justSaved = Astro.url.searchParams.get('saved') === '1';
 
@@ -159,7 +245,20 @@ const SECTIONS = [
   },
   { id: 's-photos', label: 'Photos', badge: isNew ? 'after saving' : String(book?.images.length ?? 0), locked: isNew, warn: false },
   { id: 's-telegram', label: 'Telegram', badge: isNew ? 'after saving' : null, locked: isNew, warn: false },
-  { id: 's-parts', label: 'Sold in parts', badge: isNew ? 'after saving' : (siblings.length ? String(siblings.length) : null), locked: isNew, warn: false },
+  {
+    id: 's-selling',
+    label: 'How it is sold',
+    badge: isNew
+      ? 'after saving'
+      : inChoices
+        ? choiceCount(book?.choice_name, choiceRows.length)
+        : isSet
+          ? 'in parts'
+          : 'one item',
+    locked: isNew,
+    warn: false,
+  },
+  { id: 's-editions', label: 'Other editions', badge: isNew ? 'after saving' : (otherEditions.length ? String(otherEditions.length) : null), locked: isNew, warn: false },
   { id: 's-delete', label: 'Delete', badge: null, locked: isNew, warn: false },
 ].filter((sec) => !(isNew && sec.id === 's-delete'));
 /*
@@ -338,7 +437,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
     * the button.
     */}
   {
-    error && (
+    error && !OWN_BANNER.has(error) && (
       <p class="mb-5 p-3 bg-[var(--color-outstock)]/10 border border-[var(--color-outstock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-outstock)]">
         {SET_REFUSALS[error] ?? `Something was refused and the page did not know what to call it (${error}). Nothing was changed.`}
       </p>
@@ -423,7 +522,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         <div class="hidden lg:block mt-4 p-3.5 rounded-[10px] bg-[var(--color-paper)] border border-[var(--color-rule-soft)]">
           <p class="eyebrow">After saving</p>
           <ul class="mt-2.5 grid gap-1.5">
-            {['Photos', 'Telegram', 'Sold in parts', 'Delete'].map((label) => (
+            {['Photos', 'Telegram', 'How it is sold', 'Delete'].map((label) => (
               <li class="flex items-center gap-2 text-[13px] text-[var(--color-ink-faint)]">
                 <span aria-hidden="true">🔒</span>{label}
               </li>
@@ -465,12 +564,12 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         }
       </ul>
       <p class="mt-3 px-3 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
-        These jump down the page. It is all one form - one Save at the bottom covers everything.
+        These jump down the page. One Save at the bottom covers the listing itself; photos, the channel post, how it is sold and other editions each have their own button.
       </p>
     </nav>
     )}
 
-    <div class:list={['min-w-0', isNew ? 'flex flex-col gap-5' : 'space-y-5']}>
+    <div id="editorBody" class:list={['min-w-0', isNew ? 'flex flex-col gap-5' : 'space-y-5']}>
       {/*
         * What was just filled in, folded into a line.
         *
@@ -594,7 +693,9 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               Volumes in the set
             </label>
             {/* Blank for an ordinary book. Only a number greater than one is
-                shown to anyone - "1 volume" is not worth printing. */}
+                shown to anyone - "1 volume" is not worth printing. Not offered
+                at all on a listing in choices: four colours are not four
+                volumes, and that confusion is what choices exist to end. */}
             <input
               id="volumes"
               name="volumes"
@@ -602,9 +703,15 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               min="1"
               max="200"
               placeholder="Leave blank unless it is a set"
-              value={book?.volumes ?? ''}
+              value={inChoices ? '' : (book?.volumes ?? '')}
+              disabled={inChoices}
               class="field"
             />
+            <p class="mt-1 text-[12px] leading-snug text-[var(--color-ink-faint)]">
+              {inChoices
+                ? `Sold in ${choicePlural(book?.choice_name)}, so there are no volumes.`
+                : 'Separate books that make up one work. Colours, sizes or bindings of one book are choices instead - see How it is sold.'}
+            </p>
           </div>
 
           {/*
@@ -698,7 +805,9 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         )}
         <div class="grid gap-4 sm:grid-cols-3">
           <div>
-            <label for="price" class="block text-[14.5px] font-medium mb-1.5">Price (£)</label>
+            <label for="price" class="block text-[14.5px] font-medium mb-1.5">
+              {inChoices ? 'Usual price (£)' : 'Price (£)'}
+            </label>
             <PoundInput
               id="price"
               name="price"
@@ -707,6 +816,19 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               value={((book?.price_pence ?? 0) / 100).toFixed(2)}
             />
           </div>
+          {inChoices ? (
+            /* Counted per choice, so there is no one number to type here. The
+               figure is their total, which the triggers keep. */
+            <div>
+              <p class="block text-[14.5px] font-medium mb-1.5">In stock</p>
+              <input type="hidden" name="stock" value="0" />
+              <p class="field !bg-[var(--color-paper)] tabular-nums">{choiceTotal} in all</p>
+              <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)] leading-snug">
+                Counted per {(book?.choice_name ?? 'choice').toLowerCase()} -{' '}
+                <a href="#s-selling" class="text-[var(--color-navy)] underline underline-offset-2">change them below</a>.
+              </p>
+            </div>
+          ) : (
           <div>
             <label for="stock" class="block text-[14.5px] font-medium mb-1.5">In stock</label>
             <input
@@ -726,6 +848,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               )
             }
           </div>
+          )}
 
           <div>
             <label for="status" class="block text-[14.5px] font-medium mb-1.5">Visibility</label>
@@ -750,6 +873,21 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             <p class="mt-0.5 mb-3 text-[13px] text-[var(--color-ink-faint)] leading-relaxed max-w-[62ch]">
               Optional. Customers see "Multi-buy discounts available" on the listing and pay the
               cheapest combination of these and the price above. Leave a row blank to have no offer.
+              {inChoices && (
+                <>
+                  {' '}Every {(book?.choice_name ?? 'choice').toLowerCase()} at the usual price counts
+                  together - five of one and five of another are ten.
+                  {choiceRows.some((c) => c.price_pence !== book!.price_pence) && (
+                    <>
+                      {' '}Not included, because they are priced differently:{' '}
+                      {choiceRows
+                        .filter((c) => c.price_pence !== book!.price_pence)
+                        .map((c) => `${c.choice_label} (${price(c.price_pence)})`)
+                        .join(', ')}.
+                    </>
+                  )}
+                </>
+              )}
             </p>
 
             {multibuyProblem && (
@@ -1207,6 +1345,348 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
       {
         book && (
           <>
+          {/*
+            * How it is sold: one item, in choices, or a set of volumes.
+            *
+            * A question first, because the answer decides what the rest of
+            * this section is. The three cards are radios belonging to a form
+            * of their own, so choosing one is not an unsaved change to the
+            * listing - it only opens the part of the page that answers it.
+            */}
+          {!isPart && (
+          <section id="s-selling" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24">
+            <h2 class="eyebrow mb-3">How it is sold</h2>
+
+            {sellingMode === 'one' && (
+              <fieldset class="grid gap-2.5 sm:grid-cols-3 mb-4">
+                <legend class="sr-only">How is this listing sold?</legend>
+                {[
+                  { id: 'sellOne', value: 'one', title: 'One item', text: 'One price and one stock count. Most books.' },
+                  { id: 'sellChoices', value: 'choices', title: 'In choices', text: 'The same book in colours, sizes, bindings or editions - each with its own stock.' },
+                  { id: 'sellSet', value: 'set', title: 'A set of volumes', text: 'Separate books that make up one work, sold whole or also in parts.' },
+                ].map((m) => (
+                  <label
+                    for={m.id}
+                    class="cursor-pointer rounded-[10px] border border-[var(--color-rule)] p-3.5 hover:border-[var(--color-navy)] has-[:checked]:border-[var(--color-navy)] has-[:checked]:ring-1 has-[:checked]:ring-[var(--color-navy)] has-[:checked]:bg-[var(--color-wash-soft)]/40"
+                  >
+                    <span class="flex items-center gap-2">
+                      <input
+                        type="radio" id={m.id} name="sell_mode" value={m.value} form="sellModeForm"
+                        checked={m.value === 'one'}
+                        class="accent-[var(--color-navy)]"
+                      />
+                      <span class="text-[14.5px] font-medium">{m.title}</span>
+                    </span>
+                    <span class="block mt-1 text-[12.5px] leading-snug text-[var(--color-ink-faint)]">{m.text}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+
+            {sellingMode === 'one' && (
+              <>
+                <p data-mode-panel="one" class="text-[13.5px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]">
+                  Its price and stock are in <a href="#s-commerce" class="text-[var(--color-navy)] underline underline-offset-2">Price and stock</a> above. Nothing more to set here.
+                </p>
+                <p data-mode-panel="set" class="text-[13.5px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]">
+                  Put the number of volumes in <a href="#s-identity" class="text-[var(--color-navy)] underline underline-offset-2">Volumes in the set</a> above,
+                  then build the parts in the panel below. Different colours or sizes of one book are
+                  not volumes - choose <em>In choices</em> for those.
+                </p>
+              </>
+            )}
+
+            {sellingMode === 'set' && (
+              <div class="max-w-[66ch]">
+                <p class="text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+                  Sold as a set of {setTotal} volumes - whole, or in the parts below.
+                </p>
+                {choiceLike && (
+                  /*
+                    * The way out for a set that was built as a stand-in for
+                    * colours. Every part is one volume, which is exactly what a
+                    * colour looked like when the builder was the only tool.
+                    */
+                  <div class="mt-4 rounded-[10px] border border-[var(--color-brass)]/40 bg-[var(--color-brass)]/8 p-4">
+                    <p class="text-[14px] font-medium">Are these really colours, sizes or bindings?</p>
+                    <p class="mt-1 text-[13px] leading-relaxed text-[var(--color-ink-soft)]">
+                      Every part here is a single volume -{' '}
+                      {parts.map((p) => p.choice_label ?? p.title).join(', ')}. If they are versions of
+                      one book rather than separate books, make them choices: each keeps its name, price
+                      and the count on the shelf for it, the "complete set" option goes, and the shop
+                      stops calling them volumes.
+                    </p>
+                    <div class="mt-3 flex flex-wrap items-end gap-3">
+                      <label class="text-[13px]">
+                        <span class="block text-[var(--color-ink-faint)] mb-1">They are different</span>
+                        <select name="choice_name" form="fromSetForm" class="field !py-1.5 !text-[14px] !w-auto">
+                          {CHOICE_NAMES.map((n) => <option value={n}>{n.toLowerCase()}s</option>)}
+                        </select>
+                      </label>
+                      <button type="submit" form="fromSetForm" class="btn btn-primary !py-2 !text-[14px]">
+                        These are really choices
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* The choices table - the whole section for a listing in choices,
+                and the "In choices" answer for one that is not yet. */}
+            {(sellingMode === 'choices' || sellingMode === 'one') && (
+              <div data-mode-panel={sellingMode === 'one' ? 'choices' : undefined} class="choices-editor">
+                {inChoices ? (
+                  <p class="text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[66ch] mb-4">
+                    Sold in {choiceRows.length} {choicePlural(book.choice_name)}, {choiceTotal} in stock
+                    altogether{choiceHeld > 0 ? `, ${choiceHeld} held by open orders` : ''}. Customers pick one
+                    on this listing's page; the catalogue shows the listing once. Change a name, a price or a
+                    count and save.
+                  </p>
+                ) : (
+                  <p class="text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[66ch] mb-4">
+                    One listing, one page, and a picker on it. Each choice has its own stock and can have
+                    its own price and photo. The listing's price is the usual price - leave a choice's
+                    price blank to use it.
+                  </p>
+                )}
+
+                <div class="flex flex-wrap items-end gap-3 mb-4">
+                  <label class="text-[13px]">
+                    <span class="block text-[var(--color-ink-faint)] mb-1">What is the choice?</span>
+                    <select name="choice_name" id="choiceName" form="choicesForm" class="field !py-1.5 !text-[14px] !w-auto">
+                      {CHOICE_NAMES.map((n) => (
+                        <option value={n} selected={choiceNamePreset && n === choiceNameValue}>{n}</option>
+                      ))}
+                      <option value="other" selected={!choiceNamePreset}>Something else…</option>
+                    </select>
+                  </label>
+                  <label class="text-[13px]" data-choice-other hidden={choiceNamePreset}>
+                    <span class="block text-[var(--color-ink-faint)] mb-1">Called</span>
+                    <input
+                      type="text" name="choice_name_other" form="choicesForm" maxlength={MAX_CHOICE_NAME}
+                      value={choiceNamePreset ? '' : choiceNameValue}
+                      placeholder="e.g. Script"
+                      class="field !py-1.5 !text-[14px] !w-44"
+                    />
+                  </label>
+                </div>
+
+                <div class="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_5.5rem_4.5rem_9rem_2rem] gap-2 px-3 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] uppercase text-[var(--color-ink-faint)]">
+                  <span></span>
+                  <span>Name</span>
+                  <span class="text-center">Price</span>
+                  <span class="text-center">In stock</span>
+                  <span>Photo</span>
+                  <span></span>
+                </div>
+
+                <ol class="grid gap-1.5" data-choice-list>
+                  {[
+                    ...choiceRows.map((c) => ({
+                      prefix: `c_${c.id}`,
+                      label: c.choice_label ?? '',
+                      pence: c.price_pence,
+                      stock: c.stock,
+                      reserved: c.reserved,
+                      imageId: c.choice_image_id,
+                      existing: true,
+                    })),
+                    ...Array.from({ length: spareChoices }, (_, i) => ({
+                      prefix: `n_${i}`,
+                      label: '',
+                      pence: null as number | null,
+                      stock: null as number | null,
+                      reserved: 0,
+                      imageId: null as number | null,
+                      existing: false,
+                    })),
+                  ].map((row, i) => (
+                    <li
+                      data-choice-row
+                      class="grid gap-2 items-center rounded-[8px] border border-[var(--color-rule-soft)] px-3 py-2
+                             grid-cols-[2rem_minmax(0,1fr)_5.5rem_4.5rem] sm:grid-cols-[2rem_minmax(0,1fr)_5.5rem_4.5rem_9rem_2rem]
+                             has-[[data-remove]:checked]:border-[var(--color-outstock)]/50 has-[[data-remove]:checked]:bg-[var(--color-outstock)]/5"
+                    >
+                      <span class="flex flex-col items-center leading-none text-[var(--color-ink-faint)]">
+                        <input type="hidden" name={`${row.prefix}_sort`} value={i} form="choicesForm" data-sort />
+                        <button type="button" data-move="-1" aria-label="Move up" class="px-1 hover:text-[var(--color-navy)]">▲</button>
+                        <button type="button" data-move="1" aria-label="Move down" class="px-1 hover:text-[var(--color-navy)]">▼</button>
+                      </span>
+                      <input
+                        type="text" name={`${row.prefix}_label`} value={row.label} maxlength={MAX_LABEL}
+                        form="choicesForm" aria-label="Name of this choice"
+                        placeholder={row.existing ? '' : i === 0 ? 'e.g. Green' : 'Another'}
+                        required={row.existing}
+                        class="field !py-1.5 !text-[14px]"
+                      />
+                      <input
+                        type="text" inputmode="decimal" name={`${row.prefix}_price`}
+                        value={row.pence === null ? '' : (row.pence / 100).toFixed(2)}
+                        placeholder={((book.price_pence ?? 0) / 100).toFixed(2)}
+                        form="choicesForm" aria-label="Price, blank for the listing price"
+                        class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center"
+                      />
+                      <span>
+                        <input
+                          type="number" min={row.reserved} max="9999" name={`${row.prefix}_stock`}
+                          value={row.stock ?? ''} placeholder="0"
+                          form="choicesForm" aria-label="In stock"
+                          class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center w-full"
+                        />
+                        {row.reserved > 0 && (
+                          <span class="block mt-0.5 text-center text-[11px] text-[var(--color-brass-deep)]">{row.reserved} held</span>
+                        )}
+                      </span>
+                      <select
+                        name={`${row.prefix}_image`} form="choicesForm" aria-label="Photo shown for this choice"
+                        class="field !py-1.5 !text-[13.5px] col-span-2 sm:col-span-1"
+                        disabled={choicePhotos.length === 0}
+                      >
+                        <option value="">{choicePhotos.length ? 'Listing cover' : 'No photos yet'}</option>
+                        {choicePhotos.map((ph) => (
+                          <option value={ph.id} selected={row.imageId === ph.id}>Photo {ph.n}</option>
+                        ))}
+                      </select>
+                      {row.existing ? (
+                        <label
+                          title={row.reserved > 0 ? 'A customer is holding this one' : 'Take this choice away when you save'}
+                          class:list={[
+                            'grid place-items-center w-7 h-7 rounded-[6px] border transition-colors',
+                            row.reserved > 0
+                              ? 'border-[var(--color-rule)] opacity-35 cursor-not-allowed'
+                              : 'border-[var(--color-rule)] text-[var(--color-ink-faint)] cursor-pointer hover:border-[var(--color-outstock)] hover:text-[var(--color-outstock)] has-[:checked]:border-[var(--color-outstock)] has-[:checked]:bg-[var(--color-outstock)] has-[:checked]:text-white',
+                          ]}
+                        >
+                          <input
+                            type="checkbox" name={`${row.prefix}_remove`} value="1" form="choicesForm"
+                            disabled={row.reserved > 0} class="sr-only" data-remove
+                          />
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                          </svg>
+                          <span class="sr-only">Take {row.label} away</span>
+                        </label>
+                      ) : <span />}
+                    </li>
+                  ))}
+                </ol>
+
+                <p class="mt-2 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed max-w-[66ch]">
+                  {spareChoices > 0
+                    ? `Blank rows are ignored. Need more than ${spareChoices}? Save, and more empty rows appear.`
+                    : `That is the most one listing can have (${MAX_CHOICES}).`}
+                  {choicePhotos.length === 0 && ' Add photos to the listing first to give a choice its own.'}
+                </p>
+
+                <div class="mt-4 flex flex-wrap items-center gap-3">
+                  <button type="submit" form="choicesForm" class="btn btn-primary !py-2 !text-[14px]">
+                    {inChoices ? 'Save the choices' : 'Start selling in choices'}
+                  </button>
+                  {!inChoices && (book.stock > 0) && (
+                    <p class="text-[13px] text-[var(--color-ink-faint)] leading-relaxed max-w-[52ch]">
+                      The {book.stock} in stock now are not split for you - put each choice's own count in
+                      its row.
+                    </p>
+                  )}
+                </div>
+
+                {inChoices && (
+                  <div class="mt-6 pt-5 border-t border-[var(--color-rule-faint)] flex flex-wrap items-end gap-3">
+                    <label class="text-[13px]">
+                      <span class="block text-[var(--color-ink-faint)] mb-1">Back to one item, with</span>
+                      <span class="flex items-center gap-2">
+                        <input
+                          type="number" min="0" max="9999" name="stock" value={choiceTotal} form="stopChoicesForm"
+                          class="field !py-1.5 !text-[14px] !w-20 tabular-nums text-center"
+                        />
+                        <span class="text-[var(--color-ink-soft)]">in stock</span>
+                      </span>
+                    </label>
+                    <button
+                      type="submit" form="stopChoicesForm"
+                      disabled={choiceHeld > 0}
+                      title={choiceHeld > 0 ? 'Open orders are holding some of these' : undefined}
+                      class="btn btn-ghost !py-2 !text-[14px] !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40 disabled:opacity-40"
+                    >
+                      Stop selling in choices
+                    </button>
+                    <p class="basis-full text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
+                      The choices come down; past orders keep their record.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+          )}
+
+          {/*
+            * Other editions: separate listings of the same book, shown on each
+            * other's pages as one more row of the picker - "Size: A4 · A5".
+            */}
+          {!isPart && (
+          <section id="s-editions" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24">
+            <h2 class="eyebrow mb-3">Other editions</h2>
+            <p class="text-[13.5px] leading-relaxed text-[var(--color-ink-soft)] max-w-[66ch] mb-4">
+              The same book as another listing - the A5 beside this A4, the hardback beside the
+              paperback. Each keeps its own price, stock and choices; their pages link to each other
+              under one heading.
+            </p>
+            {otherEditions.length > 0 && (
+              <ul class="mb-4 flex flex-wrap gap-2">
+                {editions.map((e) => (
+                  <li class:list={[
+                    'px-3 py-1.5 rounded-[3px] border text-[13.5px]',
+                    e.id === book.id ? 'border-[var(--color-navy)] bg-[var(--color-wash-soft)]/50' : 'border-[var(--color-rule)]',
+                  ]}>
+                    {e.id === book.id ? (
+                      <span class="font-medium">{e.edition_label} <span class="text-[var(--color-ink-faint)] font-normal">(this one)</span></span>
+                    ) : (
+                      <a href={`/admin/books/${e.id}`} class="text-[var(--color-navy)] hover:underline">{e.edition_label}</a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div class="grid gap-3 sm:grid-cols-2 max-w-[44rem]">
+              <label class="text-[13px]">
+                <span class="block text-[var(--color-ink-faint)] mb-1">What differs between them</span>
+                <input type="text" name="edition_name" form="editionsForm" maxlength={MAX_CHOICE_NAME}
+                  value={book.edition_name ?? ''} placeholder="Size" class="field !py-1.5 !text-[14px]" />
+              </label>
+              <label class="text-[13px]">
+                <span class="block text-[var(--color-ink-faint)] mb-1">This listing is</span>
+                <input type="text" name="edition_label" form="editionsForm" maxlength={MAX_LABEL}
+                  value={book.edition_label ?? ''} placeholder="A4" class="field !py-1.5 !text-[14px]" />
+              </label>
+              <label class="text-[13px]">
+                <span class="block text-[var(--color-ink-faint)] mb-1">
+                  {otherEditions.length ? 'Link another edition (optional)' : 'Link to the other edition'}
+                </span>
+                <input type="text" name="link" form="editionsForm"
+                  placeholder="Paste its shop address" class="field !py-1.5 !text-[14px]" />
+              </label>
+              <label class="text-[13px]">
+                <span class="block text-[var(--color-ink-faint)] mb-1">That listing is</span>
+                <input type="text" name="link_label" form="editionsForm" maxlength={MAX_LABEL}
+                  placeholder="A5" class="field !py-1.5 !text-[14px]" />
+              </label>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+              <button type="submit" form="editionsForm" class="btn btn-primary !py-2 !text-[14px]">
+                {otherEditions.length ? 'Save editions' : 'Link editions'}
+              </button>
+              {book.edition_group && (
+                <button type="submit" form="unlinkEditionForm" class="btn btn-ghost !py-2 !text-[14px]">
+                  Unlink this listing
+                </button>
+              )}
+            </div>
+          </section>
+          )}
+
+          {!inChoices && (
           <section
             id="s-parts"
             data-parts-panel
@@ -1217,7 +1697,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                 : 'bg-white border border-[var(--color-rule-soft)]',
             ]}
           >
-            <h2 class="eyebrow mb-3">Sold in parts</h2>
+            <h2 class="eyebrow mb-3">A set of volumes</h2>
             {/*
               * Open, but with nothing to build from.
               *
@@ -1331,7 +1811,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                              has-[:checked]:border-[var(--color-outstock)]/50 has-[:checked]:bg-[var(--color-outstock)]/5"
                     >
                       <input
-                        type="text" name={`edit_${o.id}_name`} value={o.title} maxlength="200"
+                        type="text" name={`edit_${o.id}_name`} value={o.choice_label ?? o.title} maxlength="200"
                         form="partsForm" aria-label="What this part is called"
                         class="field !py-1.5 !text-[14px] has-[:checked]:line-through"
                       />
@@ -1883,6 +2363,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               </>
             )}
           </section>
+          )}
           </>
         )
       }
@@ -2032,6 +2513,25 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
           <input type="hidden" name="action" value="unsplit" />
         </form>
         <form id="deleteForm" method="post" action={`/api/admin/books/${book.id}/delete`} />
+        {/* How it is sold, and other editions - see those sections. The mode
+            radios belong to a form that is never submitted, so choosing one is
+            not an unsaved change to the listing. */}
+        <form id="sellModeForm" />
+        <form id="choicesForm" method="post" action={`/api/admin/books/${book.id}/choices`}>
+          <input type="hidden" name="action" value="save" />
+        </form>
+        <form id="stopChoicesForm" method="post" action={`/api/admin/books/${book.id}/choices`}>
+          <input type="hidden" name="action" value="stop" />
+        </form>
+        <form id="fromSetForm" method="post" action={`/api/admin/books/${book.id}/choices`}>
+          <input type="hidden" name="action" value="fromset" />
+        </form>
+        <form id="editionsForm" method="post" action={`/api/admin/books/${book.id}/editions`}>
+          <input type="hidden" name="action" value="save" />
+        </form>
+        <form id="unlinkEditionForm" method="post" action={`/api/admin/books/${book.id}/editions`}>
+          <input type="hidden" name="action" value="unlink" />
+        </form>
       </>
     )
   }
@@ -2907,6 +3407,60 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
     * twice. With scripting off the panel keeps its original wording and the
     * save still gets there.
     */}
+  {/*
+    * How it is sold: the answer opens its own panel, without a script.
+    *
+    * `:has()` on the section and on the page body, so choosing a card shows
+    * the matching panel and, for "A set of volumes", the builder below it -
+    * which is hidden for the other two answers, where it would only invite the
+    * Mushaf mistake again.
+    */}
+  <style is:global>
+    #s-selling [data-mode-panel] { display: none; }
+    #s-selling:has(#sellOne:checked) [data-mode-panel="one"],
+    #s-selling:has(#sellChoices:checked) [data-mode-panel="choices"],
+    #s-selling:has(#sellSet:checked) [data-mode-panel="set"] { display: block; }
+    #editorBody:has(#sellOne:checked) #s-parts,
+    #editorBody:has(#sellChoices:checked) #s-parts { display: none; }
+  </style>
+
+  <script is:inline nonce={Astro.locals.cspNonce}>
+    (() => {
+      /* "Something else…" opens a box to type the name of the choice into. */
+      const name = document.querySelector('#choiceName');
+      const other = document.querySelector('[data-choice-other]');
+      if (name && other) {
+        const paint = () => { other.hidden = name.value !== 'other'; };
+        name.addEventListener('change', paint);
+        paint();
+      }
+
+      /* Up and down, renumbering every row's hidden sort as it goes. The
+         order saved is the order on screen. */
+      const list = document.querySelector('[data-choice-list]');
+      if (!list) return;
+      const renumber = () => {
+        [...list.querySelectorAll('[data-choice-row]')].forEach((row, i) => {
+          const sort = row.querySelector('[data-sort]');
+          if (sort) sort.value = String(i);
+        });
+      };
+      list.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-move]');
+        if (!button) return;
+        const row = button.closest('[data-choice-row]');
+        if (!row) return;
+        if (button.dataset.move === '-1' && row.previousElementSibling) {
+          row.parentNode.insertBefore(row, row.previousElementSibling);
+        } else if (button.dataset.move === '1' && row.nextElementSibling) {
+          row.parentNode.insertBefore(row.nextElementSibling, row);
+        }
+        renumber();
+        button.focus();
+      });
+    })();
+  </script>
+
   <script is:inline nonce={Astro.locals.cspNonce}>
     (() => {
       const panel = document.querySelector('[data-parts-panel]');

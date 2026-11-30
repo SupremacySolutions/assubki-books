@@ -12,7 +12,7 @@ import {
 } from '../../../../../lib/amend';
 import { sellable } from '../../../../../lib/availability';
 import { salePrice } from '../../../../../lib/sales';
-import { parseOffers, marginalSaving } from '../../../../../lib/multibuy';
+import { offersForLine, marginalSaving } from '../../../../../lib/multibuy';
 import { notifyBooksAdded } from '../../../../../lib/notify';
 import { forgetDashboard } from '../../../../../lib/dashboard';
 import { postMessage } from '../../../../../lib/messages';
@@ -132,7 +132,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
       bookId: book.id,
       title: book.title,
       pricePence: unit,
-      multibuyPence: marginalSaving(holdingNow, adding, unit, parseOffers(book.multibuy)),
+      multibuyPence: marginalSaving(holdingNow, adding, unit, offersForLine(book).offers),
       // What it was reduced from and which sale did it, recorded because this
       // is the only moment both are true - the reasoning in `createCheckout`.
       fullPricePence: book.price_pence,

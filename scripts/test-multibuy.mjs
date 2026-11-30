@@ -16,6 +16,8 @@ import {
   lineTotal,
   parseOffers,
   validateOffers,
+  groupSavings,
+  offersForLine,
 } from '../src/lib/multibuy.ts';
 
 let passed = 0;
@@ -111,6 +113,64 @@ test('offers that are not a discount are refused', () => {
   assert.match(
     validateOffers([{ kind: 'from', qty: 10, pence: 250 }, { kind: 'from', qty: 10, pence: 240 }], 300),
     /two offers/,
+  );
+});
+
+
+/*
+ * Choices of one listing count together: the 13-line Mushaf at £13, "10 for
+ * £120", bought as six brown and four green.
+ */
+const mushaf = [{ kind: 'bundle', qty: 10, pence: 12000 }];
+
+test('colours of one listing are priced as one quantity', () => {
+  const s = groupSavings([
+    { key: 'brown', qty: 6, unitPence: 1300, offers: mushaf, group: 1 },
+    { key: 'green', qty: 4, unitPence: 1300, offers: mushaf, group: 1 },
+  ]);
+  assert.equal(s.get('brown') + s.get('green'), 1000);
+  assert.equal(s.get('brown'), 600);
+  assert.equal(s.get('green'), 400);
+});
+
+test('the shares always add up to the whole saving, to the penny', () => {
+  const offersOdd = [{ kind: 'bundle', qty: 3, pence: 1000 }];
+  for (let a = 1; a < 8; a++) {
+    for (let b = 1; b < 8; b++) {
+      const s = groupSavings([
+        { key: 'a', qty: a, unitPence: 399, offers: offersOdd, group: 7 },
+        { key: 'b', qty: b, unitPence: 399, offers: offersOdd, group: 7 },
+      ]);
+      assert.equal(s.get('a') + s.get('b'), multibuySaving(a + b, 399, offersOdd));
+      assert.ok(s.get('a') >= 0 && s.get('b') >= 0);
+    }
+  }
+});
+
+test('an ordinary book is priced on its own, as before', () => {
+  const s = groupSavings([
+    { key: 'x', qty: 25, unitPence: 300, offers, group: null },
+    { key: 'y', qty: 4, unitPence: 300, offers, group: null },
+  ]);
+  assert.equal(s.get('x'), multibuySaving(25, 300, offers));
+  assert.equal(s.get('y'), 0);
+});
+
+test('different listings never count together', () => {
+  const s = groupSavings([
+    { key: 'a', qty: 5, unitPence: 1300, offers: mushaf, group: 1 },
+    { key: 'b', qty: 5, unitPence: 1300, offers: mushaf, group: 2 },
+  ]);
+  assert.equal(s.get('a') + s.get('b'), 0);
+});
+
+test("a choice takes its listing's offers only at the listing's price", () => {
+  const listing = { listing_multibuy: JSON.stringify(mushaf), listing_price_pence: 1300, choice_of: 1, multibuy: null };
+  assert.deepEqual(offersForLine({ ...listing, price_pence: 1300 }), { offers: mushaf, group: 1 });
+  assert.deepEqual(offersForLine({ ...listing, price_pence: 1500 }), { offers: [], group: null });
+  assert.deepEqual(
+    offersForLine({ multibuy: JSON.stringify(offers), price_pence: 300 }),
+    { offers, group: null },
   );
 });
 

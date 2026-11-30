@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { booksByIds } from '../../lib/db';
 import { whenText } from '../../lib/incoming';
 import { liveSale, orderDiscount } from '../../lib/sales';
-import { parseOffers } from '../../lib/multibuy';
+import { offersForLine } from '../../lib/multibuy';
 
 export const prerender = false;
 
@@ -47,8 +47,11 @@ export const GET: APIRoute = async ({ url }) => {
         // The reduction on this book, if a sale is running. The basket works
         // out its own totals from these, the same way the server does.
         salePercent: b.sale_percent ?? 0,
-        // Multi-buy offers, priced by the same `lineCost` the server uses.
-        multibuy: parseOffers(b.multibuy),
+        // Multi-buy offers, priced by the same `groupSavings` the server uses.
+        // A choice carries its listing's offers, and the listing it counts
+        // with, so five green and five blue are priced as ten here too.
+        multibuy: offersForLine(b).offers,
+        multibuyGroup: offersForLine(b).group,
         expected: whenText(b.incoming_vague, b.incoming_month),
         imageKey: b.image_key,
       })),
@@ -86,7 +89,8 @@ export const POST: APIRoute = async ({ request }) => {
   const { results } = await env.DB.prepare(
     `SELECT id, slug, title, (stock - reserved) AS available
        FROM books
-      WHERE status = 'live' AND deleted_at IS NULL AND slug IN (${holes})`,
+      WHERE status = 'live' AND deleted_at IS NULL AND choice_name IS NULL
+        AND slug IN (${holes})`,
   )
     .bind(...wanted)
     .all<{ id: number; slug: string; title: string; available: number }>();

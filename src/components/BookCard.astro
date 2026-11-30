@@ -15,6 +15,7 @@ import { classmark } from '../lib/classmarks';
 import Rosette from './Rosette.astro';
 import { parseOffers, multibuySaving } from '../lib/multibuy';
 import type { BookRow } from '../lib/db';
+import { choiceCount } from '../lib/choices';
 
 interface Props {
   book: BookRow;
@@ -41,8 +42,16 @@ const avail = availability(book.available);
  * new price is brass. Two brass numbers side by side and nobody can tell which
  * one they are being charged.
  */
+/*
+ * A listing sold in choices shows the cheapest of them, and says "from" when
+ * they differ - the A5 beside the A4 is not the same price, and a card quoting
+ * the dearer one would put people off the cheaper.
+ */
+const inChoices = Boolean(book.choice_name) && book.choice_count > 0;
+const basePence = inChoices ? (book.choice_min_pence ?? book.price_pence) : book.price_pence;
+const from = inChoices && book.choice_min_pence !== book.choice_max_pence;
 const off = book.sale_percent ?? 0;
-const nowPence = off > 0 ? Math.round((book.price_pence * (100 - off)) / 100) : book.price_pence;
+const nowPence = off > 0 ? Math.round((basePence * (100 - off)) / 100) : basePence;
 
 /*
  * A delivery on its way, which the card used to say nothing about at all.
@@ -160,7 +169,11 @@ const marks = (book.cat_slugs ?? '')
 
       {/* Said before anyone clicks: a set and a single book cost differently
           and arrive differently, and that is worth knowing from the grid. */}
-      {book.volumes && book.volumes > 1 && (
+      {inChoices ? (
+        <p class="mt-1 text-[13px] text-[var(--color-ink-faint)]">
+          {choiceCount(book.choice_name, book.choice_count)}
+        </p>
+      ) : book.volumes && book.volumes > 1 && (
         <p class="mt-1 text-[13px] text-[var(--color-ink-faint)]">{book.volumes} volumes</p>
       )}
       </div>
@@ -179,14 +192,25 @@ const marks = (book.cat_slugs ?? '')
         off mid-figure - "£45.0" - which reads as a different number rather than
         as a truncation. */}
     <span class="flex items-baseline gap-x-2 gap-y-0.5 flex-wrap min-w-0">
+      {from && <span class="text-[13px] text-[var(--color-ink-faint)]">from</span>}
       <span class="price text-[16.5px]" data-gbp={nowPence}>{price(nowPence)}</span>
       {off > 0 && (
         <span class="text-[13.5px] text-[var(--color-ink-faint)] line-through decoration-1">
-          {price(book.price_pence)}
+          {price(basePence)}
         </span>
       )}
     </span>
-    {quickAdd && book.available > 0 && (
+    {/* A listing in choices is chosen on its page: which colour is not a
+        question a one-tap Add can answer. */}
+    {quickAdd && inChoices && book.available > 0 && (
+      <a
+        href={`/book/${book.slug}`}
+        class="shrink-0 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[var(--color-navy)] hover:border-[var(--color-navy)] transition-colors"
+      >
+        Choose
+      </a>
+    )}
+    {quickAdd && !inChoices && book.available > 0 && (
       <button
         type="button"
         class="quick-add shrink-0 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[var(--color-navy)] hover:border-[var(--color-navy)] transition-colors"

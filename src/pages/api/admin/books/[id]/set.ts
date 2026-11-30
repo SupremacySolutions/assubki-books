@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { forgetCategoryCounts, forgetHomeRows } from '../../../../../lib/db';
 import { partCandidates } from '../../../../../lib/admin-db';
 import { readForm } from '../../../../../lib/request-body';
+import { choiceTitle, MAX_LABEL } from '../../../../../lib/choices';
 
 export const prerender = false;
 
@@ -83,14 +84,19 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   if (!Number.isInteger(id)) return new Response('Bad request', { status: 400 });
 
   const book = await env.DB.prepare(
-    'SELECT id, slug, title, status, set_id, set_part FROM books WHERE id = ?',
+    'SELECT id, slug, title, status, set_id, set_part, choice_name, choice_of FROM books WHERE id = ?',
   )
     .bind(id)
     .first<{
       id: number; slug: string; title: string; status: string;
       set_id: number | null; set_part: number;
+      choice_name: string | null; choice_of: number | null;
     }>();
   if (!book) return new Response('No such listing', { status: 404 });
+  // A listing is sold one way. Colours are not volumes; see migration 0059.
+  if (book.choice_name || book.choice_of) {
+    return new Response(null, { status: 302, headers: { Location: `/admin/books/${id}?e=ischoices` } });
+  }
 
   const form = await readForm(request);
   if (!form) return new Response('Bad request', { status: 400 });
@@ -394,13 +400,19 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         return fail('heldrange');
       }
 
+      /*
+       * The name is the part's label in the picker, and its title is the
+       * listing's with the name after it - what an order line needs to say
+       * which book was bought. See migration 0059.
+       */
       statements.push(
         env.DB.prepare(
-          `UPDATE books SET title = ?3, price_pence = ?4, set_from = ?5, set_to = ?6,
-                            volumes = ?7, updated_at = unixepoch()
+          `UPDATE books SET title = ?3, choice_label = ?8, price_pence = ?4, set_from = ?5,
+                            set_to = ?6, volumes = ?7, updated_at = unixepoch()
             WHERE id = ?1 AND set_id = ?2
               AND (reserved = 0 OR (set_from = ?5 AND set_to = ?6))`,
-        ).bind(part.id, book.set_id, row.name, row.pence, row.from, row.to, row.to - row.from + 1),
+        ).bind(part.id, book.set_id, choiceTitle(book.title, row.name), row.pence, row.from,
+               row.to, row.to - row.from + 1, row.name.slice(0, MAX_LABEL)),
       );
     }
 
@@ -452,11 +464,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         statements.push(
           env.DB.prepare(
             `INSERT INTO books (slug, title, price_pence, stock, reserved, status,
-                                set_id, set_from, set_to, volumes, set_part)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, 1)`,
+                                set_id, set_from, set_to, volumes, set_part, choice_label)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, 1, ?10)`,
           ).bind(
             freeSlug(p.from, p.to),
-            p.name,
+            choiceTitle(book.title, p.name),
             p.pence,
             pool?.sets ?? 0,
             book.status,
@@ -464,6 +476,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
             p.from,
             p.to,
             p.to - p.from + 1,
+            p.name.slice(0, MAX_LABEL),
           ),
         );
         remaining += 1;
@@ -599,18 +612,19 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     statements.push(
       env.DB.prepare(
         `INSERT INTO books (slug, title, price_pence, stock, reserved, status,
-                            set_id, set_from, set_to, volumes, set_part)
-         VALUES (?2, ?3, ?4, ?5, 0, ?6, ${setOf}, ?7, ?8, ?9, 1)`,
+                            set_id, set_from, set_to, volumes, set_part, choice_label)
+         VALUES (?2, ?3, ?4, ?5, 0, ?6, ${setOf}, ?7, ?8, ?9, 1, ?10)`,
       ).bind(
         id,
         `${slugify(book.slug)}-${p.from}-${p.to}`.slice(0, 120),
-        p.name,
+        choiceTitle(book.title, p.name),
         p.pence,
         sets,
         book.status,
         p.from,
         p.to,
         p.to - p.from + 1,
+        p.name.slice(0, MAX_LABEL),
       ),
     );
   }

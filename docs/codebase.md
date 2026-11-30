@@ -102,6 +102,20 @@ Per-volume rather than a single "sets in stock" because after selling volumes
 1–2 out of three sets you hold two complete sets *and* three of volumes 3–4,
 and no single number says both.
 
+**Choices** (migration 0059) — one listing sold in colours, sizes, bindings or
+editions: the 13-line Mushaf in brown, burgundy, navy and green. The listing is
+the **parent**: title, photos, description, shelves, multi-buy offers and the
+channel post, and `choice_name` says what the choice is ("Colour"). Each choice
+is an ordinary `books` row with `choice_of` pointing at it, its own `stock` and
+price, a short `choice_label` for the picker, and a `title` stored as
+`"<listing title> - <label>"` because the title is what an order line
+snapshots. Nothing is pooled. Choices carry `set_part = 1`, which now means
+"sold only through another listing's picker", so every `NOT_A_PART` filter
+already hides them. A listing is sold one way: a set or choices, never both
+(trigger `books_one_way_to_sell`). **Editions** (`edition_group`,
+`edition_name`, `edition_label`) link separate listings of one book - the A4 and
+the A5 - shown on each other's pages as one more picker row.
+
 **`settings`** — key/value. Payment message drafts, the collection address, the
 maintenance flag, the owner's Telegram chat id, the admin session epoch, and
 health markers like `last_email_error`.
@@ -116,6 +130,7 @@ This is the part most likely to trip someone up.
 |---|---|---|
 | **On the shelf** | a copy you can have today | `stock - reserved` |
 | **Set pool** | volumes shared between a set and its parts | `book_set_stock.have`, minus what siblings hold |
+| **Choices** | a listing sold in colours: each colour is counted on its own row | the parent's `stock` is their sum, kept by trigger |
 | **Coming** | a delivery not yet arrived | `incoming - reserved_incoming` |
 
 They are **never added together.** A card that summed them would be telling a
@@ -341,7 +356,17 @@ key never propagates; `IMAGE_VERSION` in the URL is what busts it.
   is a vestigial number nobody reads for availability. Writing it is both
   ineffective and dangerous.
 - **`setOptions` is the shop's view** and filters to live listings. The portal
-  wants `setOptionsForOwner`, which does not.
+  wants `setOptionsForOwner`, which does not. The same split for choices:
+  `choicesFor(id)` and `choicesFor(id, true)`.
+- **A choice listing's `stock` is written by triggers** (0059): the sum of what
+  its choices have free, so the catalogue, sorting and "in stock only" read it
+  like any other listing. Never write it by hand, never hold it - checkout
+  (`sellable`) and `booksByIds` refuse the parent, and a trigger aborts a hold
+  on it. Each colour's stock is edited in "How it is sold", not in Price and
+  stock or the listings page's inline box.
+- **Multi-buy across choices goes through `groupSavings`.** Colours priced at
+  the listing's price share the listing's offers and count together; checkout,
+  the basket and the checkout summary all call the same pure function.
 - **`??` does not mean "if it failed".** `(await panel?.review(f)) ?? f` was
   meant to cover the review panel being absent, and swallowed the panel's own
   `null` for Cancel with it - so refusing a crooked photo uploaded it anyway.

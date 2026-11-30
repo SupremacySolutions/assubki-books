@@ -1,4 +1,5 @@
 ---
+import { choiceCount } from '../../../lib/choices';
 import Admin from '../../../layouts/Admin.astro';
 import Dialog from '../../../components/Dialog.astro';
 import {
@@ -467,6 +468,16 @@ const windowed = () => {
                   </svg>
                 </button>
               </div>
+            ) : b.choice_name ? (
+              /* Counted per choice, so there is no one number to type here -
+                 the figure is their total, and the listing is where each
+                 colour's own count is changed. */
+              <a
+                href={`/admin/books/${b.id}#s-selling`}
+                class="shrink-0 text-[13px] text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums"
+              >
+                {choiceCount(b.choice_name, b.choice_count)} · {b.stock} in stock
+              </a>
             ) : (
               <form method="post" action="/api/admin/books/stock" class="flex items-center gap-1.5 shrink-0">
                 <input type="hidden" name="id" value={b.id} />

@@ -167,9 +167,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
      * assumed, so an ordinary listing is never re-addressed.
      */
     const IMPORTED_SLUG = /^sh\d+-\d+$/;
-    const current = await env.DB.prepare('SELECT slug FROM books WHERE id = ?')
+    const current = await env.DB.prepare(
+      'SELECT slug, choice_name, set_id, set_part FROM books WHERE id = ?',
+    )
       .bind(bookId)
-      .first<{ slug: string }>();
+      .first<{ slug: string; choice_name: string | null; set_id: number | null; set_part: number }>();
+    /*
+     * A listing sold in choices has no stock of its own to edit - each colour
+     * has its own, and the listing's figure is their sum, kept by trigger - and
+     * no "books in the box" either: four colours are not four volumes.
+     */
+    const inChoices = Boolean(current?.choice_name);
     const newSlug = current && IMPORTED_SLUG.test(current.slug)
       ? await uniqueSlug(slugify(title), bookId)
       : null;
@@ -185,11 +193,42 @@ export const POST: APIRoute = async ({ request, locals }) => {
                         updated_at = unixepoch()
         WHERE id = ?`,
     )
-      .bind(title, titleAr, titleUr, author, publisher, volumes, description, pricePence,
-            multibuy, status, isbn, ...(newSlug ? [newSlug] : []),
+      .bind(title, titleAr, titleUr, author, publisher, inChoices ? null : volumes, description,
+            pricePence, multibuy, status, isbn, ...(newSlug ? [newSlug] : []),
             ...(captionOffered ? [telegramCaption] : []), bookId)
       .run();
-    await setStock(bookId, stock, 'edited in portal');
+
+    /*
+     * The listing's name and visibility, carried down to the rows sold under it.
+     *
+     * A choice's title is the listing's with its own name after it, because the
+     * title is what an order snapshots; renaming the listing renames them. A
+     * choice follows the listing's status, so taking the listing down takes its
+     * colours with it - into draft rather than archive, because archived is
+     * what a removed colour is, and putting the listing back must not revive
+     * colours the owner deliberately withdrew.
+     *
+     * Set parts the builder named get the new title the same way. A part that
+     * was a listing in its own right has no label and keeps its own title.
+     */
+    if (inChoices) {
+      await env.DB.prepare(
+        `UPDATE books SET title = substr(?1 || ' - ' || choice_label, 1, 300),
+                          status = ?2, updated_at = unixepoch()
+          WHERE choice_of = ?3 AND status <> 'archived' AND deleted_at IS NULL`,
+      )
+        .bind(title, status === 'live' ? 'live' : 'draft', bookId)
+        .run();
+    } else if (current?.set_id && !current.set_part) {
+      await env.DB.prepare(
+        `UPDATE books SET title = substr(?1 || ' - ' || choice_label, 1, 300), updated_at = unixepoch()
+          WHERE set_id = ?2 AND id <> ?3 AND set_part = 1 AND choice_label IS NOT NULL`,
+      )
+        .bind(title, current.set_id, bookId)
+        .run();
+    }
+
+    if (!inChoices) await setStock(bookId, stock, 'edited in portal');
     /* Anybody waiting is told once availability has settled - see stock-alerts. */
     await tellWaiting(bookId, new URL(request.url).origin);
     await syncChannelSoon(locals, new URL(request.url).origin, [bookId]);

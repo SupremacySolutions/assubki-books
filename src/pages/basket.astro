@@ -183,7 +183,7 @@ import Rosette from '../components/Rosette.astro';
 
   <script>
     import {planBasketLine,basketDeliveryNote} from "../lib/basket-plan";
-    import { lineCost, type Offer } from '../lib/multibuy';
+    import { groupSavings, type Offer } from '../lib/multibuy';
     import { read, setQty, remove, setBadge, count } from '../scripts/basket.ts';
     import { readGroup, joinGroup, leaveGroup, shareLink, parseShare, escapeHtml, newMemberToken } from '../scripts/group.ts';
     import { IMAGE_VERSION } from '../lib/image-presets.ts';
@@ -511,6 +511,7 @@ import Rosette from '../components/Rosette.astro';
           pricePence: number; available: number; imageKey: string | null;
           reservable?: number; expected?: string | null; salePercent?: number; shipmentId?:number|null;
           multibuy?: Offer[];
+          multibuyGroup?: number | null;
         }[];
       };
       const books = payload.books;
@@ -534,6 +535,25 @@ import Rosette from '../components/Rosette.astro';
       let fullPrice = 0;
       let multibuyTotal = 0;
 
+      /*
+       * Multi-buy across the whole basket at once, exactly as checkout does it:
+       * colours of one listing count together, so five green and five blue are
+       * priced as ten.
+       */
+      const savings = groupSavings(
+        live.map((b) => ({
+          key: b.id,
+          qty: planBasketLine(b, basket[String(b.id)]).qty,
+          unitPence: salePence(b),
+          offers: b.multibuy ?? [],
+          group: b.multibuyGroup ?? null,
+        })),
+      );
+      const grouped = new Map<number, number>();
+      for (const b of live) {
+        if (b.multibuyGroup != null) grouped.set(b.multibuyGroup, (grouped.get(b.multibuyGroup) ?? 0) + 1);
+      }
+
       for (const book of live) {
         /*
          * A line the shelf cannot cover but a delivery can. It is capped
@@ -546,10 +566,12 @@ import Rosette from '../components/Rosette.astro';
         fullPrice += book.pricePence * qty;
         // Multi-buy, priced the way the server will price it: against the
         // sale price, whichever of the two is cheaper, never both.
-        const lineNow = lineCost(qty, salePence(book), book.multibuy ?? []);
-        const lineSaving = salePence(book) * qty - lineNow;
+        const lineSaving = savings.get(book.id) ?? 0;
+        const lineNow = salePence(book) * qty - lineSaving;
         multibuyTotal += lineSaving;
         const hasOffers = (book.multibuy ?? []).length > 0;
+        // Priced together with another colour of the same listing.
+        const mixed = book.multibuyGroup != null && (grouped.get(book.multibuyGroup) ?? 0) > 1;
 
         const li = document.createElement('li');
         li.className = 'grid grid-cols-[4rem_minmax(0,1fr)] gap-x-4 gap-y-3 px-4 py-4 items-start sm:flex sm:gap-4 sm:items-center';
@@ -569,7 +591,7 @@ import Rosette from '../components/Rosette.astro';
             </p>
             ${lineSaving > 0
               ? `<p class="mt-1 flex items-baseline gap-2 flex-wrap text-[13px]">`
-                + `<span class="font-medium text-[var(--color-outstock)]">Multi-buy: ${qty} for ${gbp(lineNow)}</span>`
+                + `<span class="font-medium text-[var(--color-outstock)]">${mixed ? `Multi-buy, counted with the other choices: ${qty} for ${gbp(lineNow)}` : `Multi-buy: ${qty} for ${gbp(lineNow)}`}</span>`
                 + `<span class="text-[var(--color-ink-faint)] line-through decoration-1">${gbp(salePence(book) * qty)}</span>`
                 + `</p>`
               : hasOffers
