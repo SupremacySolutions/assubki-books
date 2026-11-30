@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getOrder } from '../../../lib/orders';
 import { threadOpen } from '../../../lib/messages';
-import { pushPublicKey, removeSubscription, saveSubscription } from '../../../lib/push';
+import { pushOffered, removeSubscription, saveSubscription } from '../../../lib/push';
 import { allowedEndpoint, validSubscription } from '../../../lib/webpush';
 
 export const prerender = false;
@@ -47,7 +47,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   if (input.action !== 'on') return json({ ok: false }, 400);
-  if (!pushPublicKey()) return json({ ok: false, error: 'Notifications are not available yet.' }, 503);
+  if (!pushOffered()) return json({ ok: false, error: 'Notifications are not available yet.' }, 503);
   // Nothing more will happen to a finished order, so there is nothing to say.
   if (!threadOpen(order.status)) return json({ ok: false, error: 'This order is finished.' }, 409);
 

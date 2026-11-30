@@ -27,7 +27,7 @@ import { markRead, thread, threadOpen } from '../../lib/messages';
 import { takePublicAction } from '../../lib/public-throttle';
 import { readForm } from '../../lib/request-body';
 import QRCode from 'qrcode';
-import { pushPublicKey } from '../../lib/push';
+import { pushOffered, pushPublicKey } from '../../lib/push';
 
 const params = Astro.url.searchParams;
 let ref = params.get('ref')?.trim() ?? '';
@@ -273,11 +273,11 @@ const howToPay =
     : null;
 const copiesCount = order?.items.reduce((n, i) => n + i.qty, 0) ?? 0;
 /* What the customer has to do next, if anything - for "Your orders". */
+/* Not "Read the new message": opening this page is what reads it, so saving
+   that would leave the list asking for something already done. */
 const nextAction = !order
   ? null
-  : newMessages > 0
-    ? 'Read the new message'
-    : order.status === 'awaiting_payment' && !cashPayment
+  : order.status === 'awaiting_payment' && !cashPayment
       ? `Pay ${price(order.total_pence ?? order.subtotal_pence)}`
       : order.status === 'paid' && order.fulfilment === 'collection'
         ? 'Arrange collection'
@@ -306,7 +306,7 @@ const offerTelegram = Boolean(telegramLink) && awaitingReply && !telegramLinked;
 // Notifications: offered on any order that can still change, once the shop has
 // a key to send them with.
 const pushKey = pushPublicKey();
-const offerPush = Boolean(order && pushKey && threadOpen(order.status));
+const offerPush = Boolean(order && pushKey && pushOffered() && threadOpen(order.status));
 
 // The QR code is the way in for someone reading this on a desktop, where
 // tapping the link does nothing. Drawn only when the invitation is actually on
@@ -344,6 +344,8 @@ if (offerTelegram && telegramLink) {
           data-label={status.label}
           data-summary={`${copiesCount} ${copiesCount === 1 ? 'book' : 'books'} · ${price(order.total_pence ?? order.subtotal_pence)}`}
           data-action={nextAction ?? ''}
+          data-todo={nextAction && !nextAction.startsWith('Track') ? '1' : ''}
+          data-status={order.status}
           data-tone={status.tone}
         ></span>
 
@@ -363,7 +365,7 @@ if (offerTelegram && telegramLink) {
               <div>
                 <h2 class="font-[family-name:var(--font-display)] text-[22px] font-semibold text-[var(--color-navy-deep)]">Request sent. <span class="ar text-[19px]" lang="ar">جزاكم الله خيرا</span></h2>
                 <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)] leading-relaxed">
-                  A copy is on its way to <strong class="font-medium text-[var(--color-ink)] break-all">{order.email}</strong>. We reply with the total and how to pay. Nothing is paid on this website.
+                  A copy is on its way to <strong class="font-medium text-[var(--color-ink)] [overflow-wrap:anywhere]">{order.email}</strong>. We reply with the total and how to pay. Nothing is paid on this website.
                 </p>
                 <p class="mt-2 text-[13.5px] text-[var(--color-ink-faint)]">
                   This order is saved under <a href="/order" class="underline underline-offset-2">Your orders</a> on this device.

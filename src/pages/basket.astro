@@ -515,6 +515,7 @@ import Rosette from '../components/Rosette.astro';
         loading.hidden = true;
         wrap.hidden = true;
         empty.hidden = false;
+        document.querySelector<HTMLElement>('#basketcount')?.replaceChildren();
         return;
       }
 
@@ -542,6 +543,7 @@ import Rosette from '../components/Rosette.astro';
       if (!live.length) {
         wrap.hidden = true;
         empty.hidden = false;
+        document.querySelector<HTMLElement>('#basketcount')?.replaceChildren();
         return;
       }
 

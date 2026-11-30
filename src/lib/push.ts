@@ -44,6 +44,13 @@ export function pushConfigured(): boolean {
 
 export const pushDryRun = (): boolean => cfg().PUSH_DRY_RUN === '1';
 
+/**
+ * Whether to offer notifications at all. Only once something can actually be
+ * sent (or is being pretended, locally): the public key alone would let a
+ * customer turn them on and be told they are on, with nothing ever arriving.
+ */
+export const pushOffered = (): boolean => pushConfigured() || (pushDryRun() && Boolean(cfg().VAPID_PUBLIC_KEY));
+
 export async function saveSubscription(orderId: number, sub: Subscription): Promise<'saved' | 'full'> {
   const db = cfg().DB;
   const existing = await db

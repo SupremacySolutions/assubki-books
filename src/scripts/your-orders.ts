@@ -26,6 +26,10 @@ export interface SavedOrder {
   action: string | null;
   tone: string;
   at: number;
+  /** The order's status when this was saved, to notice when it has moved. */
+  status?: string;
+  /** Whether `action` is something the customer must do (pay, collect, read). */
+  todo?: boolean;
 }
 
 function read(): SavedOrder[] {
@@ -56,20 +60,68 @@ if (here?.dataset.ref && here.dataset.t) {
     action: here.dataset.action || null,
     tone: here.dataset.tone ?? 'wait',
     at: Date.now(),
+    status: here.dataset.status,
+    todo: here.dataset.todo === '1',
   };
   write([entry, ...read().filter((o) => o.ref !== entry.ref)]);
 }
 
-/* The badge on the Orders tab: orders waiting on the customer. */
-const waiting = read().filter((o) => o.action).length;
-for (const badge of document.querySelectorAll<HTMLElement>('[data-orders-count]')) {
-  badge.textContent = String(waiting);
-  badge.hidden = waiting === 0;
+/* The badge on the Orders tab: orders waiting on the customer to do something.
+   "Track the parcel" is on the list but is not a to-do. Entries saved before
+   `todo` existed fall back to whether they had an action. */
+function badge(): void {
+  const waiting = read().filter((o) => (o.todo ?? Boolean(o.action))).length;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-orders-count]')) {
+    el.textContent = String(waiting);
+    el.hidden = waiting === 0;
+  }
 }
+badge();
 
 /* The list itself, on the order look-up page. */
 const mount = document.querySelector<HTMLElement>('[data-your-orders]');
-if (mount) paint(mount);
+if (mount) {
+  paint(mount);
+  void refresh(mount);
+}
+
+/*
+ * Each entry is what the order looked like on the last visit, so a list opened
+ * days later would still say "Pay £16.95" after the payment arrived. Opening
+ * the list asks the order's own status endpoint - the same one the order page
+ * polls - once per saved order, and marks the ones that have moved since.
+ * Without `since`, that endpoint reads nothing and marks nothing read.
+ */
+async function refresh(root: HTMLElement): Promise<void> {
+  const list = read();
+  if (!list.length) return;
+  const answers = await Promise.all(
+    list.map(async (o) => {
+      try {
+        const res = await fetch(`/api/orders/status?ref=${encodeURIComponent(o.ref)}&t=${encodeURIComponent(o.t)}`);
+        if (!res.ok) return undefined;
+        return (await res.json()) as { status: string | null; unread?: number };
+      } catch {
+        return undefined; // Offline: keep what we have.
+      }
+    }),
+  );
+  const next: SavedOrder[] = [];
+  for (const [i, o] of list.entries()) {
+    const answer = answers[i];
+    if (answer && answer.status === null) continue; // gone, or the link no longer works
+    if (answer?.status && o.status && answer.status !== o.status) {
+      next.push({ ...o, status: answer.status, label: 'Updated since your last visit', action: 'See what changed', todo: false, tone: 'wait' });
+    } else if (answer && (answer.unread ?? 0) > 0) {
+      next.push({ ...o, action: 'Read the new message', todo: true });
+    } else {
+      next.push(o);
+    }
+  }
+  write(next);
+  paint(root);
+  badge();
+}
 
 function paint(root: HTMLElement): void {
   const list = read();

@@ -31,10 +31,10 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         id="ckbar"
         aria-controls="aside"
         aria-expanded="false"
-        class="md:hidden flex items-center justify-between min-h-[46px] rounded-[var(--radius-panel)] border border-[var(--color-rule)] bg-white px-4 text-[14.5px]"
+        class="md:hidden max-md:order-first flex items-center justify-between min-h-[46px] rounded-[var(--radius-panel)] border border-[var(--color-rule)] bg-white px-4 text-[14.5px]"
       >
         <span data-ckbar-text class="font-medium">Your request</span>
-        <span class="text-[var(--color-navy)] text-[13.5px]">Show ▾</span>
+        <span data-ckbar-toggle class="text-[var(--color-navy)] text-[13.5px]">Show ▾</span>
       </button>
       <div class="grid gap-6">
         <CheckoutFields

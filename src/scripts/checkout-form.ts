@@ -324,11 +324,20 @@ export function wireCheckoutForm(
   // ------------------------------------------------------------------
 
   const sections = [...form.querySelectorAll<HTMLElement>('[data-step]')];
+  // Whether the customer has picked how to pay themselves (see paintSteps).
+  let paymentChosen = false;
+  for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="paymentPreference"]')) {
+    radio.addEventListener('change', (event) => {
+      if (event.isTrusted) paymentChosen = true;
+    });
+  }
   const summaryBar = document.querySelector<HTMLButtonElement>('#ckbar');
   let summaryOpen = false;
   summaryBar?.addEventListener('click', () => {
     summaryOpen = !summaryOpen;
     summaryBar.setAttribute('aria-expanded', String(summaryOpen));
+    const toggle = summaryBar.querySelector<HTMLElement>('[data-ckbar-toggle]');
+    if (toggle) toggle.textContent = summaryOpen ? 'Hide ▴' : 'Show ▾';
     paintSteps();
   });
   // The bar's one line follows the summary as it is painted.
@@ -388,7 +397,10 @@ export function wireCheckoutForm(
     // How they would like to pay: preselected from how they are getting the
     // books, and still theirs to change. Nothing chosen used to be the
     // default, which read as a question they had to answer.
-    if (step === LAST && !form.querySelector('input[name="paymentPreference"]:checked')) {
+    // Re-applied every time the step is shown until they choose for
+    // themselves: picking collection, going back and switching to post used
+    // to leave a postal order set to cash.
+    if (step === LAST && !paymentChosen) {
       const collecting = currentValues().fulfilment === 'collection';
       const pick = form.querySelector<HTMLInputElement>(
         `input[name="paymentPreference"][value="${collecting ? 'cash' : 'transfer'}"]`,

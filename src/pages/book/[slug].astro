@@ -953,10 +953,17 @@ const jsonLd = {
 
     const note = document.querySelector<HTMLParagraphElement>('#addnote');
 
+    // On a phone the note floats just above the action bar, where the eye is,
+    // so it lets itself go after a few seconds rather than covering the page.
+    let noteTimer: ReturnType<typeof setTimeout> | undefined;
     const say = (words: string) => {
       if (!note) return;
       note.textContent = words;
       note.hidden = !words;
+      clearTimeout(noteTimer);
+      if (words && window.matchMedia('(max-width: 767.98px)').matches) {
+        noteTimer = setTimeout(() => (note.hidden = true), 5000);
+      }
     };
 
     /**
@@ -1091,6 +1098,8 @@ const jsonLd = {
       setTimeout(() => {
         addBtn.textContent = 'Add to basket';
         addBtn.disabled = false;
+        // The quantity stepper comes back with the label.
+        addBtn.closest('.buybar')?.classList.remove('is-added');
       }, result.added > 0 ? 1800 : 0);
     });
 

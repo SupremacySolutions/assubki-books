@@ -8924,6 +8924,30 @@ async function invoices() {
 // ---------------------------------------------------------------------------
 async function pushNotifications() {
   const t = suite('32. Order notifications');
+
+  // The encryption, against RFC 8291's own worked example (Appendix A), and the
+  // VAPID signature, checked with Node's crypto rather than our own.
+  const { encryptPayload, b64urlDecode, b64urlEncode, vapidHeader } = await import('../src/lib/webpush.ts');
+  const sealed = await encryptPayload(
+    { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+    new TextEncoder().encode('When I grow up, I want to be a watermelon'),
+    { salt: b64urlDecode('DGv6ra1nlYgDCS1FRnbzlw'), serverPrivate: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', serverPublic: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8' },
+  );
+  t.ok(b64urlEncode(sealed) === 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+    'message encryption matches the RFC 8291 worked example byte for byte');
+  {
+    const { generateKeyPairSync, createPublicKey, verify } = await import('node:crypto');
+    const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+    const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url');
+    const header = await vapidHeader('https://fcm.googleapis.com/fcm/send/x', { publicKey: pub, privateKey: jwk.d, subject: 'https://assubkibooks.co.uk' });
+    const [, jwt, k] = header.match(/^vapid t=([^,]+), k=(.+)$/) ?? [];
+    const [h, c, sig] = (jwt ?? '..').split('.');
+    const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, format: 'jwk' });
+    const claims = JSON.parse(Buffer.from(c ?? '', 'base64url').toString() || '{}');
+    t.ok(k === pub && verify('sha256', Buffer.from(`${h}.${c}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig ?? '', 'base64url'))
+      && claims.aud === 'https://fcm.googleapis.com' && claims.exp > Date.now() / 1000,
+      'the VAPID signature verifies and names the push service it is for');
+  }
   const book = await makeBook({ stock: '6', price: '6.00' });
   const o = await placeOrder(book.id, 'delivery');
 

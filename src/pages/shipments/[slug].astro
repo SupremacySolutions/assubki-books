@@ -134,8 +134,14 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
 /* A chip that shows the same list as "Everything" is not a choice: when
    nothing is reserved yet, "Available only (18)" and "Everything (18)" were
    two names for one list. */
-const chips = CHIPS.filter((c) => !(c.key === 'available' && c.count === counts.all && filter !== 'available'))
-  .filter((c, _, all) => all.length > 1 || c.key === filter);
+const chips = CHIPS.filter((c) =>
+  // When the two lists are the same list, keep only the one being looked at.
+  counts.available === counts.all && (c.key === 'available' || c.key === 'all')
+    ? c.key === (filter === 'all' || filter === 'available' ? filter : 'all')
+    : true,
+)
+  // One chip left is a label, not a choice.
+  .filter((_, __, all) => all.length > 1);
 
 /* Late: past the whole of the part of the month it was forecast for. Same rule
    as the list of shipments. */
@@ -218,7 +224,7 @@ const late = (() => {
           value={q}
           dir="auto"
           data-live-filter
-          placeholder="Search this shipment"
+          placeholder="Search titles"
           class="field !py-2.5 !text-[14px] flex-1"
           aria-label="Search this shipment"
         />
@@ -396,11 +402,11 @@ const late = (() => {
     <div
       data-basket-bar
       hidden
-      class="fixed inset-x-0 bottom-0 z-30 bg-[var(--color-brass)] text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 shadow-[0_-2px_14px_rgba(16,24,40,.18)]"
+      class="shipbar fixed inset-x-0 bottom-0 z-30 bg-[var(--color-brass)] text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 shadow-[0_-2px_14px_rgba(16,24,40,.18)]"
     >
       <div class="flex-1 min-w-0 max-w-[46ch]">
         <p data-basket-line class="text-[15px] font-medium"></p>
-        <p class="mt-0.5 text-[12.5px] opacity-85">
+        <p class="shipbar-note mt-0.5 text-[12.5px] opacity-85">
           Send the request at checkout to have them set aside. Books from this shipment become
           their own order, so anything in stock can be sent to you now.
         </p>

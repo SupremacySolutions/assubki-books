@@ -898,6 +898,21 @@
     box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.45);
   }
   .buybar #add { min-width: 0 !important; }
+  /* "All 3 we have are already in your basket" and the like: in the page it
+     was a screen below the bar, so a tap on Add seemed to do nothing. */
+  .buybar ~ #addnote:not([hidden]) {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    z-index: 41;
+    margin: 0;
+    padding: 9px 12px;
+    background: var(--color-card);
+    border: 1px solid var(--color-rule);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px -8px rgba(16, 24, 40, 0.35);
+  }
   .buybar-single > button { width: 100%; margin: 0 !important; }
   .buybar .tobasket {
     flex-shrink: 0;
@@ -912,6 +927,9 @@
     text-decoration: none;
   }
   .buybar .tobasket.hidden { display: none; }
+  /* Only in the moment after adding; then the stepper comes back and the
+     header's basket (with its count) is the way there. */
+  .buybar:not(.is-added) .tobasket { display: none; }
   .buybar.is-added > div:first-child { display: none; }
   body:has(.buybar) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
@@ -927,7 +945,23 @@
     border-top: 1px solid var(--color-rule-soft);
     box-shadow: 0 -10px 24px -18px rgba(16, 24, 40, 0.45);
   }
-  body.has-tabbar:has(.basketbar) { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+  /* A group member who is not the organiser has no Continue button: no bar. */
+  .basketbar:has(> #tocheckout[hidden]) { display: none; }
+  body.has-tabbar:has(.basketbar:not(:has(> #tocheckout[hidden]))) { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+}
+
+/*
+ * The brass "in your basket" bar on a shipment page. On a phone it sits above
+ * the tab bar, as the basket's own bar does, and keeps to one line: the
+ * explanation under it took a third of a small screen and ran under the tabs.
+ * Everywhere, the page gains room at the bottom so the footer is not hidden
+ * behind it.
+ */
+body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
+@media (max-width: 767.98px) {
+  .shipbar { bottom: calc(56px + env(safe-area-inset-bottom)); padding-top: 10px; padding-bottom: 10px; }
+  .shipbar .shipbar-note { display: none; }
+  body.has-tabbar:has(.shipbar:not([hidden])) { padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
 }
 
 /* Checkout's Back / Continue / Send on a phone: an action bar at the bottom. */
@@ -974,3 +1008,18 @@
   }
   body:has(.orderbar) { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
+
+/*
+ * The catalogue's Filters panel is a closed <details> on a phone and an open
+ * sidebar on a desktop. A script opens it on wide screens, but only after the
+ * page has painted, so the sidebar jumped into place; and with scripts off it
+ * could not be opened at all, the summary being phone-only. Where the browser
+ * supports styling the details content, it is simply shown from the start.
+ */
+@media (min-width: 1024px) {
+  details[data-filters]:not([open])::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+}
+

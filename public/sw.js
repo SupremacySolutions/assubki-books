@@ -40,8 +40,12 @@ self.addEventListener('notificationclick', (event) => {
   } catch {
     target = new URL('/order', self.location.origin);
   }
-  // Only ever this site.
-  if (target.origin !== self.location.origin) target = new URL('/order', self.location.origin);
+  // Only ever this site. A link written for another of its hostnames (www,
+  // the .com) keeps its path and query - the reference and token - and opens
+  // here instead.
+  if (target.origin !== self.location.origin) {
+    target = new URL(target.pathname + target.search + target.hash, self.location.origin);
+  }
 
   event.waitUntil(
     (async () => {
@@ -54,8 +58,14 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of windows) {
         const at = new URL(client.url);
         if (at.pathname === target.pathname && at.search === target.search && 'navigate' in client) {
-          await client.navigate(target.href);
-          return client.focus();
+          // navigate() refuses a window this worker does not control; fall
+          // through to opening a new one rather than opening nothing.
+          try {
+            await client.navigate(target.href);
+            return client.focus();
+          } catch {
+            break;
+          }
         }
       }
       return self.clients.openWindow(target.href);

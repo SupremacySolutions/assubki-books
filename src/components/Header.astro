@@ -91,6 +91,8 @@ const links = [
         class:list={[
           'relative items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] font-medium shrink-0 text-white',
           task ? 'inline-flex xl:hidden' : 'hidden md:inline-flex xl:hidden',
+          // With no search field (the home page) nothing else pushes it right.
+          !search && 'md:ml-auto',
           path.startsWith('/basket') ? 'bg-[var(--color-navy)]' : 'bg-[var(--color-navy-deep)]',
         ]}
         aria-label="Basket"

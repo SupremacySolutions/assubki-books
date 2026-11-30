@@ -10,9 +10,10 @@
  *   - RFC 8292 (VAPID): sign a short JWT with the shop's own key, so the push
  *     service knows every message for these subscriptions comes from us.
  *
- * Both are checked against the RFC 8291 worked example in the test suite, so a
- * slip in a byte offset shows up there and not as notifications that silently
- * never arrive.
+ * The E2E suite ("Order notifications") checks the encryption against the RFC
+ * 8291 worked example and verifies the signature with Node's crypto, so a slip
+ * in a byte offset shows up there and not as notifications that silently never
+ * arrive.
  */
 
 const enc = new TextEncoder();

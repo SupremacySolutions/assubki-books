@@ -79,7 +79,7 @@ async function setUp(card: HTMLElement) {
   }
 
   if (Notification.permission === 'denied') {
-    say('Notifications are blocked', 'This browser is set to block notifications from this site. You can allow them in its settings.');
+    say('Notifications are off here', 'This browser is not allowing notifications from this site - in a private window it cannot. If you blocked them, you can allow them in its settings.');
     card.hidden = false;
     return;
   }
@@ -125,7 +125,7 @@ async function setUp(card: HTMLElement) {
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') {
           if (permission === 'denied') {
-            say('Notifications are blocked', 'This browser is set to block notifications from this site. You can allow them in its settings.');
+            say('Notifications are off here', 'This browser is not allowing notifications from this site - in a private window it cannot. If you blocked them, you can allow them in its settings.');
             button.hidden = true;
           } else {
             note.textContent = 'Not turned on. Press the button again if you change your mind.';
