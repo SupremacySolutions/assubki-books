@@ -415,6 +415,12 @@ const late = (() => {
   )}
 
   <script>
+    // Imported here, not only in the layout: paint() below reads the basket as
+    // soon as this runs, and the layout's copy is not guaranteed to have run
+    // first. Without it the page threw on load and never marked the rows
+    // already in the basket.
+    import '../../scripts/basket.ts';
+
     /*
      * Filter the rows on this page as the customer types. Enter still submits
      * the search to the server, which also looks past this page.
