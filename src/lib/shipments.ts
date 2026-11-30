@@ -18,6 +18,7 @@
 import { env } from 'cloudflare:workers';
 import type { ParsedLine } from './shipment-parse';
 import { foldArabic, likeNeedle } from './like';
+import { foldArabicSql } from './arabic.ts';
 import { STUCK_AFTER } from './shipment-notify';
 import { freeSlug, isSlug, slugify } from './slug';
 
@@ -590,19 +591,10 @@ export function asFilter(value: string | null): ShipmentFilter {
  * shipment is a few hundred rows, not the catalogue.
  *
  * `foldArabic` in `like.ts` is the same transformation in TypeScript, applied
- * to what the owner typed. The two must be changed together.
+ * to what the owner typed. Both are built from the one table in `arabic.ts`,
+ * so they cannot drift apart.
  */
-const MARKS = ['ً','ٌ','ٍ','َ','ُ','ِ','ّ','ْ','ٰ','ـ'];
-const FOLDS: [string, string][] = [
-  ['آ','ا'], ['أ','ا'], ['إ','ا'], ['ٱ','ا'],
-  ['ى','ي'], ['ة','ه'],
-];
-function folded(column: string): string {
-  let expr = column;
-  for (const mark of MARKS) expr = `REPLACE(${expr},'${mark}','')`;
-  for (const [from, to] of FOLDS) expr = `REPLACE(${expr},'${from}','${to}')`;
-  return expr;
-}
+const folded = (column: string): string => foldArabicSql(column);
 
 /**
  * A row is unusable while it has no title, no price, or no copies coming.

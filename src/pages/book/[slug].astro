@@ -4,7 +4,7 @@ import { allCategories } from '../../lib/db';
 import { shelfTrail, breadcrumbJsonLd } from '../../lib/breadcrumbs';
 import BookCard from '../../components/BookCard.astro';
 import Rosette from '../../components/Rosette.astro';
-import { bookBySlug, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
+import { bookBySlug, namesakes, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
 import ChoicePicker from '../../components/ChoicePicker.astro';
 import { setOptionLabel } from '../../lib/choices';
 import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY } from '../../lib/format';
@@ -99,10 +99,43 @@ const told = ({
  * before it stops reading.
  */
 const nativeTitle = book.title_ar ?? book.title_ur;
+/* Which script the native title is in, for `lang` wherever it is printed. */
+const nativeLang = book.title_ar ? 'ar' : 'ur';
+const authorAr = book.author_ar?.trim() || null;
 
-const pageTitle = [book.title, nativeTitle, book.author?.trim() || null]
+/*
+ * What tells this listing apart from another with the same title.
+ *
+ * The shop has pairs of listings under one title - two editions, or one book
+ * entered twice - and with the same words in both title tags Google treats
+ * them as rivals for one search and splits what it knows between them. The
+ * publisher is usually the difference; failing that, how many volumes. When
+ * nothing differs they really are the same book, and the portal's list of
+ * shared titles is where that gets settled.
+ */
+const twins = await namesakes(book.id);
+const ownPublisher = book.publisher?.trim() || null;
+const distinguisher = !twins.length
+  ? null
+  : ownPublisher && twins.some((t) => t.publisher !== ownPublisher)
+    ? ownPublisher
+    : twins.some((t) => (t.volumes ?? 1) !== (book.volumes ?? 1))
+      ? (book.volumes ?? 1) > 1
+        ? `${book.volumes} volumes`
+        : 'single volume'
+      : null;
+
+/*
+ * The Arabic author joins the Latin one rather than replacing it: each is
+ * what one half of the shop's searchers type, and as the note above says,
+ * Google reads the whole tag whatever it displays.
+ */
+const pageTitle = [book.title, nativeTitle, book.author?.trim() || null, authorAr, distinguisher]
   .filter(Boolean)
   .join(' - ');
+
+/* The cover, described in both scripts - Google Images is searched in Arabic too. */
+const coverAlt = [book.title, nativeTitle].filter(Boolean).join(' - ');
 
 const off = item.sale_percent ?? 0;
 const nowPence = off > 0 ? Math.round((item.price_pence * (100 - off)) / 100) : item.price_pence;
@@ -227,11 +260,18 @@ const shareDescription = truncate(
      * the line under the result as well as the one Telegram shows, so a reader
      * who searched in Arabic can see their own words in the answer.
      */
-    plain
-      ? nativeTitle && !plain.includes(nativeTitle)
-        ? `${nativeTitle} - ${plain}`
-        : plain
-      : `${book.title}${nativeTitle ? ` - ${nativeTitle}` : ''}`,
+    (() => {
+      /* The Arabic author with the title, for the same reason as the title:
+         an Arabic search names them both. */
+      const arabic = [nativeTitle, authorAr]
+        .filter((part): part is string => Boolean(part) && !plain.includes(part!))
+        .join(' - ');
+      return plain
+        ? arabic
+          ? `${arabic} - ${plain}`
+          : plain
+        : [book.title, nativeTitle, authorAr].filter(Boolean).join(' - ');
+    })(),
   ].join(' - '),
   160,
 );
@@ -272,8 +312,19 @@ const jsonLd = {
   url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
   itemCondition: 'https://schema.org/NewCondition',
   brand: book.publisher ? { '@type': 'Brand', name: book.publisher } : undefined,
-  alternateName: nativeTitle ?? undefined,
-  author: book.author ? { '@type': 'Person', name: book.author } : undefined,
+  // Every other name the book goes by. `name` stays the English title: it is
+  // the one the Product listing is shown under.
+  alternateName: [book.title_ar, book.title_ur].filter(Boolean).length
+    ? [book.title_ar, book.title_ur].filter(Boolean)
+    : undefined,
+  author:
+    book.author || authorAr
+      ? {
+          '@type': 'Person',
+          name: book.author ?? authorAr,
+          alternateName: book.author && authorAr ? authorAr : undefined,
+        }
+      : undefined,
   // The language the shop files it under, as the code Google reads. A reader
   // searching in Urdu is looking for exactly this.
   inLanguage: ({ english: 'en', arabic: 'ar', urdu: 'ur' } as Record<string, string>)[book.language],
@@ -318,6 +369,7 @@ const jsonLd = {
   description={shareDescription}
   image={shareImage}
   imageSize={shareImage ? SHARE_SIZE : null}
+  imageAlt={coverAlt}
 >
   <div class="py-8 md:py-10">
     <nav aria-label="Breadcrumb" class="text-[13.5px] text-[var(--color-ink-faint)] mb-6">
@@ -346,7 +398,7 @@ const jsonLd = {
               <img
                 id="cover"
                 src={cover}
-                alt={gallery[0]?.alt ?? book.title}
+                alt={gallery[0]?.alt ?? coverAlt}
                 width={IMAGE_PRESETS.detail.width}
                 height={IMAGE_PRESETS.detail.height}
                 class:list={['absolute inset-0 h-full w-full', fillsTheBox(gallery[0]?.width, gallery[0]?.height) ? 'object-cover' : 'object-contain']}
@@ -395,23 +447,40 @@ const jsonLd = {
           )
         }
 
+        {/*
+          * Both names in the heading. The Arabic used to sit in a paragraph
+          * under it, so the page's main heading - one of the first things a
+          * search engine weighs - was English only. It looks as it did: the
+          * second line keeps the paragraph's size, colour and spacing.
+          */}
         <h1 class="font-[family-name:var(--font-display)] text-[32px] md:text-[46px] font-semibold leading-[1.08] tracking-[-0.02em] text-[var(--color-navy-deep)]">
           {book.title}
+          {/* `.ar` is inline-block on purpose (see global.css) - as a block the
+              Arabic drifts to the far side of the column - so a line break,
+              not `block`, puts it on a line of its own. */}
+          {nativeTitle && (
+            <>
+              <br />
+              <span
+                class="ar mt-2 text-[26px] font-normal tracking-normal text-[var(--color-ink-soft)]"
+                lang={nativeLang}
+                dir="rtl"
+              >
+                {nativeTitle}
+              </span>
+            </>
+          )}
         </h1>
-        {nativeTitle && (
-          <p class="ar mt-2 text-[26px] text-[var(--color-ink-soft)]" lang={book.title_ar ? 'ar' : 'ur'}>
-            {nativeTitle}
-          </p>
-        )}
 
         {/* Author, how many volumes, publisher - the three things a buyer
             wants before the price. Each part is left out when it is not known,
             so the separators cannot end up stranded. */}
         {
-          (book.author || book.publisher || (book.volumes ?? 0) > 1) && (
+          (book.author || authorAr || book.publisher || (book.volumes ?? 0) > 1) && (
             <p class="mt-2.5 text-[15.5px] text-[var(--color-ink-soft)]">
               {[
                 book.author,
+                authorAr,
                 (book.volumes ?? 0) > 1 ? `${book.volumes} volume set` : null,
                 book.publisher,
               ]
@@ -426,6 +495,8 @@ const jsonLd = {
                         href={`/catalogue${buildQuery({ pub: part.trim() })}`}
                         class="text-[var(--color-ink-faint)] underline decoration-[var(--color-rule)] underline-offset-2 hover:text-[var(--color-navy)]"
                       >{part}</a>
+                    ) : part && part === authorAr ? (
+                      <span class:list={['ar', i === 0 ? '' : 'text-[var(--color-ink-soft)]']} lang="ar" dir="rtl">{part}</span>
                     ) : (
                       <span class:list={[i === 0 ? '' : 'text-[var(--color-ink-faint)]']}>{part}</span>
                     )}

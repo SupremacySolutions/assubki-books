@@ -661,6 +661,25 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             </label>
             <input id="author" name="author" maxlength="160" value={book?.author ?? ''} class="field" />
           </div>
+          {/*
+            * The author as an Arabic search names them. Google's Arabic
+            * results favour pages that carry it ("محمد بن إسماعيل البخاري"),
+            * and the shop's own search finds the book by it.
+            */}
+          <div>
+            <label for="author_ar" class="block text-[14.5px] font-medium mb-1.5">
+              Author in Arabic <span class="font-normal text-[var(--color-ink-faint)]">(optional)</span>
+            </label>
+            <input
+              id="author_ar"
+              name="author_ar"
+              dir="rtl"
+              lang="ar"
+              maxlength="160"
+              value={book?.author_ar ?? ''}
+              class="field ar"
+            />
+          </div>
           <div>
             <label for="publisher" class="block text-[14.5px] font-medium mb-1.5">
               Publisher <span class="font-normal text-[var(--color-ink-faint)]">(optional)</span>

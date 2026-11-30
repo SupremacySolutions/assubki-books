@@ -16,6 +16,8 @@
  * enforced in one place rather than remembered in several.
  */
 
+import { foldArabic as foldArabicText } from './arabic.ts';
+
 /**
  * The budget for the text itself, leaving room for the wildcards around it.
  *
@@ -43,24 +45,12 @@ export function clipToBytes(value: string, bytes: number = LIKE_BYTES): string {
 }
 
 /**
- * Arabic as it is typed, versus Arabic as it is stored.
- *
- * A supplier's list carries full pointing - fatha, damma, shadda - and an
- * owner hunting for a title types the bare letters. Stripping the marks from
- * both sides is what lets one find the other. The alef family and the two
- * final letters that are written either way are folded for the same reason:
- * أ إ آ are all typed as ا, ى as ي, and ة as ه, and which one a supplier used
- * is not something anyone should have to guess at while searching.
+ * What the owner typed, folded the way the stored side is folded in SQL - see
+ * `lib/arabic.ts`, which holds the one table both sides are built from - and
+ * lower-cased to match the `LOWER()` the shipment queries wrap each column in.
  */
-const MARKS = /[ً-ٰٟۖ-ۭـ]/g;
-
 export function foldArabic(value: string): string {
-  return value
-    .replace(MARKS, '')
-    .replace(/[آأإٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .toLowerCase();
+  return foldArabicText(value).toLowerCase();
 }
 
 /**

@@ -582,7 +582,7 @@ export interface AdminBookDetail extends AdminBookRow {
   set_part: number;
   set_from: number | null;
   set_to: number | null;
-  /** Choices - see migration 0059 and `src/lib/choices.ts`. */
+  /** Choices - see migration 0060 and `src/lib/choices.ts`. */
   choice_name: string | null;
   choice_of: number | null;
   choice_label: string | null;
@@ -599,6 +599,8 @@ export interface AdminBookDetail extends AdminBookRow {
   updated_at: number;
   telegram_posted_at: number | null;
   author: string | null;
+  /** The author's name in Arabic script, for Arabic searches. Migration 0059. */
+  author_ar: string | null;
   publisher: string | null;
   legacy_slug: string | null;
   /** The channel post as the owner rewrote it; null while the shop writes it. */

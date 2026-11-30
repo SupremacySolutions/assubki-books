@@ -10,7 +10,9 @@ import { env } from 'cloudflare:workers';
 import { tidyPublisher } from './publishers';
 import { catalogueDb, catalogueVersion, forgetCatalogueVersion } from './read-cache';
 import { parseLayout, type HomeSection } from './home-layout';
-import { closest, foldWords, type Folded } from './fuzzy';
+import { closest, foldKey, foldWords, type Folded } from './fuzzy';
+import { foldArabic } from './arabic.ts';
+import { ftsQuery } from './search-query.ts';
 
 export interface Category {
   id: number;
@@ -72,7 +74,7 @@ export interface BookRow {
   /**
    * What this listing's choices are called ("Colour"), when it is sold in
    * choices. Its `stock` is then what its choices have free, kept by trigger
-   * (migration 0059), so availability reads the same as any other listing's.
+   * (migration 0060), so availability reads the same as any other listing's.
    */
   choice_name: string | null;
   /** On a choice: the listing it is a choice of. */
@@ -111,6 +113,8 @@ export interface BookRow {
 export interface BookDetail extends BookRow {
   legacy_slug: string | null;
   author: string | null;
+  /** The author's name in Arabic script. Migration 0059. */
+  author_ar: string | null;
   publisher: string | null;
   description_html: string | null;
   images: { id: number; image_key: string; alt: string | null; width: number | null; height: number | null }[];
@@ -585,57 +589,149 @@ export async function categoryByPath(path: string): Promise<Category | null> {
 // Search
 // ---------------------------------------------------------------------------
 
-/**
- * User input cannot go into MATCH raw - an unbalanced quote or a bare `OR` is
- * a syntax error, and FTS operators would let a visitor write their own query.
- * Each word is stripped to letters/digits (Arabic included), quoted, and the
- * last one gets a prefix wildcard so results narrow as you type.
- *
- * Exported for the portal's book picker, which searches a narrower set of books
- * than the catalogue does but must match them the same way - a title that can
- * be found in the shop and not in the portal is a bug report waiting to happen.
- */
-export function ftsQuery(raw: string): string | null {
-  const words = raw
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 8);
-  if (!words.length) return null;
-  return words.map((w, i) => (i === words.length - 1 ? `"${w}"*` : `"${w}"`)).join(' AND ');
+/* `ftsQuery` lives in search-query.ts, free of the Worker runtime, so the
+   Arabic search tests can run it under plain Node. Re-exported for its
+   callers here and in the portal. */
+export { ftsQuery } from './search-query.ts';
+
+interface TitleRow {
+  id: number;
+  slug: string;
+  title: string;
+  title_ar: string | null;
+  title_ur: string | null;
+  author: string | null;
+  author_ar: string | null;
+  publisher: string | null;
+  volumes: number | null;
 }
 
-let foldedCache: { version: number; value: Folded[] } | null = null;
+/** A live listing that shares its title with another, for `sharedTitles`. */
+export interface SharedTitle {
+  id: number;
+  slug: string;
+  title: string;
+  native: string | null;
+  publisher: string | null;
+  volumes: number | null;
+}
+
+interface TitleIndex {
+  folded: Folded[];
+  /** Book id to every live listing in its group of shared titles, itself included. */
+  shared: Map<number, SharedTitle[]>;
+}
+
+let titleCache: { version: number; value: TitleIndex } | null = null;
 
 /**
- * Every live title, folded for `closest` - read once per catalogue version.
+ * Every live title, read once per catalogue version, and the two things made
+ * from it: the folded words `closest` searches (see `lib/fuzzy`), and which
+ * listings share a title.
  *
- * Titles in every script and the author, because a search is as often for
- * "Ibn Abidin" as for "Radd al-Muhtar". Not the description: it is most of
- * the bytes, and a loose match against prose finds everything. Through the
- * versioned cache like the rest of the catalogue, and only asked for when an
- * exact search has already come back empty.
+ * Titles in every script and the author, in both scripts, because a search is
+ * as often for "Ibn Abidin" as for "Radd al-Muhtar". Not the description: it
+ * is most of the bytes, and a loose match against prose finds everything.
+ * Through the versioned cache like the rest of the catalogue, so neither the
+ * close-spelling fallback nor a book page asking about its namesakes costs a
+ * read of its own.
  */
-async function foldedTitles(): Promise<Folded[]> {
+async function titleIndex(): Promise<TitleIndex> {
   const version = await catalogueVersion();
-  if (foldedCache?.version === version) return foldedCache.value;
+  if (titleCache?.version === version) return titleCache.value;
   const { results } = await db()
     .prepare(
-      `SELECT b.id, b.title, b.title_ar, b.title_ur, b.author FROM books b
+      `SELECT b.id, b.slug, b.title, b.title_ar, b.title_ur, b.author, b.author_ar,
+              b.publisher, b.volumes
+         FROM books b
         WHERE b.status = 'live' AND ${NOT_DELETED} AND ${NOT_A_PART}`,
     )
-    .all<{ id: number; title: string; title_ar: string | null; title_ur: string | null; author: string | null }>();
-  const value = results.map((r) => ({
+    .all<TitleRow>();
+  const folded = results.map((r) => ({
     id: r.id,
-    words: foldWords([r.title, r.title_ar, r.title_ur, r.author].filter(Boolean).join(' ')),
+    words: foldWords(
+      [r.title, r.title_ar, r.title_ur, r.author, r.author_ar].filter(Boolean).join(' '),
+    ),
   }));
-  foldedCache = { version, value };
+  const value = { folded, shared: groupSharedTitles(results) };
+  titleCache = { version, value };
   return value;
+}
+
+/**
+ * Listings that a search engine - or a customer reading a list of results -
+ * cannot tell apart by their title.
+ *
+ * Two pages with one title compete for the same search and split what Google
+ * knows between them: the shop had nineteen Arabic titles on two listings
+ * each, some the same book twice ("Al Adab al Mufrad" and "al Adab al
+ * Mufrad"), some different editions of one ("Tafsir al Jalalayn" and its
+ * two-volume commentary). Matched on the English title's sound - so a
+ * difference of capitals or transliteration is still the same title - and on
+ * the Arabic or Urdu title, folded.
+ */
+function groupSharedTitles(rows: TitleRow[]): Map<number, SharedTitle[]> {
+  const groups = new Map<string, TitleRow[]>();
+  const add = (key: string, row: TitleRow) => {
+    if (!key.replace(/\s/g, '')) return;
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  };
+  for (const r of rows) {
+    add(`en:${foldKey(r.title)}`, r);
+    const native = r.title_ar ?? r.title_ur;
+    if (native) add(`ar:${foldArabic(native).replace(/\s+/g, ' ').trim()}`, r);
+  }
+  const shared = new Map<number, SharedTitle[]>();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    for (const r of list) {
+      const seen = new Map((shared.get(r.id) ?? []).map((s) => [s.id, s]));
+      for (const other of list) {
+        seen.set(other.id, {
+          id: other.id,
+          slug: other.slug,
+          title: other.title,
+          native: other.title_ar ?? other.title_ur,
+          publisher: other.publisher?.trim() || null,
+          volumes: other.volumes,
+        });
+      }
+      shared.set(r.id, [...seen.values()]);
+    }
+  }
+  return shared;
+}
+
+/**
+ * The other live listings with this book's title, or an empty list.
+ *
+ * For the book page, which names what tells them apart in its title tag, and
+ * for the portal's list of namesakes to merge or rename.
+ */
+export async function namesakes(bookId: number): Promise<SharedTitle[]> {
+  const group = (await titleIndex()).shared.get(bookId) ?? [];
+  return group.filter((b) => b.id !== bookId);
+}
+
+/** Every group of live listings that share a title, largest first, for the portal. */
+export async function sharedTitleGroups(): Promise<SharedTitle[][]> {
+  const { shared } = await titleIndex();
+  const seen = new Set<string>();
+  const groups: SharedTitle[][] = [];
+  for (const group of shared.values()) {
+    const key = group.map((b) => b.id).sort((a, b) => a - b).join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    groups.push([...group].sort((a, b) => a.title.localeCompare(b.title)));
+  }
+  return groups.sort((a, b) => b.length - a.length || a[0].title.localeCompare(b[0].title));
 }
 
 /** The live books a search most probably meant, best first. See `lib/fuzzy`. */
 export async function closeMatches(q: string, limit = 48): Promise<number[]> {
-  return closest(q, await foldedTitles(), limit);
+  return closest(q, (await titleIndex()).folded, limit);
 }
 
 // ---------------------------------------------------------------------------

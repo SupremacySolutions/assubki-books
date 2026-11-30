@@ -14,10 +14,16 @@
  * found nothing, so it can be generous without crowding out a precise answer.
  */
 
+import { foldArabic } from './arabic.ts';
+
 /** Words that say nothing about which book: articles and joining particles. */
 const PARTICLES = new Set([
   'al', 'el', 'ul', 'il', 'ad', 'ar', 'as', 'ash', 'at', 'an', 'az', 'ud', 'ur', 'us', 'ut', 'un',
   'wa', 'wal', 'bi', 'li', 'lil', 'the', 'of', 'and', 'a', 'و', 'في',
+  // "Book", which Arabic and Urdu searches put in front of a title the shop
+  // lists without it: "كتاب تذكرة الرشيد" for تذكرة الرشيد. (Folded already,
+  // so the Urdu "کتاب" arrives as this too.)
+  'كتاب',
 ]);
 
 /** "riyadus", "nurul", "hayatus" - a word with its article glued to the end. */
@@ -45,26 +51,35 @@ function foldLatin(word: string): string {
   return w.length > 3 ? w.replace(/([aiu])h$/, '$1') : w;
 }
 
-function foldArabic(word: string): string {
-  let w = word
-    .replace(/[ً-ٰٟـ]/g, '') // harakat, dagger alif, tatweel
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/[ةۃ]/g, 'ه')
-    .replace(/[ىیے]/g, 'ي')
-    .replace(/ک/g, 'ك')
-    .replace(/[ہھ]/g, 'ه')
-    .replace(/ؤ/g, 'و')
-    .replace(/ئ/g, 'ي');
+/**
+ * One Arabic word without its article. The letters have already been folded by
+ * `foldArabic` in lib/arabic.ts - which `foldWords` runs on the whole text
+ * first - so only the article is left to deal with here.
+ */
+function dropArticle(word: string): string {
   // The definite article, alone or behind a joining letter: البناية, والكتاب.
+  let w = word;
   if (w.length > 4) w = w.replace(/^(?:[وفبكل])?ال/, '');
   else if (w.length > 3) w = w.replace(/^ال/, '');
-  return w;
+  /*
+   * Urdu writes a closing ta marbuta as an open ت: "ہدایت القرآن" for هداية
+   * القرآن, "تحفت" for تحفة. Both sides end in ه once folded. Only here, in
+   * the fallback, and only at the end of a longer word - ت is a letter of its
+   * own everywhere else, and the exact index must not confuse them.
+   */
+  return w.length >= 4 ? w.replace(/ت$/, 'ه') : w;
 }
 
 /** The words of a title or a query, each folded, particles dropped. */
 export function foldWords(text: string): string[] {
   const out: string[] = [];
-  const words = text
+  /*
+   * Arabic is folded before NFKD, not after. NFKD splits "أ" into "ا" and a
+   * combining hamza, and the punctuation filter below turns that mark into a
+   * space - so "أصول" became two words, "ا" and "صول", and matched nothing.
+   * Folding first leaves NFKD only Latin accents to take apart.
+   */
+  const words = foldArabic(text)
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
@@ -75,7 +90,7 @@ export function foldWords(text: string): string[] {
     if (PARTICLES.has(raw)) continue;
     let w: string;
     if (/[؀-ۿ]/.test(raw)) {
-      w = foldArabic(raw);
+      w = dropArticle(raw);
     } else {
       const glued = GLUED.exec(raw);
       w = foldLatin(glued && raw.length > 5 ? glued[1] : raw);

@@ -7,6 +7,7 @@ import { tellWaiting } from '../../../../lib/stock-alerts';
 import { validIsbn, normaliseIsbn } from '../../../../lib/isbn-search';
 import { captionToStore } from '../../../../lib/channel-caption';
 import { readForm } from '../../../../lib/request-body';
+import { cleanArabicField } from '../../../../lib/arabic';
 import { plainTextToHtml as toHtml } from '../../../../lib/format';
 import { validateOffers, sortOffers, type Offer, type OfferKind } from '../../../../lib/multibuy';
 
@@ -47,14 +48,20 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const id = idRaw ? Number.parseInt(idRaw, 10) : null;
 
   const title = String(form.get('title') ?? '').trim();
-  const titleAr = String(form.get('title_ar') ?? '').trim() || null;
+  /*
+   * Arabic and Urdu fields are cleaned on the way in - composed, tatweel and
+   * stray leading marks taken out - because both broke the search once they
+   * were stored. See `cleanArabicField`.
+   */
+  const native = (name: string) => cleanArabicField(String(form.get(name) ?? '')) || null;
+  const titleAr = native('title_ar');
   /*
    * The Urdu title, on the same terms as the Arabic one: optional, and blank
    * means absent rather than empty. Which one is filled is also what decides
    * the book's language - the database works that out from these two, so there
    * is no third field here to keep in step with them.
    */
-  const titleUr = String(form.get('title_ur') ?? '').trim() || null;
+  const titleUr = native('title_ur');
   /*
    * The channel post, when the owner has taken it over.
    *
@@ -77,6 +84,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const captionOffered = form.has('telegram_caption');
   const telegramCaption = captionOffered ? captionToStore(form) : null;
   const author = String(form.get('author') ?? '').trim() || null;
+  /*
+   * The author in Arabic script, which is how an Arabic search names them -
+   * "الطحاوي", not "Imam Tahawi". Optional, shown on the page and indexed.
+   * `has` rather than a value, like the channel post: a form that does not
+   * carry the field leaves the stored name alone instead of blanking it.
+   */
+  const authorArOffered = form.has('author_ar');
+  const authorAr = native('author_ar');
   /* Joins an existing spelling that differs only in capitals or spaces, so the
      catalogue's publisher list does not grow a second "Zam Zam". */
   const publisher = await canonicalPublisher(String(form.get('publisher') ?? ''), id);
@@ -188,13 +203,15 @@ export const POST: APIRoute = async ({ request, locals }) => {
       `UPDATE books SET title = ?, title_ar = ?, title_ur = ?, author = ?, publisher = ?,
                         volumes = ?, description_html = ?, price_pence = ?, multibuy = ?,
                         status = ?, isbn = ?,
+                        ${authorArOffered ? 'author_ar = ?,' : ''}
                         ${newSlug ? 'slug = ?,' : ''}
                         ${captionOffered ? 'telegram_caption = ?,' : ''}
                         updated_at = unixepoch()
         WHERE id = ?`,
     )
-      .bind(title, titleAr, titleUr, author, publisher, inChoices ? null : volumes, description,
-            pricePence, multibuy, status, isbn, ...(newSlug ? [newSlug] : []),
+      .bind(title, titleAr, titleUr, author, publisher, inChoices ? null : volumes, description, pricePence,
+            multibuy, status, isbn, ...(authorArOffered ? [authorAr] : []),
+            ...(newSlug ? [newSlug] : []),
             ...(captionOffered ? [telegramCaption] : []), bookId)
       .run();
 
@@ -252,13 +269,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
   } else {
     const slug = await uniqueSlug(slugify(title), null);
     const created = await env.DB.prepare(
-      `INSERT INTO books (slug, title, title_ar, title_ur, author, publisher, volumes,
+      `INSERT INTO books (slug, title, title_ar, title_ur, author, author_ar, publisher, volumes,
                           description_html, price_pence, multibuy, stock, reserved, status, isbn,
                           telegram_caption)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?) RETURNING id`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?) RETURNING id`,
     )
-      .bind(slug, title, titleAr, titleUr, author, publisher, volumes, description, pricePence,
-            multibuy, stock, status, isbn, telegramCaption)
+      .bind(slug, title, titleAr, titleUr, author, authorAr, publisher, volumes, description,
+            pricePence, multibuy, stock, status, isbn, telegramCaption)
       .first<{ id: number }>();
     bookId = created!.id;
 
