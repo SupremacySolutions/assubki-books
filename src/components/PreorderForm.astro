@@ -43,6 +43,16 @@ const { id, fromPage = false, answer = null, good = false } = Astro.props;
     </button>
   </div>
 
+  {/*
+    * One button, and the form behind it. Every card on the list used to carry
+    * an open name/email/copies form, so a handful of pre-orders became a page
+    * of empty fields - about 6,200px on a phone. Open from the start when there
+    * is an answer to show, so a mistake is never folded away.
+    */}
+  <details data-interest-wrap open={answer ? true : undefined} class="group/interest">
+  <summary class="mt-4 list-none [&::-webkit-details-marker]:hidden inline-flex items-center min-h-[44px] cursor-pointer rounded-[var(--radius-pill)] bg-[var(--color-navy)] px-5 text-[15px] font-medium text-white hover:bg-[var(--color-navy-hover)] group-open/interest:hidden">
+    I would like this
+  </summary>
   <form
     method="post"
     action="/api/preorders/interest"
@@ -95,6 +105,7 @@ const { id, fromPage = false, answer = null, good = false } = Astro.props;
     </div>
     <button type="submit" class="btn btn-primary !py-3 !text-[15px]">Register interest</button>
   </form>
+  </details>
 
   {answer ? (
     <p

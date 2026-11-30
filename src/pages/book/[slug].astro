@@ -365,6 +365,7 @@ const jsonLd = {
 ---
 
 <Base
+  task
   title={pageTitle}
   description={shareDescription}
   image={shareImage}
@@ -388,7 +389,10 @@ const jsonLd = {
       }
     </nav>
 
-    <div class="grid gap-8 md:grid-cols-[minmax(0,340px)_1fr] md:gap-12 lg:gap-16">
+    {/* grid-cols-1 is minmax(0, 1fr): without it the one phone column grew to
+        fit the whole row of thumbnails, so a book with seven photos made the
+        page wider than the screen and the phone zoomed out to show it. */}
+    <div class="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,340px)_1fr] md:gap-12 lg:gap-16">
       <div>
         <div
           class="relative bg-white rounded-[var(--radius-card)] shadow-[var(--shadow-cover-detail),inset_5px_0_0_rgba(14,42,85,0.12)] aspect-[5/7] grid place-items-center overflow-hidden"
@@ -410,11 +414,19 @@ const jsonLd = {
               </div>
             )
           }
+          {/* Which picture of how many: seven thumbnails used to wrap to two
+              rows under the cover on a phone; now they scroll in one row and
+              the count says there is more to see. */}
+          {gallery.length > 1 && (
+            <span data-gallery-count class="absolute right-2.5 bottom-2.5 rounded-full bg-[var(--color-ink)]/65 px-2.5 py-0.5 text-[11.5px] font-medium text-white tabular-nums">
+              1 / {gallery.length}
+            </span>
+          )}
         </div>
 
         {
           gallery.length > 1 && (
-            <ul class="mt-3 flex gap-2.5 flex-wrap">
+            <ul class="mt-3 flex gap-2.5 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:-mx-5 max-md:px-5 md:flex-wrap">
               {gallery.map((img, i) => (
                 <li>
                   <button
@@ -506,6 +518,20 @@ const jsonLd = {
           )
         }
 
+        {/* On a phone the price panel is a screen further down, below the
+            options; the price and whether it is here are the second thing
+            anyone wants to know, so they are said again right here. */}
+        <p class="md:hidden mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="price text-[24px] leading-none">{price(nowPence)}</span>
+          {off > 0 && <span class="text-[14px] text-[var(--color-ink-faint)] line-through decoration-1">{price(item.price_pence)}</span>}
+          <span
+            class:list={[
+              'text-[12.5px] font-medium px-2.5 py-0.5 rounded-[var(--radius-pill)]',
+              avail.state === 'in' && 'text-[var(--color-instock)] bg-[var(--color-instock)]/10',
+              avail.state === 'low' && 'text-[var(--color-outstock)] bg-[var(--color-outstock)]/10',
+              avail.state === 'out' && 'text-[var(--color-ink-faint)] bg-[var(--color-rule)]/60',
+            ]}>{pillLabel}</span>
+        </p>
         {/* Above the price, because which option they are looking at decides
             what the price means. One component for every kind of choice -
             another edition, a colour, a part of a set - so they look and
@@ -651,7 +677,10 @@ const jsonLd = {
           {
             item.available > 0 ? (
               <>
-              <div class="mt-5 flex flex-wrap items-center gap-3">
+              {/* On a phone this row is the buy bar fixed to the bottom of the
+                  screen (`.buybar` in global.css), so Add to basket is always
+                  in reach - it was two screens down on a book with options. */}
+              <div class="buybar mt-5 flex flex-wrap items-center gap-3">
                 {/* A stepper rather than a bare number field: on a phone the
                     native spinner does not exist at all, and most orders are
                     for one or two. The field stays typeable for the rest. */}
@@ -688,10 +717,10 @@ const jsonLd = {
                 >
                   Add to basket
                 </button>
+                <a href="/basket" id="tobasket" class="tobasket text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
+                  View basket →
+                </a>
               </div>
-              <a href="/basket" id="tobasket" class="mt-3 inline-block text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
-                View basket →
-              </a>
 
               {/* The basket page says when it could not take what was asked
                   for; adding from here used to cut the quantity down and
@@ -709,6 +738,7 @@ const jsonLd = {
                 {/* Brass, not navy. Reserving is a different act from buying
                     something that is on the shelf, and the button should not
                     pretend otherwise. */}
+                <div class="buybar buybar-single mt-5">
                 <button
                   type="button"
                   id="reserve"
@@ -719,6 +749,7 @@ const jsonLd = {
                 >
                   Reserve a copy
                 </button>
+                </div>
                 <p id="addnote" role="status" class="mt-2 text-[13.5px] text-[var(--color-outstock)]" hidden />
               </>
             ) : coming ? (
@@ -776,11 +807,16 @@ const jsonLd = {
               </div>
             )
           }
-          <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
-            {coming && item.available <= 0 && !mine
-              ? 'A reservation is not a hold that runs out while you wait - it stands until the delivery lands, and then you have seven days to reply. Nothing is paid now.'
-              : 'Adding to the basket reserves nothing yet. You send a request, we confirm, then we send payment details - no card details are taken on this site.'}
-          </p>
+          {/* Only under a button it explains. An out-of-stock book has no
+              basket button, and "adding to the basket reserves nothing" under
+              an email form only added doubt. */}
+          {(item.available > 0 || (coming && coming.free > 0 && !mine)) && (
+            <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
+              {coming && item.available <= 0
+                ? 'A reservation is not a hold that runs out while you wait - it stands until the delivery lands, and then you have seven days to reply. Nothing is paid now.'
+                : 'Adding to the basket reserves nothing yet. You send a request, we confirm, then we send payment details - no card details are taken on this site.'}
+            </p>
+          )}
         </div>
 
         {
@@ -821,6 +857,7 @@ const jsonLd = {
   )}
 
   <script>
+    import '../../scripts/basket.ts';
     import { readGroup } from '../../scripts/group.ts';
     import { lineCost, parseOffers } from '../../lib/multibuy';
 
@@ -831,6 +868,12 @@ const jsonLd = {
     for (const step of document.querySelectorAll<HTMLButtonElement>('[data-qty]')) {
       step.addEventListener('click', () => {
         if (!qtyField) return;
+        // Once the book is in the basket, the stepper is the basket's own
+        // quantity: no second press of a button to make a change count.
+        if (inBasket()) {
+          setBasketQty(basketQty() + Number(step.dataset.qty));
+          return;
+        }
         const max = Number(qtyField.max || '1');
         const next = (Number(qtyField.value) || 1) + Number(step.dataset.qty);
         qtyField.value = String(Math.min(max, Math.max(1, next)));
@@ -919,10 +962,17 @@ const jsonLd = {
 
     const note = document.querySelector<HTMLParagraphElement>('#addnote');
 
+    // On a phone the note floats just above the action bar, where the eye is,
+    // so it lets itself go after a few seconds rather than covering the page.
+    let noteTimer: ReturnType<typeof setTimeout> | undefined;
     const say = (words: string) => {
       if (!note) return;
       note.textContent = words;
       note.hidden = !words;
+      clearTimeout(noteTimer);
+      if (words && window.matchMedia('(max-width: 767.98px)').matches) {
+        noteTimer = setTimeout(() => (note.hidden = true), 5000);
+      }
     };
 
     /**
@@ -1010,6 +1060,10 @@ const jsonLd = {
     addBtn?.addEventListener('click', async () => {
       const id = addBtn.dataset.bookId;
       if (!id) return;
+      if (inBasket()) {
+        window.location.href = '/basket';
+        return;
+      }
       const wanted = Math.max(1, Number(qtyInput?.value ?? '1') || 1);
       const member = readGroup();
 
@@ -1049,15 +1103,82 @@ const jsonLd = {
 
       // Confirm in place. A redirect to the basket costs the customer their
       // position in a 226-title catalogue.
-      if (result.added > 0) {
-        addBtn.textContent = member ? 'Added to the group' : 'Added';
-        toBasket?.classList.remove('hidden');
+      if (member) {
+        // A group basket lives on the server, not here, so it keeps the brief
+        // confirmation rather than the in-basket state below.
+        if (result.added > 0) {
+          addBtn.textContent = 'Added to the group';
+          toBasket?.classList.remove('hidden');
+        }
+        setTimeout(() => {
+          addBtn.textContent = 'Add to basket';
+          addBtn.disabled = false;
+        }, result.added > 0 ? 1800 : 0);
+        return;
       }
-      setTimeout(() => {
-        addBtn.textContent = 'Add to basket';
-        addBtn.disabled = false;
-      }, result.added > 0 ? 1800 : 0);
+      addBtn.disabled = false;
+      paintBasketState();
     });
+
+    /*
+     * In the basket, and saying so.
+     *
+     * The button used to read "✓ Added" for two seconds and then "Add to
+     * basket" again, as if nothing had happened, and a book already in the
+     * basket from an earlier visit looked exactly like one that was not. Now,
+     * while this book is in the basket, the stepper shows how many and
+     * changes the basket directly, and the button becomes the way to it. Down
+     * to nought takes it out and the page goes back to adding.
+     */
+    function basketQty(): number {
+      const id = addBtn?.dataset.bookId;
+      return id ? Number(window.asbBasket.read()[id] ?? 0) : 0;
+    }
+    function inBasket(): boolean {
+      return Boolean(addBtn) && !readGroup() && basketQty() > 0;
+    }
+    function setBasketQty(n: number) {
+      const id = addBtn?.dataset.bookId;
+      if (!id || !qtyField) return;
+      const max = Number(qtyField.max || addBtn?.dataset.max || '1');
+      window.asbBasket.setQty(id, Math.max(0, Math.min(max, n)));
+      if (Math.max(0, Math.min(max, n)) === 0) qtyField.value = '1';
+      paintBasketState();
+    }
+    function paintBasketState() {
+      if (!addBtn || !qtyField) return;
+      const n = inBasket() ? basketQty() : 0;
+      const bar = addBtn.closest<HTMLElement>('.buybar') ?? addBtn.parentElement;
+      bar?.classList.toggle('in-basket', n > 0);
+      addBtn.classList.toggle('is-in-basket', n > 0);
+      const max = Number(qtyField.max || '1');
+      if (n > 0) {
+        addBtn.textContent = '✓ In basket · View';
+        addBtn.setAttribute('aria-label', `${n} in your basket. View basket`);
+        qtyField.value = String(n);
+        toBasket?.classList.add('hidden');
+      } else {
+        addBtn.textContent = 'Add to basket';
+        addBtn.removeAttribute('aria-label');
+      }
+      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qty]')) {
+        const v = Number(qtyField.value);
+        // In the basket, minus goes down to nought (out of the basket), and
+        // says so when that is what the next press will do.
+        b.disabled = b.dataset.qty === '-1' ? (n > 0 ? v < 1 : v <= 1) : v >= max;
+        if (b.dataset.qty === '-1') b.setAttribute('aria-label', n === 1 ? 'Remove from basket' : 'One fewer');
+      }
+      qtyField.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    // A number typed into the field counts too, once it is in the basket.
+    qtyField?.addEventListener('change', () => {
+      if (inBasket()) setBasketQty(Math.trunc(Number(qtyField.value) || 0));
+    });
+    // Another tab, or the basket page in this one, moving the same book.
+    document.addEventListener('basket:change', () => paintBasketState());
+    window.addEventListener('storage', () => paintBasketState());
+    window.addEventListener('pageshow', () => paintBasketState());
+    paintBasketState();
 
     /*
      * Reserving a copy from a delivery that has not landed.
@@ -1119,15 +1240,39 @@ const jsonLd = {
         );
       } else say('');
 
-      if (result.added > 0) {
-        reserveBtn.textContent = member ? 'Reserved for the group' : 'Reserved';
-        toBasket?.classList.remove('hidden');
+      if (member) {
+        if (result.added > 0) {
+          reserveBtn.textContent = 'Reserved for the group';
+          toBasket?.classList.remove('hidden');
+        }
+        setTimeout(() => {
+          reserveBtn.textContent = 'Reserve a copy';
+          reserveBtn.disabled = false;
+        }, result.added > 0 ? 1800 : 0);
+        return;
       }
-      setTimeout(() => {
-        reserveBtn.textContent = 'Reserve a copy';
-        reserveBtn.disabled = false;
-      }, result.added > 0 ? 1800 : 0);
+      reserveBtn.disabled = false;
+      paintReserved();
     });
+
+    /* Reserved, and still saying so - on this visit and the next - with the
+       button now the way to the basket, where the number can be changed. */
+    function paintReserved() {
+      if (!reserveBtn) return;
+      const id = reserveBtn.dataset.bookId ?? '';
+      const n = readGroup() ? 0 : Number(window.asbBasket.read()[id] ?? 0);
+      reserveBtn.classList.toggle('is-in-basket', n > 0);
+      reserveBtn.textContent = n > 0 ? `✓ ${n} reserved · View basket` : 'Reserve a copy';
+    }
+    reserveBtn?.addEventListener('click', (event) => {
+      if (reserveBtn.classList.contains('is-in-basket')) {
+        event.stopImmediatePropagation();
+        window.location.href = '/basket';
+      }
+    }, { capture: true });
+    document.addEventListener('basket:change', paintReserved);
+    window.addEventListener('pageshow', paintReserved);
+    paintReserved();
 
     const cover = document.querySelector<HTMLImageElement>('#cover');
     for (const thumb of document.querySelectorAll<HTMLButtonElement>('.thumb')) {
@@ -1143,6 +1288,9 @@ const jsonLd = {
         cover.classList.toggle('p-4', !fits);
         for (const t of document.querySelectorAll('.thumb')) t.setAttribute('aria-pressed', 'false');
         thumb.setAttribute('aria-pressed', 'true');
+        const count = document.querySelector<HTMLElement>('[data-gallery-count]');
+        const all = [...document.querySelectorAll('.thumb')];
+        if (count) count.textContent = `${all.indexOf(thumb) + 1} / ${all.length}`;
       });
     }
   </script>

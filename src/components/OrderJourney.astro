@@ -11,7 +11,6 @@
  * different final steps rather than one wording bent to cover both.
  */
 import type { OrderView } from '../lib/orders';
-import { trackingUrl } from '../lib/order-status';
 import { whenText } from '../lib/incoming';
 
 interface Props {
@@ -40,6 +39,15 @@ type Step = {
    * phone. The full title still shows for the current step.
    */
   short: string;
+  /**
+   * What the step is called while it is the one being waited on.
+   *
+   * `title` is written as something that has happened ("Payment received"),
+   * and shown as the current step it read as already true - "Payment
+   * received · in progress" over an unpaid order. This says what is happening
+   * now instead.
+   */
+  now?: string;
   done: boolean;
   at: string | null;
   note?: string;
@@ -117,6 +125,7 @@ const opening: Step[] = [
         ? 'Confirmed, collection to arrange'
         : 'Confirmed, paying in cash'
       : 'Confirmed, payment details sent',
+    now: reservation && !landed ? 'Waiting to price your order' : 'Checking your books and working out the total',
     done: reached.confirmed,
     at: when(order.confirmed_at),
     note: reached.confirmed
@@ -152,6 +161,7 @@ const steps: Step[] = isCollection
       {
         short: 'Ready',
         title: 'Ready to collect',
+        now: cash ? 'Setting your books aside' : 'Waiting for your payment',
         done: reached.paid,
         at: when(order.paid_at),
         note: reached.finished
@@ -167,6 +177,7 @@ const steps: Step[] = isCollection
       {
         short: 'Collected',
         title: 'Collected',
+        now: 'Ready for you to collect',
         done: reached.finished,
         at: when(order.completed_at),
         note: reached.finished ? undefined : 'We will mark this when you pick them up.',
@@ -179,6 +190,7 @@ const steps: Step[] = isCollection
         // it has - what it marks is the books being ready.
         short: cash ? 'Packed' : 'Paid',
         title: cash ? 'Packed and ready' : 'Payment received',
+        now: cash ? 'Packing your books' : 'Waiting for your payment',
         done: reached.paid,
         at: when(order.paid_at),
         note: reached.paid
@@ -203,6 +215,7 @@ const steps: Step[] = isCollection
       {
         short: cash ? 'On its way' : 'Posted',
         title: cash ? 'On its way' : 'Posted',
+        now: cash ? 'Arranging the handover' : 'Packing and posting your books',
         done: reached.posted,
         at: when(order.dispatched_at),
         note: reached.posted ? undefined : 'We will post your books and note it here.',
@@ -210,6 +223,7 @@ const steps: Step[] = isCollection
       {
         short: cash ? 'Handed over' : 'Delivered',
         title: cash ? 'Handed over' : 'Delivered',
+        now: cash ? 'Ready to hand over' : 'On its way to you',
         done: reached.finished,
         at: when(order.completed_at),
         note: reached.finished
@@ -237,18 +251,6 @@ const notes = [steps[lastDone]?.note, steps[currentIndex]?.note].filter(
   (n, i, all): n is string => Boolean(n) && all.indexOf(n) === i,
 );
 
-// The link used to be hardcoded to Royal Mail, so an Evri number sent the
-// customer to a page that could not find it.
-const track = order.tracking_number
-  ? trackingUrl(order.postage_provider, order.tracking_number)
-  : null;
-
-// "Other" is a value on the owner's carrier list, not something to say to a
-// customer - "Use this number with Other to track it" is nonsense to read.
-const carrier =
-  order.postage_provider && order.postage_provider !== 'Other'
-    ? order.postage_provider
-    : 'the carrier';
 ---
 
 {
@@ -307,7 +309,7 @@ const carrier =
               >
                 {step.short}
                 <span class="sr-only">
-                  {' - '}{step.title}{step.done ? ', done' : isCurrent ? ', in progress' : ', still to come'}
+                  {' - '}{isCurrent ? (step.now ?? step.title) : step.title}{step.done ? ', done' : isCurrent ? ', now' : ', still to come'}
                 </span>
               </p>
               {step.at && (
@@ -332,8 +334,7 @@ const carrier =
                 : 'text-[var(--color-navy)]',
             ]}
           >
-            {steps[currentIndex].title}
-            <span class="ml-2 text-[12.5px] font-normal text-[var(--color-ink-faint)]">in progress</span>
+            {steps[currentIndex].now ?? steps[currentIndex].title}
           </p>
           {notes.map((note) => (
             <p class="mt-1 text-[14px] text-[var(--color-ink-soft)]">{note}</p>
@@ -354,32 +355,5 @@ const carrier =
   )
 }
 
-{
-  /* Cancelled orders kept showing this: the branch above replaces the timeline
-     but never touched the card below it, so a cancelled order that had once
-     been posted still advertised its tracking number. */
-  order.tracking_number && !isCollection && !cancelled && (
-    <div class="mt-4 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-      <p class="eyebrow">Tracking number</p>
-      <p class="mt-1 text-[17px] font-medium tabular-nums select-all">{order.tracking_number}</p>
-      {order.postage_service && (
-        <p class="mt-1 text-[13.5px] text-[var(--color-ink-soft)]">
-          Sent by {carrier}, {order.postage_service}.
-        </p>
-      )}
-      <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)]">
-        {track ? (
-          <>
-            Track it on the{' '}
-            <a href={track} rel="noopener" class="text-[var(--color-navy)] underline underline-offset-2">
-              {carrier} site
-            </a>
-            .
-          </>
-        ) : (
-          <>Use this number with {carrier} to track it.</>
-        )}
-      </p>
-    </div>
-  )
-}
+{/* Tracking lives once, in the card at the top of the order page. It was
+    repeated here, under the timeline, so a posted order showed it twice. */}

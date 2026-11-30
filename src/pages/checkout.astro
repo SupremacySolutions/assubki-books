@@ -4,13 +4,13 @@ import { HOLD_HOURS } from '../lib/orders';
 import CheckoutFields from '../components/CheckoutFields.astro';
 ---
 
-<Base title="Send your request" description="Send the books in your basket to As-Subkī Books as a request. We confirm stock and postage before anything is paid." noindex>
+<Base task title="Send your request" description="Send the books in your basket to As-Subkī Books as a request. We confirm stock and postage before anything is paid." noindex>
   <div class="py-10 md:py-14 max-w-3xl">
     <h1 class="font-[family-name:var(--font-display)] text-[32px] md:text-[38px] font-semibold">
       Send your request
     </h1>
     <p class="mt-3 text-[16px] text-[var(--color-ink-soft)] leading-relaxed max-w-xl">
-      In-stock books are held for {HOLD_HOURS} hours. Reserved books are kept for you until they arrive, when we contact you about payment. <strong class="text-[var(--color-ink)]">No card details are taken here.</strong>
+      In-stock books are held for {HOLD_HOURS} hours; books on their way are kept for you until they land. We reply with the total and how to pay.
     </p>
 
     <div id="empty" hidden class="py-16 text-center">
@@ -23,7 +23,19 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         out of the way. Otherwise the customer meets two different kinds of
         error message - a native popup on the name, an inline note on the
         postcode - depending on which field they got wrong. */}
-    <form id="form" novalidate class="mt-8 grid gap-8 md:grid-cols-[1fr_280px] md:gap-10 items-start">
+    <form id="form" novalidate class="mt-8 grid gap-6 md:grid-cols-[1fr_280px] md:gap-10 items-start">
+      {/* Phone only: the basket in one line on the steps before the last, which
+          opens the full summary. It was hidden altogether until step 3. */}
+      <button
+        type="button"
+        id="ckbar"
+        aria-controls="aside"
+        aria-expanded="false"
+        class="md:hidden max-md:order-first flex items-center justify-between min-h-[46px] rounded-[var(--radius-panel)] border border-[var(--color-rule)] bg-white px-4 text-[14.5px]"
+      >
+        <span data-ckbar-text class="font-medium">Your request</span>
+        <span data-ckbar-toggle class="text-[var(--color-navy)] text-[13.5px]">Show ▾</span>
+      </button>
       <div class="grid gap-6">
         <CheckoutFields
           submitLabel="Send request"
@@ -31,7 +43,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         />
       </div>
 
-      <aside id="aside" class="bg-white border border-[var(--color-rule)] rounded-[3px] p-5 md:sticky md:top-[100px]">
+      <aside id="aside" class="max-md:order-first bg-white border border-[var(--color-rule)] rounded-[var(--radius-panel)] p-5 md:sticky md:top-[100px]">
         <h2 class="eyebrow mb-3">Your request</h2>
         <ul id="summary" class="space-y-2.5 text-[14.5px]"></ul>
         {/* The identical stack from the basket, restated where the customer
@@ -379,7 +391,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         // organiser's next basket opening as a group already sent.
         if (group?.organiser) leaveGroup();
         else clear();
-        window.location.href = `/order?ref=${result.ref}&t=${result.token}`;
+        window.location.href = `/order?ref=${result.ref}&t=${result.token}&sent=1`;
       } catch {
         showError('We could not reach the shop. Check your connection and try again.');
         submit.disabled = false;

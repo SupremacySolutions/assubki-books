@@ -130,6 +130,29 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
       { key: 'all', label: 'Everything', count: counts.all },
       { key: 'sets', label: 'Multi-volume sets', count: counts.sets },
     ];
+
+/* A chip that shows the same list as "Everything" is not a choice: when
+   nothing is reserved yet, "Available only (18)" and "Everything (18)" were
+   two names for one list. */
+const chips = CHIPS.filter((c) =>
+  // When the two lists are the same list, keep only the one being looked at.
+  counts.available === counts.all && (c.key === 'available' || c.key === 'all')
+    ? c.key === (filter === 'all' || filter === 'available' ? filter : 'all')
+    : true,
+)
+  // One chip left is a label, not a choice.
+  .filter((_, __, all) => all.length > 1);
+
+/* Late: past the whole of the part of the month it was forecast for. Same rule
+   as the list of shipments. */
+const late = (() => {
+  if (!open || !shipment.incoming_month) return false;
+  const [y, m] = shipment.incoming_month.split('-').map(Number);
+  if (!y || !m) return false;
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const day = shipment.incoming_vague === 'early' ? 10 : shipment.incoming_vague === 'mid' ? 20 : lastDay;
+  return Date.now() > Date.UTC(y, m - 1, day, 23, 59, 59);
+})();
 ---
 
 <Base
@@ -157,7 +180,7 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
       <h1 class="text-[26px] sm:text-[30px] leading-tight">{shipment.title}</h1>
       <p class="mt-2 text-[15px] sm:text-[16px] font-medium text-[var(--color-brass)]">
         {open
-          ? (when ? `Expected ${when}` : 'Expected date to be confirmed')
+          ? (when ? (late ? `Running late · was expected ${when}` : `Expected ${when}`) : 'Expected date to be confirmed')
           : stillComing
             ? 'Part of it has arrived · the rest is still on its way'
             : `Arrived ${when}`}
@@ -166,13 +189,16 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
       </p>
 
       {takingReservations ? (
-        <p class="mt-2.5 max-w-[64ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+        <details class="mt-2.5 max-w-[64ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+          <summary class="cursor-pointer font-medium text-[var(--color-brass)]">How reserving works</summary>
+          <p class="mt-1.5">
           Reserving adds the copy to your basket - take as many of a title as are free. The copies
           are set aside in your name when you send the request at checkout, not before, and nothing
           is paid now or charged on this site at any point. When the shipment lands we write to
           you, and you have seven days to reply.
           {!open && ' Some of this shipment has already arrived; the rest is still coming, and the copies below are what is left to reserve.'}
-        </p>
+          </p>
+        </details>
       ) : (
         <p class="mt-2.5 max-w-[64ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
           This shipment has landed, so it can no longer be reserved from. It is left here so you
@@ -197,14 +223,15 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
           name="q"
           value={q}
           dir="auto"
-          placeholder="Search this shipment"
+          data-live-filter
+          placeholder="Search titles"
           class="field !py-2.5 !text-[14px] flex-1"
           aria-label="Search this shipment"
         />
         <button type="submit" class="btn btn-ghost !py-2.5 !text-[13.5px]">Search</button>
       </form>
       <div class="flex flex-wrap gap-1.5">
-        {CHIPS.map((chip) => (
+        {chips.length > 1 && chips.map((chip) => (
           <a
             href={href({ show: chip.key, page: null })}
             class:list={[
@@ -283,7 +310,7 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
                 <button
                   type="button"
                   data-reserve
-                  class="rounded-[var(--radius-field)] border border-[var(--color-brass)] bg-white px-[18px] py-2.5 text-[14.5px] font-medium text-[var(--color-brass)] hover:bg-[var(--color-brass)] hover:text-white transition-colors"
+                  class="min-h-[44px] rounded-[var(--radius-pill)] border border-[var(--color-brass)] bg-[var(--color-brass)] px-[18px] py-2.5 text-[14.5px] font-medium text-white hover:brightness-110 transition-[filter]"
                 >
                   Reserve a copy
                 </button>
@@ -375,11 +402,11 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
     <div
       data-basket-bar
       hidden
-      class="fixed inset-x-0 bottom-0 z-30 bg-[var(--color-brass)] text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 shadow-[0_-2px_14px_rgba(16,24,40,.18)]"
+      class="shipbar fixed inset-x-0 bottom-0 z-30 bg-[var(--color-brass)] text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 shadow-[0_-2px_14px_rgba(16,24,40,.18)]"
     >
       <div class="flex-1 min-w-0 max-w-[46ch]">
         <p data-basket-line class="text-[15px] font-medium"></p>
-        <p class="mt-0.5 text-[12.5px] opacity-85">
+        <p class="shipbar-note mt-0.5 text-[12.5px] opacity-85">
           Send the request at checkout to have them set aside. Books from this shipment become
           their own order, so anything in stock can be sent to you now.
         </p>
@@ -394,6 +421,25 @@ const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
   )}
 
   <script>
+    // Imported here, not only in the layout: paint() below reads the basket as
+    // soon as this runs, and the layout's copy is not guaranteed to have run
+    // first. Without it the page threw on load and never marked the rows
+    // already in the basket.
+    import '../../scripts/basket.ts';
+
+    /*
+     * Filter the rows on this page as the customer types. Enter still submits
+     * the search to the server, which also looks past this page.
+     */
+    {
+      const field = document.querySelector<HTMLInputElement>('input[data-live-filter]');
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-row]')];
+      const fold = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0300-\u036f]/g, '');
+      field?.addEventListener('input', () => {
+        const want = fold(field.value.trim());
+        for (const row of rows) row.hidden = Boolean(want) && !fold(row.textContent ?? '').includes(want);
+      });
+    }
     /*
      * Reserving a copy is adding to the basket.
      *

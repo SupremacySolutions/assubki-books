@@ -78,6 +78,8 @@ const publisherOptions =
     : publishers;
 const chosenPublisher =
   publisher && publisherOptions.find((p) => p.name.toLowerCase() === publisher.toLowerCase())!.name;
+/* How many filters are on, for the badge on the phone's Filters button. */
+const activeFilters = [language, chosenPublisher, inStockOnly, onSale, arriving].filter(Boolean).length;
 
 /*
  * A search that found nothing is the one search worth writing down.
@@ -287,14 +289,57 @@ const description = category
       }
     </nav>
 
-    <div class="mt-7 grid grid-cols-1 gap-8 lg:grid-cols-[246px_1fr] lg:gap-11">
+    <div class="mt-7 grid grid-cols-1 gap-y-5 lg:grid-cols-[246px_1fr] lg:grid-rows-[auto_1fr] lg:gap-x-11 lg:gap-y-0">
       <!-- Books come first on a phone. As a sidebar, the 26-entry subject tree
            filled the whole first screen and pushed every book below the fold;
            on mobile it moves below the grid, with the select above standing in
            for it. -->
-      <aside
-        class="order-2 lg:order-1 lg:sticky lg:top-[92px] lg:self-start lg:max-h-[calc(100vh-110px)] lg:overflow-y-auto"
+        <label class="order-1 lg:hidden block">
+          <span class="sr-only">Jump to a subject</span>
+          <select
+            class="field"
+            data-go
+            aria-label="Jump to a subject"
+          >
+            <option value={`/catalogue${keep}`} selected={!categoryPath}>All titles</option>
+            {
+              tree.map((cat) => (
+                <>
+                  <option value={`/catalogue/${cat.path}${keep}`} selected={categoryPath === cat.path}>
+                    {cat.name} ({cat.count})
+                  </option>
+                  {cat.children.map((child) => (
+                    <option
+                      value={`/catalogue/${child.path}${keep}`}
+                      selected={categoryPath === child.path}
+                    >
+                      &nbsp;&nbsp;- {child.name} ({child.count})
+                    </option>
+                  ))}
+                </>
+              ))
+            }
+          </select>
+        </label>
+
+      {/*
+        * The filters, before the books.
+        *
+        * On a phone they used to live in the sidebar, which drops below the
+        * whole grid - so Language, Publisher and "In stock only" were reachable
+        * only after scrolling past 24 books. They are now a "Filters" panel
+        * above the grid on a phone, and the top of the sidebar on a desktop
+        * (opened by script; without it the panel still opens with a tap).
+        */}
+      <details
+        data-filters
+        class="group order-2 lg:order-none lg:col-start-1 lg:row-start-1"
       >
+        <summary class="lg:hidden list-none [&::-webkit-details-marker]:hidden flex items-center justify-between min-h-[46px] cursor-pointer rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white px-4 text-[14.5px] font-medium text-[var(--color-navy)]">
+          <span>Filters{activeFilters > 0 && <span class="ml-2 inline-grid place-items-center min-w-[22px] h-[22px] rounded-full bg-[var(--color-navy)] px-1.5 text-[12px] text-white tabular-nums">{activeFilters}</span>}</span>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" class="transition-transform group-open:rotate-180"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        <div class="mt-2 lg:mt-0">
         {/*
           * One filter, because one is what the shop can actually do. The
           * handoff also drew "Multi-volume sets" and "Under £20"; neither
@@ -416,41 +461,22 @@ const description = category
           )}
           <noscript><button type="submit" class="btn btn-ghost !py-1.5 !text-[13.5px] mt-3">Apply</button></noscript>
         </form>
+        </div>
+      </details>
 
-        <p class="eyebrow !text-[10.5px] mt-4 mb-2.5">Browse by subject</p>
+      {/* The subject tree: a sidebar on a desktop; below the books on a phone,
+          where the select above the grid stands in for it. */}
+      <aside
+        class="order-4 lg:order-none lg:col-start-1 lg:row-start-2 lg:sticky lg:top-[92px] lg:self-start lg:max-h-[calc(100vh-110px)] lg:overflow-y-auto"
+      >
+
+        <p class="eyebrow !text-[10.5px] mt-4 lg:mt-5 mb-2.5">Browse by subject</p>
         <div class="bg-white border border-[var(--color-rule-soft)] rounded-[10px] p-2">
           <CategoryNav tree={tree} activePath={categoryPath} query={keep} />
         </div>
       </aside>
 
-      <div class="order-1 lg:order-2">
-        <label class="lg:hidden block mb-4">
-          <span class="sr-only">Jump to a subject</span>
-          <select
-            class="field"
-            data-go
-            aria-label="Jump to a subject"
-          >
-            <option value={`/catalogue${keep}`} selected={!categoryPath}>All titles</option>
-            {
-              tree.map((cat) => (
-                <>
-                  <option value={`/catalogue/${cat.path}${keep}`} selected={categoryPath === cat.path}>
-                    {cat.name} ({cat.count})
-                  </option>
-                  {cat.children.map((child) => (
-                    <option
-                      value={`/catalogue/${child.path}${keep}`}
-                      selected={categoryPath === child.path}
-                    >
-                      &nbsp;&nbsp;- {child.name} ({child.count})
-                    </option>
-                  ))}
-                </>
-              ))
-            }
-          </select>
-        </label>
+      <div class="order-3 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2 min-w-0">
 
         {/* Head and sort on one line, then what is currently applied as chips
             underneath - each one removable on its own, which "Clear filters"
@@ -507,7 +533,10 @@ const description = category
         )}
 
         {
-          chips.length > 0 && (
+          /* A lone chip that only repeats the heading - the search words, or
+             the shelf - adds nothing; the chips earn their place once there
+             is more than one thing to take off. */
+          (chips.length > 1 || (chips.length === 1 && !q && !category)) && (
             <div class="mt-4 flex flex-wrap items-center gap-2">
               {chips.map((chip) => (
                 <a
@@ -559,7 +588,7 @@ const description = category
                  */
                 q && (
                   <div id="want" class="mt-12 max-w-md mx-auto text-left border-t border-[var(--color-rule)] pt-8">
-                    <h3 class="font-[family-name:var(--font-display)] text-[18px] text-center">
+                    <h3 class="font-[family-name:var(--font-display)] text-[18px]">
                       {WANTED.ask}
                     </h3>
                     <form method="post" action="/api/books/request" class="mt-4 grid gap-2">
@@ -589,13 +618,13 @@ const description = category
                     </form>
                     {wanted ? (
                       <p role="status" class:list={[
-                        'mt-3 text-[13.5px] text-center',
+                        'mt-3 text-[13.5px]',
                         wanted === WANTED.added
                           ? 'text-[var(--color-instock)]'
                           : 'text-[var(--color-ink-faint)]',
                       ]}>{wanted}</p>
                     ) : (
-                      <p class="mt-3 text-[13px] text-[var(--color-ink-faint)] text-center leading-relaxed">
+                      <p class="mt-3 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
                         {WANTED.help}
                       </p>
                     )}
@@ -607,7 +636,7 @@ const description = category
             <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-9">
               {result.books.map((book, i) => (
                 <div class="reveal" data-delay={String(Math.min(i % 4, 5))}>
-                  <BookCard book={book} eager={i < 4} />
+                  <BookCard book={book} eager={i < 4} here={category?.slug ?? null} />
                 </div>
               ))}
             </div>

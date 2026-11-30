@@ -132,3 +132,18 @@ for (const box of boxes) {
   else firstSight.observe(box);
   box.addEventListener('input', () => fitText(box));
 }
+
+/*
+ * The catalogue's filters are a closed "Filters" panel on a phone and an open
+ * sidebar block on a desktop. One <details> serves both: opened here whenever
+ * the screen is wide enough for the sidebar, and left to the customer's tap
+ * otherwise.
+ */
+for (const el of document.querySelectorAll<HTMLDetailsElement>('details[data-filters]')) {
+  const wide = window.matchMedia('(min-width: 1024px)');
+  const sync = () => {
+    if (wide.matches) el.open = true;
+  };
+  sync();
+  wide.addEventListener('change', sync);
+}

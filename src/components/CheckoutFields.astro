@@ -98,13 +98,17 @@ const {
           <fieldset>
             <legend class="block text-[14.5px] font-medium mb-2">{fulfilmentLegend}</legend>
             <div class="grid gap-2 sm:grid-cols-2">
-              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[3px] cursor-pointer has-checked:border-[var(--color-navy)]">
-                <input type="radio" name="fulfilment" value="delivery" checked class="accent-[var(--color-navy)]" />
-                <span class="text-[15px]">Post them to me</span>
+              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[var(--radius-field)] cursor-pointer has-checked:border-[var(--color-navy)] has-checked:bg-[var(--color-wash-soft)]/40">
+                <input type="radio" name="fulfilment" value="delivery" checked class="accent-[var(--color-navy)] self-start mt-1" />
+                <span class="text-[15px]">Post them to me
+                  <span class="block text-[13px] text-[var(--color-ink-faint)] leading-snug">Postage confirmed before you pay. Sent Monday to Thursday.</span>
+                </span>
               </label>
-              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[3px] cursor-pointer has-checked:border-[var(--color-navy)]">
-                <input type="radio" name="fulfilment" value="collection" class="accent-[var(--color-navy)]" />
-                <span class="text-[15px]">I will collect</span>
+              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[var(--radius-field)] cursor-pointer has-checked:border-[var(--color-navy)] has-checked:bg-[var(--color-wash-soft)]/40">
+                <input type="radio" name="fulfilment" value="collection" class="accent-[var(--color-navy)] self-start mt-1" />
+                <span class="text-[15px]">I will collect
+                  <span class="block text-[13px] text-[var(--color-ink-faint)] leading-snug">From Leicester, at a time we agree. No postage.</span>
+                </span>
               </label>
             </div>
             <p id="fulfilment-error" data-error-for="fulfilment" hidden class="field-error"></p>
@@ -225,11 +229,11 @@ const {
               website either way.
             </p>
             <div class="grid gap-2 sm:grid-cols-2">
-              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[3px] cursor-pointer has-checked:border-[var(--color-navy)]">
+              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[var(--radius-field)] cursor-pointer has-checked:border-[var(--color-navy)] has-checked:bg-[var(--color-wash-soft)]/40">
                 <input type="radio" name="paymentPreference" value="transfer" class="accent-[var(--color-navy)]" />
                 <span class="text-[15px]">Bank transfer</span>
               </label>
-              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[3px] cursor-pointer has-checked:border-[var(--color-navy)]">
+              <label class="flex items-center gap-2.5 p-3 bg-white border border-[var(--color-rule)] rounded-[var(--radius-field)] cursor-pointer has-checked:border-[var(--color-navy)] has-checked:bg-[var(--color-wash-soft)]/40">
                 <input type="radio" name="paymentPreference" value="cash" class="accent-[var(--color-navy)]" />
                 <span class="text-[15px]">Cash in person</span>
               </label>
@@ -255,7 +259,9 @@ const {
 
         {/* One set of buttons for all three steps, so the customer's eye does
             not have to find a new place to click on each one. */}
-        <div class="flex items-center gap-3">
+        {/* On a phone this is an action bar fixed to the bottom of the screen
+            (`.checkoutbar`), where a thumb reaches it on every step. */}
+        <div class="checkoutbar flex items-center gap-3">
           <button type="button" id="back" hidden class="btn btn-ghost">Back</button>
           <button type="button" id="next" class="btn btn-primary !py-3 !px-7">Continue</button>
           <button type="submit" id="submit" hidden class="btn btn-primary !py-3 !px-7">{submitLabel}</button>

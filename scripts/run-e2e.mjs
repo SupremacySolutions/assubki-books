@@ -39,7 +39,7 @@ try {
   writeFileSync(join(temp, '.e2e-owned'), token, { mode: 0o600 });
   // A readiness response must come from OUR build, not an unrelated listener.
   writeFileSync(join(temp, 'src/pages/e2e-owner.ts'), `export const prerender=false; export const GET=()=>new Response(${JSON.stringify(token)},{headers:{'Cache-Control':'no-store'}});`);
-  writeFileSync(join(temp, '.dev.vars'), `ADMIN_PASSWORD=e2e-local-only\nCOOKIE_SECRET=e2e-cookie-secret-at-least-32-characters\nEMAIL_DRY_RUN=1\nTELEGRAM_DRY_RUN=1\nRESEND_API_KEY=local-test\nTELEGRAM_BOT_TOKEN=local-test\nTELEGRAM_WEBHOOK_SECRET=e2e-local-hook\nOWNER_EMAIL=owner@example.invalid\nTEST_CUSTOMER_EMAIL=customer@example.invalid\nTEST_TELEGRAM_CHAT_ID=5253230054\n`, { mode: 0o600 });
+  writeFileSync(join(temp, '.dev.vars'), `ADMIN_PASSWORD=e2e-local-only\nCOOKIE_SECRET=e2e-cookie-secret-at-least-32-characters\nEMAIL_DRY_RUN=1\nTELEGRAM_DRY_RUN=1\nPUSH_DRY_RUN=1\nRESEND_API_KEY=local-test\nTELEGRAM_BOT_TOKEN=local-test\nTELEGRAM_WEBHOOK_SECRET=e2e-local-hook\nOWNER_EMAIL=owner@example.invalid\nTEST_CUSTOMER_EMAIL=customer@example.invalid\nTEST_TELEGRAM_CHAT_ID=5253230054\n`, { mode: 0o600 });
   console.log(`Disposable E2E environment: ${temp}`);
   mkdirSync(join(root, '.cache'), { recursive: true });
   logFd = openSync(join(root, '.cache/e2e-server.log'), 'w', 0o600);
@@ -55,6 +55,8 @@ try {
   env.E2E_SITE = `http://127.0.0.1:${port}`;
   mkdirSync(join(root, '.cache'), { recursive: true });
   const logPath = join(root, '.cache/e2e-server.log');
+  // The notification suite reads the server's dry-run lines from here.
+  env.E2E_SERVER_LOG = logPath;
 
   const server = managed(wrangler, ['dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0'], { cwd: temp, env, stdio: ['ignore', logFd, logFd] });
   jobs.add(server);

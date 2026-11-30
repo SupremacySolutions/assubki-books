@@ -73,6 +73,10 @@ function paint(): void {
     const showAsked = Boolean(copies && me && block.dataset.changing !== '1');
     if (box) box.hidden = !showAsked;
     form.hidden = showAsked;
+    // The "I would like this" button goes with the form: once asked, the
+    // answer is what is shown.
+    const wrap = block.querySelector<HTMLElement>('details[data-interest-wrap]');
+    if (wrap) wrap.hidden = showAsked;
     if (line && copies) line.textContent = `You asked for ${copies} ${copies === 1 ? 'copy' : 'copies'}.`;
     const input = form.querySelector<HTMLInputElement>('input[name="copies"]');
     if (input && copies && block.dataset.changing === '1') input.value = String(copies);
@@ -94,6 +98,8 @@ for (const block of blocks) {
   });
 
   block.querySelector('[data-change]')?.addEventListener('click', () => {
+    const wrap = block.querySelector<HTMLDetailsElement>('details[data-interest-wrap]');
+    if (wrap) wrap.open = true;
     block.dataset.changing = '1';
     paint();
     form.querySelector<HTMLInputElement>('input[name="copies"]')?.focus();

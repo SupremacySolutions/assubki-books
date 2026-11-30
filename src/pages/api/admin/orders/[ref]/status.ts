@@ -3,6 +3,7 @@ import { syncChannelSoon } from '../../../../../lib/publish';
 import { env } from 'cloudflare:workers';
 import { releaseHold } from '../../../../../lib/stock-release';
 import { getOrderByRef } from '../../../../../lib/admin-db';
+import { getOrder } from '../../../../../lib/orders';
 import { notifyStatusChange } from '../../../../../lib/notify';
 import { canTransition, isPostageProvider } from '../../../../../lib/order-status';
 import { collectionAddress } from '../../../../../lib/settings';
@@ -184,7 +185,11 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
       ? await collectionAddress()
       : '';
 
+  // The books and the total, for the paid and posted emails to list.
+  const view = await getOrder(order.ref, order.access_token).catch(() => null);
   await notifyStatusChange({
+    items: view?.items.map((i) => ({ title: i.title_snapshot, qty: i.qty })),
+    totalPence: view?.total_pence ?? null,
     ref: order.ref,
     token: order.access_token,
     name: order.customer_name,

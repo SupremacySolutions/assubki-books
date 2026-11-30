@@ -7,7 +7,7 @@ final browser checks. Both use local D1/R2. Local storage and catalogue contents
 are independent of production; payment providers and real message delivery are
 not exercised by dry runs.
 
-Set `EMAIL_DRY_RUN=1` and `TELEGRAM_DRY_RUN=1` in your gitignored `.dev.vars`.
+Set `EMAIL_DRY_RUN=1`, `TELEGRAM_DRY_RUN=1` and `PUSH_DRY_RUN=1` in your gitignored `.dev.vars`.
 The dev launcher refuses unsafe notification settings. Preview and sweeper also
 force both flags. For a fresh database, apply all migrations.
 

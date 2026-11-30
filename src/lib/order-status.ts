@@ -150,10 +150,13 @@ export function statusLabel(
       return collecting
         ? {
             label: 'Ready to collect',
+            // The address is shown as its own block under this, never folded
+            // into the sentence: "ready at 2 Atkinson Street, Leicester." reads
+            // badly, and an address that ends in a full stop gave "..".
             blurb: collectionAddress
               ? cashPayment
-                ? `Your books are ready at ${collectionAddress}. Contact us to arrange a collection time. Payment can be made when you collect.`
-                : `Thank you. Your books are set aside for you at ${collectionAddress}.`
+                ? 'Your books are ready to collect. Message us to arrange a time - you can pay when you collect.'
+                : 'Thank you. Your books are set aside and ready to collect.'
               : cashPayment
                 ? 'Your books are ready for collection. Contact us to arrange a time. Payment can be made when you collect.'
                 : 'Thank you. Your books are set aside and ready whenever suits you.',
@@ -567,6 +570,10 @@ export function replyChannelNote(
 export interface StatusMessage {
   subject: string;
   line: string;
+  /** Where to collect, shown on its own lines under `line`. */
+  address?: string;
+  /** A second short line, e.g. how long a parcel usually takes. */
+  after?: string;
   /** Set only on 'dispatched', and only when the carrier is one we can link to. */
   trackingLink?: string | null;
 }
@@ -600,9 +607,8 @@ export function statusMessage(
         if (collecting) {
           return {
             subject: `Ready to collect - ${ref}`,
-            line: collectionAddress
-              ? `Your books are set aside for you at ${collectionAddress}. Get in touch to arrange a time - you can pay when you collect.`
-              : 'Your books are set aside for you. Get in touch to arrange a time - you can pay when you collect.',
+            line: 'Your books are set aside for you. Get in touch to arrange a time - you can pay when you collect.',
+            address: collectionAddress || undefined,
           };
         }
         // Not "Payment received": nothing has been received yet on a cash order.
@@ -614,9 +620,8 @@ export function statusMessage(
       return collecting
         ? {
             subject: `Ready to collect - ${ref}`,
-            line: collectionAddress
-              ? `We have received your payment. Your books are set aside for you at ${collectionAddress}.`
-              : 'We have received your payment. Your books are set aside, ready whenever suits you.',
+            line: 'We have received your payment. Your books are set aside, ready whenever suits you.',
+            address: collectionAddress || undefined,
           }
         : {
             subject: `Payment received - ${ref}`,
@@ -637,6 +642,14 @@ export function statusMessage(
           // they will be looking when it arrives.
           (cashPayment ? ' The payment is due in cash when we hand them over.' : ''),
         trackingLink: tracking ? trackingUrl(provider, tracking) : null,
+        // The same estimates the delivery page gives, and only for the carriers
+        // it gives them for.
+        after:
+          provider === 'Royal Mail' || provider === 'InPost'
+            ? 'UK parcels usually arrive within 48-72 hours of posting.'
+            : provider === 'DHL'
+              ? 'DHL parcels usually arrive the next working day.'
+              : undefined,
       };
 
     case 'completed':

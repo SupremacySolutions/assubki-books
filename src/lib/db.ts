@@ -108,6 +108,8 @@ export interface BookRow {
   incoming_vague: string | null;
   incoming_month: string | null;
   cat_slugs: string | null;
+  /** The card's shelf marks, encoded by the query (see BookCard). */
+  cat_marks: string | null;
 }
 
 export interface BookDetail extends BookRow {
@@ -207,7 +209,22 @@ const BOOK_SELECT = `
          i.image_key, i.width, i.height,
          (SELECT group_concat(c2.slug) FROM book_categories bc2
             JOIN categories c2 ON c2.id = bc2.category_id
-           WHERE bc2.book_id = b.id) AS cat_slugs
+           WHERE bc2.book_id = b.id) AS cat_slugs,
+         /*
+          * The card's shelf marks, each one a link to its shelf: slug, path
+          * and name, most specific first (Hanafi before Fiqh), with the
+          * umbrella shelves that say which course or country a book belongs
+          * to rather than what it is about kept to the end. Unit and record
+          * separators, because names are free text.
+          */
+         (SELECT group_concat(v, char(30)) FROM (
+            SELECT c3.slug || char(31) || c3.path || char(31) || c3.name AS v
+              FROM book_categories bc3
+              JOIN categories c3 ON c3.id = bc3.category_id
+             WHERE bc3.book_id = b.id
+             ORDER BY (c3.slug IN ('syllabus', 'uncategorised') OR c3.slug LIKE '%-books'),
+                      (length(c3.path) - length(replace(c3.path, '/', ''))) DESC, c3.sort
+          )) AS cat_marks
     FROM books b
     /*
      * A choice shows its own photo - the green one - when the owner picked one,
@@ -1046,7 +1063,7 @@ export async function bookBySlug(slug: string): Promise<BookDetail | null> {
               (SELECT percent_off FROM sale_items
                 WHERE book_id = b.id
                   AND sale_id = (SELECT id FROM sales WHERE status = 'live')) AS sale_percent,
-              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs
+              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs, NULL AS cat_marks
          FROM books b
          WHERE b.slug = ? AND b.status != 'archived' AND ${NOT_DELETED}
            /*

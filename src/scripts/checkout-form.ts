@@ -324,6 +324,34 @@ export function wireCheckoutForm(
   // ------------------------------------------------------------------
 
   const sections = [...form.querySelectorAll<HTMLElement>('[data-step]')];
+  // Whether the customer has picked how to pay themselves (see paintSteps).
+  let paymentChosen = false;
+  for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="paymentPreference"]')) {
+    radio.addEventListener('change', (event) => {
+      if (event.isTrusted) paymentChosen = true;
+    });
+  }
+  const summaryBar = document.querySelector<HTMLButtonElement>('#ckbar');
+  let summaryOpen = false;
+  summaryBar?.addEventListener('click', () => {
+    summaryOpen = !summaryOpen;
+    summaryBar.setAttribute('aria-expanded', String(summaryOpen));
+    const toggle = summaryBar.querySelector<HTMLElement>('[data-ckbar-toggle]');
+    if (toggle) toggle.textContent = summaryOpen ? 'Hide ▴' : 'Show ▾';
+    paintSteps();
+  });
+  // The bar's one line follows the summary as it is painted.
+  const syncBar = () => {
+    if (!summaryBar) return;
+    const lines = document.querySelectorAll('#summary > li').length;
+    const total = document.querySelector('#subtotal')?.textContent?.trim() ?? '';
+    const text = summaryBar.querySelector<HTMLElement>('[data-ckbar-text]');
+    if (text && lines) text.textContent = `${lines} ${lines === 1 ? 'book' : 'books'} · ${total}`;
+  };
+  const summaryList = document.querySelector('#summary');
+  if (summaryList) new MutationObserver(syncBar).observe(summaryList, { childList: true });
+  const subtotalEl = document.querySelector('#subtotal');
+  if (subtotalEl) new MutationObserver(syncBar).observe(subtotalEl, { childList: true, characterData: true, subtree: true });
   const backBtn = document.querySelector<HTMLButtonElement>('#back')!;
   const nextBtn = document.querySelector<HTMLButtonElement>('#next')!;
   const aside = document.querySelector<HTMLElement>('#aside')!;
@@ -348,17 +376,37 @@ export function wireCheckoutForm(
             ? 'bg-white border-[var(--color-navy)] text-[var(--color-navy)]'
             : 'bg-white border-[var(--color-rule)] text-[var(--color-ink-faint)]');
       mark.textContent = done ? '✓' : String(n);
-      dot.querySelector<HTMLElement>('[data-dot-label]')!.className =
-        'hidden sm:inline ' + (here ? 'font-medium' : 'text-[var(--color-ink-faint)]');
+      // The current step is named on a phone too: a row of bare ①②③ said
+      // where the customer was but not what the step was for.
+      dot.querySelector<HTMLElement>('[data-dot-label]')!.className = here
+        ? 'inline font-medium'
+        : 'hidden sm:inline text-[var(--color-ink-faint)]';
     }
 
     backBtn.hidden = step === 1;
     nextBtn.hidden = step === LAST;
     submit.hidden = step !== LAST;
 
-    // On a phone the basket belongs on the last step, where they are checking
-    // it. On a desktop there is a column for it and it stays put throughout.
-    aside.classList.toggle('max-md:hidden', step !== LAST);
+    // On a phone the basket is shown in full on the last step - above the
+    // form, so the total is read before Send rather than after it - and as a
+    // one-line bar that opens it on the steps before. On a desktop there is a
+    // column for it and it stays put throughout.
+    aside.classList.toggle('max-md:hidden', step !== LAST && !summaryOpen);
+    if (summaryBar) summaryBar.hidden = step === LAST;
+
+    // How they would like to pay: preselected from how they are getting the
+    // books, and still theirs to change. Nothing chosen used to be the
+    // default, which read as a question they had to answer.
+    // Re-applied every time the step is shown until they choose for
+    // themselves: picking collection, going back and switching to post used
+    // to leave a postal order set to cash.
+    if (step === LAST && !paymentChosen) {
+      const collecting = currentValues().fulfilment === 'collection';
+      const pick = form.querySelector<HTMLInputElement>(
+        `input[name="paymentPreference"][value="${collecting ? 'cash' : 'transfer'}"]`,
+      );
+      if (pick) pick.checked = true;
+    }
   }
 
   function goto(n: number) {
@@ -400,6 +448,37 @@ export function wireCheckoutForm(
   for (const jump of document.querySelectorAll<HTMLButtonElement>('[data-goto]')) {
     jump.addEventListener('click', () => goto(Number(jump.dataset.goto)));
   }
+
+  /*
+   * Details remembered on this device, the way the pre-order form already
+   * remembers a name and email: a repeat customer types nothing. Only filled
+   * into empty fields, and only ever stored in this browser.
+   */
+  const REMEMBER = 'asb-checkout-details';
+  const REMEMBERED = ['name', 'email', 'phone', 'postcode', 'line1', 'line2', 'city', 'region'];
+  try {
+    const saved = JSON.parse(localStorage.getItem(REMEMBER) ?? '{}') as Record<string, string>;
+    for (const key of REMEMBERED) {
+      const input = form.querySelector<HTMLInputElement>(`[name="${key}"]`);
+      if (input && !input.value && typeof saved[key] === 'string') input.value = saved[key];
+    }
+    if (saved.country) {
+      countryCode.value = saved.country;
+      countryInput.value = nameForCode(saved.country);
+    }
+  } catch {
+    /* nothing remembered, or storage is off */
+  }
+  form.addEventListener('submit', () => {
+    try {
+      const data = new FormData(form);
+      const keep: Record<string, string> = {};
+      for (const key of [...REMEMBERED, 'country']) keep[key] = String(data.get(key) ?? '').trim();
+      localStorage.setItem(REMEMBER, JSON.stringify(keep));
+    } catch {
+      /* storage is off: nothing to remember */
+    }
+  });
   paintSteps();
 
   form.addEventListener('submit', async (event) => {

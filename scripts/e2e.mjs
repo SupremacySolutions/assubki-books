@@ -712,7 +712,7 @@ async function orderPageAndLookup() {
   t.ok(old.status === 301 && old.headers.get('location')?.includes(`/order?ref=${o.ref}`),
     'the old URL still works, via a redirect');
 
-  t.ok((await html('/order')).includes('Look up your order'), 'with no query it shows the form');
+  t.ok((await html('/order')).includes('Find an order'), 'with no query it shows the form');
 
   const found = await fetch(`${SITE}/api/orders/lookup`, {
     method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -739,7 +739,8 @@ async function orderPageAndLookup() {
 
   const journey = await html(`/order?ref=${o.ref}&t=${o.token}`);
   t.ok(journey.includes('Request received'), 'the journey shows the first step');
-  t.ok(journey.includes('in progress'), 'and marks where the order currently sits');
+  // The current step is named as what is happening now, not "<done thing> in progress".
+  t.ok(journey.includes('Checking your books and working out the total'), 'and marks where the order currently sits');
 
   // Tracking belongs to a posted order only.
   await admin(`/api/admin/orders/${o.ref}/confirm`, { postage: '3.95' });
@@ -779,7 +780,9 @@ async function orderHistory() {
   t.ok(found.includes(first.ref), 'a reference and its email open the order');
   t.ok(found.includes('Your other orders') && found.includes(second.ref),
     'and list everything else that customer has ordered');
-  t.ok(found.includes('data-reorder'), 'with a way to order it all again');
+  // "Order these again" waits until an order is finished: on one placed a
+  // moment ago it only invited a duplicate.
+  t.ok(!found.includes('data-reorder'), 'with no "order again" while the order is still open');
 
   const wrong = await lookup({ ref: first.ref, email: 'someone@else.example' });
   t.ok(!wrong.includes(second.ref) && !wrong.includes('Your other orders'),
@@ -4799,7 +4802,7 @@ async function botAndOptIn() {
   const fresh = () => `e2e-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
   const invited = await placeOrder(book.id, 'delivery', { email: fresh() });
-  t.ok((await html(`/order?ref=${invited.ref}&t=${invited.token}`)).includes('Connect Telegram'),
+  t.ok((await html(`/order?ref=${invited.ref}&t=${invited.token}`)).includes('data-connect-telegram'),
     'an unanswered order is invited to connect Telegram');
 
   // --- the invitation gives way to a confirmation ---------------------------
@@ -4814,7 +4817,7 @@ async function botAndOptIn() {
   const linkUrl = `/order?ref=${link.ref}&t=${link.token}`;
   const beforeRaw = await html(linkUrl);
   const beforeLink = visibleText(beforeRaw);
-  t.ok(beforeLink.includes('Get your payment details on Telegram'), 'before connecting, the invitation is shown');
+  t.ok(beforeLink.includes('on Telegram') && beforeLink.includes('Connect this order'), 'before connecting, the invitation is shown');
 
   // Following the link in place lost the order page for anyone without
   // Telegram on that device, which on a laptop is most people.
@@ -8215,7 +8218,7 @@ async function multibuy() {
     'with the price, the crossed-out original and the saving');
 
   const search = await html(`/catalogue?q=${encodeURIComponent(nameOf)}`);
-  t.ok(search.includes('Multi-buy discounts available'), 'the catalogue card says multi-buy is available');
+  t.ok(/\d+\+? copies for £\d/.test(search), 'the catalogue card names the multi-buy offer');
 
   const basket = await json(`/api/basket?ids=${book.id}`);
   t.ok(basket.body.books?.[0]?.multibuy?.length === 2, 'the basket is told the offers');
@@ -8557,7 +8560,9 @@ async function preorders() {
     t.ok(apiShut.status === 302 || apiShut.status === 403, 'and so is saving one');
 
     const home = await html('/');
-    t.ok(home.includes('href="/preorders"'), 'the header has a Pre-order tab');
+    // Pre-orders sit under "Coming soon", which opens on shipments with a tab across.
+    t.ok(home.includes('>Coming soon<') && (await html('/shipments')).includes('href="/preorders"'),
+      'the header reaches pre-orders through Coming soon');
 
     const draft = await save({ price: '' });
     t.ok(draft.id > 0 && draft.location.includes('saved=1'), 'the owner can create a pre-order');
@@ -8916,6 +8921,102 @@ async function invoices() {
   t.ok(outsiderInvoice.status !== 200, 'or open the owner\'s copy');
 }
 
+// ---------------------------------------------------------------------------
+async function pushNotifications() {
+  const t = suite('32. Order notifications');
+
+  // The encryption, against RFC 8291's own worked example (Appendix A), and the
+  // VAPID signature, checked with Node's crypto rather than our own.
+  const { encryptPayload, b64urlDecode, b64urlEncode, vapidHeader } = await import('../src/lib/webpush.ts');
+  const sealed = await encryptPayload(
+    { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+    new TextEncoder().encode('When I grow up, I want to be a watermelon'),
+    { salt: b64urlDecode('DGv6ra1nlYgDCS1FRnbzlw'), serverPrivate: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', serverPublic: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8' },
+  );
+  t.ok(b64urlEncode(sealed) === 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+    'message encryption matches the RFC 8291 worked example byte for byte');
+  {
+    const { generateKeyPairSync, createPublicKey, verify } = await import('node:crypto');
+    const jwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+    const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url');
+    const header = await vapidHeader('https://fcm.googleapis.com/fcm/send/x', { publicKey: pub, privateKey: jwk.d, subject: 'https://assubkibooks.co.uk' });
+    const [, jwt, k] = header.match(/^vapid t=([^,]+), k=(.+)$/) ?? [];
+    const [h, c, sig] = (jwt ?? '..').split('.');
+    const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, format: 'jwk' });
+    const claims = JSON.parse(Buffer.from(c ?? '', 'base64url').toString() || '{}');
+    t.ok(k === pub && verify('sha256', Buffer.from(`${h}.${c}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig ?? '', 'base64url'))
+      && claims.aud === 'https://fcm.googleapis.com' && claims.exp > Date.now() / 1000,
+      'the VAPID signature verifies and names the push service it is for');
+  }
+  const book = await makeBook({ stock: '6', price: '6.00' });
+  const o = await placeOrder(book.id, 'delivery');
+
+  const page = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(/data-push[\s\S]*?data-push-key="B/.test(page), 'a live order offers notifications, with the public key');
+  t.ok(/<section[^>]*data-push[^>]*hidden/.test(page), 'and keeps the offer hidden until the browser says it can');
+
+  const call = (body, type = 'application/json') =>
+    fetch(`${SITE}/api/orders/push`, {
+      method: 'POST',
+      headers: { ...ORIGIN, 'Content-Type': type, Accept: 'application/json' },
+      body: type === 'application/json' ? JSON.stringify(body) : new URLSearchParams(body).toString(),
+    });
+  // A real browser key and secret (RFC 8291's example), so validation passes on shape.
+  const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+  const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${o.ref}`;
+  const on = (ep = endpoint, k = keys) => ({ ref: o.ref, t: o.token, action: 'on', subscription: { endpoint: ep, keys: k } });
+  const rows = async () => db(`SELECT p.endpoint FROM push_subscriptions p JOIN orders o ON o.id = p.order_id WHERE o.ref = '${o.ref}'`);
+
+  t.ok((await call({ ...on(), t: 'not-the-token' })).status === 404, 'a wrong token turns nothing on');
+  t.ok((await call({ ref: o.ref, t: o.token, action: 'on' }, 'application/x-www-form-urlencoded')).status === 415,
+    'a form post is refused - it is JSON or nothing');
+  t.ok((await call(on('https://attacker.example/hook'))).status === 400,
+    'an endpoint that is not a push service is refused, so the shop cannot be made to POST anywhere');
+  t.ok((await call(on('http://fcm.googleapis.com/fcm/send/x'))).status === 400, 'and so is one over plain http');
+  t.ok((await call(on('https://fcm.googleapis.com:8443/fcm/send/x'))).status === 400, 'or on another port');
+  t.ok((await call(on(endpoint, { p256dh: 'short', auth: keys.auth }))).status === 400, 'a malformed browser key is refused');
+  t.ok((await rows()).length === 0, 'and none of that stored anything');
+
+  const first = await call(on());
+  const firstBody = await first.json().catch(() => ({}));
+  t.ok(first.status === 200 && firstBody.on === true, 'a valid subscription turns notifications on');
+  await call(on());
+  t.ok((await rows()).length === 1, 'subscribing twice from one browser keeps one row');
+
+  // A handful of browsers per order, and no more.
+  const codes = [];
+  for (let i = 0; i < 9; i++) codes.push((await call(on(`${endpoint}-${i}`))).status);
+  t.ok((await rows()).length === 8 && codes.includes(429), 'an order follows at most eight browsers');
+
+  // The owner confirms: every following browser is told (a dry run here).
+  await admin(`/api/admin/orders/${o.ref}/confirm`, { postage: '3.95' });
+  await new Promise((r) => setTimeout(r, 800));
+  const log = process.env.E2E_SERVER_LOG ? readFileSync(process.env.E2E_SERVER_LOG, 'utf8') : '';
+  t.ok(log.includes(`[push dry run] ${o.ref} -> 8 browser(s): Your order is confirmed`),
+    'confirming the order sends a notification to every browser following it');
+
+  await admin(`/api/admin/orders/${o.ref}/message`, { body: 'Your second volume is in too.' });
+  await new Promise((r) => setTimeout(r, 800));
+  const after = process.env.E2E_SERVER_LOG ? readFileSync(process.env.E2E_SERVER_LOG, 'utf8') : '';
+  t.ok(after.includes(`[push dry run] ${o.ref} -> 8 browser(s): A message from the shop | Your second volume is in too.`),
+    'and so does a message from the shop');
+
+  const off = await call({ ref: o.ref, t: o.token, action: 'off', endpoint });
+  t.ok(off.status === 200 && !(await rows()).some((r) => r.endpoint === endpoint), 'turning it off removes that browser');
+  t.ok((await call({ ref: o.ref, t: o.token, action: 'off', endpoint: 'https://attacker.example/x' })).status === 400,
+    'and off is held to the same list of push services');
+
+  await admin(`/api/admin/orders/${o.ref}/status`, { status: 'cancelled' });
+  t.ok((await call(on(`${endpoint}-late`))).status === 409, 'a finished order takes no new subscriptions');
+  const done = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(!done.includes('data-push-toggle'), 'and stops offering them');
+
+  const sw = await get('/sw.js');
+  const swText = await sw.text();
+  t.ok(sw.status === 200 && swText.includes("addEventListener('push'") && !swText.includes("addEventListener('fetch'"),
+    'the service worker shows notifications and never serves pages from a cache');
+}
+
 const SUITES = [
   ['catalogue', publicCatalogue, true], ['legacy', legacyUrls, false],
   ['validation', validation, true], ['stock', stockAndHolds, true],
@@ -8944,6 +9045,7 @@ const SUITES = [
   ['choices', choices, true],
   ['preorders', preorders, true],
   ['invoices', invoices, true],
+  ['push', pushNotifications, true],
   ['integrity', integrity, true],
 ];
 

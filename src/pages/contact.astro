@@ -11,19 +11,21 @@ const contactEmail = ownerAddress();
 ---
 
 <Base title="Contact" description="Get in touch with As-Subkī Books about an order, a title we do not list, or availability.">
-  <div class="mx-auto max-w-2xl py-10 text-center md:py-14">
+  <div class="mx-auto max-w-4xl py-8 sm:text-center md:py-14">
     <h1 class="font-[family-name:var(--font-display)] text-[34px] font-semibold md:text-[40px]">Contact</h1>
     <p class="mx-auto mt-4 max-w-xl text-[17px] leading-relaxed text-[var(--color-ink-soft)]">
       Telegram is the fastest way to reach us - it is where new stock is posted and where we answer
       questions about availability.
     </p>
 
-    <div class="mt-8 grid gap-4 sm:grid-cols-2">
+    {/* One row, one alignment. The Telegram card was left-aligned and the
+        others centred, with the phone card alone on a second row. */}
+    <div class:list={['mt-8 grid gap-4 text-left', SITE.phone ? 'sm:grid-cols-3' : 'sm:grid-cols-2']}>
       <MessageUs variant="card" />
 
       <a
         href={`mailto:${contactEmail}`}
-        class="block p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-card)] hover:border-[var(--color-navy)] transition-colors"
+        class="block h-full p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-panel)] hover:border-[var(--color-navy)] transition-colors"
       >
         <h2 class="text-[18px]">Email</h2>
         <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)]">
@@ -36,7 +38,7 @@ const contactEmail = ownerAddress();
       {SITE.phone && (
         <a
           href={`tel:${phoneE164()}`}
-          class="block p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-card)] hover:border-[var(--color-navy)] transition-colors"
+          class="block h-full p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-panel)] hover:border-[var(--color-navy)] transition-colors"
         >
           <h2 class="text-[18px]">Phone</h2>
           <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)]">
@@ -65,7 +67,7 @@ const contactEmail = ownerAddress();
         Your confirmation has a link straight to it. If you no longer have that, your reference and
         the email you ordered with will bring it up.
       </p>
-      <a href="/order" class="btn btn-primary mt-4">Look up order</a>
+      <a href="/order" class="btn btn-primary mt-4">Find your order</a>
     </div>
   </div>
 </Base>

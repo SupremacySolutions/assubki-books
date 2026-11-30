@@ -1,3 +1,4 @@
+import './basket';
 import { readGroup } from './group';
 
 /**
@@ -30,10 +31,33 @@ export function wireQuickAdd(): void {
       return;
     }
 
-    const result = window.asbBasket.addChecked(id, 1, Number(add.dataset.max ?? '1'));
+    // Already in the basket: the pill is the way to it.
+    if (add.classList.contains('is-in-basket')) {
+      window.location.href = '/basket';
+      return;
+    }
+
+    window.asbBasket.addChecked(id, 1, Number(add.dataset.max ?? '1'));
     window.asbBasket.setBadge(window.asbBasket.count());
-    add.textContent = result.added > 0 ? 'Added' : 'In basket';
-    add.disabled = true;
-    add.classList.add('opacity-60');
+    paintQuickAdds();
   });
+
+  // Cards for books already in the basket say so from the moment they load,
+  // and keep saying it: "Added" used to fade to a disabled grey, and on the
+  // next visit the same card offered "Add" again as if it were not there.
+  paintQuickAdds();
+  document.addEventListener('basket:change', paintQuickAdds);
+  window.addEventListener('storage', paintQuickAdds);
+  window.addEventListener('pageshow', paintQuickAdds);
+}
+
+function paintQuickAdds(): void {
+  const basket = readGroup() ? {} : window.asbBasket.read();
+  for (const add of document.querySelectorAll<HTMLButtonElement>('.quick-add')) {
+    const n = Number(basket[add.dataset.bookId ?? ''] ?? 0);
+    add.classList.toggle('is-in-basket', n > 0);
+    add.textContent = n > 0 ? '✓ In basket' : 'Add';
+    if (n > 0) add.setAttribute('aria-label', `${n} in your basket - view basket`);
+    else add.removeAttribute('aria-label');
+  }
 }
