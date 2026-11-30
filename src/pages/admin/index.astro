@@ -9,6 +9,7 @@ import { dashboard, shopDay } from '../../lib/dashboard';
 import { stuckNotices } from '../../lib/shipment-notify';
 import { d1Usage, usageLevel, compact, D1_DAILY_ROW_LIMIT } from '../../lib/d1-usage';
 import { env } from 'cloudflare:workers';
+import { sharedTitleGroups } from '../../lib/db';
 
 const [counts, pending, emailError, notifyError, stuck] = await Promise.all([
   orderCounts(),
@@ -26,6 +27,8 @@ const level = usage ? usageLevel(usage.rowsRead) : 'calm';
 
 const days = Astro.url.searchParams.get('d') === '90' ? 90 : 30;
 const d = await dashboard(days);
+/* Listings Google cannot tell apart by their title - see `sharedTitleGroups`. */
+const twins = await sharedTitleGroups();
 const work = d.backlog;
 
 // A key being present is not the same as email working: an unverified sending
@@ -631,6 +634,47 @@ const shelfPeak = Math.max(1, ...d.byShelf.map((s) => s.pence));
       </p>
     )}
   </div>
+
+  {/*
+    * Same title, more than one listing.
+    *
+    * Two pages under one title compete for one search, and Google splits what
+    * it knows between them - so neither ranks as the one page would. Some are
+    * the same book entered twice and want merging; some are honestly
+    * different editions, and the book page already names the publisher or
+    * the volumes in its title to tell those apart. Folded behind a summary:
+    * it is housekeeping, not news.
+    */}
+  {twins.length > 0 && (
+    <details class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4 mt-3 text-[13px]">
+      <summary class="cursor-pointer select-none">
+        <span class="eyebrow">Same title, more than one listing</span>
+        <span class="ml-2 text-[var(--color-ink-faint)] tabular-nums">{twins.length}</span>
+      </summary>
+      <p class="mt-2 mb-3 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
+        Listings whose English or Arabic title is the same. Where they are one book, move what is
+        worth keeping into one and delete the other; where they are different editions, a
+        publisher or volume count that differs is enough - the page puts it in its title.
+      </p>
+      <ul class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        {twins.map((group) => (
+          <li class="min-w-0 border-t border-[var(--color-rule-faint)] pt-2">
+            {group.map((b) => (
+              <div class="flex items-baseline justify-between gap-3 min-w-0">
+                <a href={`/admin/books/${b.id}`} class="min-w-0 truncate text-[var(--color-navy)] hover:underline underline-offset-2">
+                  {b.title}
+                  {b.native && <span class="ar ml-1.5 text-[var(--color-ink-soft)]" lang="ar">{b.native}</span>}
+                </a>
+                <span class="shrink-0 truncate max-w-[45%] text-[12px] text-[var(--color-ink-faint)]">
+                  {[b.publisher, (b.volumes ?? 1) > 1 ? `${b.volumes} vols` : null].filter(Boolean).join(' · ') || 'no publisher'}
+                </span>
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )}
 
 
     <p class="mt-4 text-[12.5px] text-[var(--color-ink-faint)]">
