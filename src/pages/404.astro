@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Rosette from '../components/Rosette.astro';
 ---
 
-<Base title="Page not found" noindex>
+<Base title="Page not found" noindex headerSearch={false}>
   <div class="py-24 text-center">
     <div class="grid place-items-center text-[var(--color-wash)] mb-6">
       <Rosette size={80} />
@@ -17,11 +17,16 @@ import Rosette from '../components/Rosette.astro';
     </p>
     <form action="/catalogue" method="get" class="mt-7 flex gap-2 max-w-sm mx-auto" role="search">
       <label for="nf-q" class="sr-only">Search the catalogue</label>
-      <input id="nf-q" type="search" name="q" placeholder="Search by title" class="field" />
+      <input id="nf-q" type="search" name="q" placeholder="Title in English, Arabic or Urdu" class="field" />
       <button type="submit" class="btn btn-primary">Search</button>
     </form>
-    <a href="/catalogue" class="inline-block mt-5 text-[15px] text-[var(--color-navy)] hover:underline underline-offset-2">
-      Or browse all titles →
-    </a>
+    {/* One search box on the page (the header's is switched off here), and a
+        few ways in for someone who does not know the title. */}
+    <ul class="mt-6 flex flex-wrap justify-center gap-2 text-[14.5px]">
+      <li><a href="/catalogue" class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--color-rule)] bg-white px-4 text-[var(--color-navy)] hover:border-[var(--color-navy)]">All titles</a></li>
+      <li><a href="/catalogue?sort=newest" class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--color-rule)] bg-white px-4 text-[var(--color-navy)] hover:border-[var(--color-navy)]">New releases</a></li>
+      <li><a href="/shipments" class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--color-rule)] bg-white px-4 text-[var(--color-navy)] hover:border-[var(--color-navy)]">Coming soon</a></li>
+      <li><a href="/order" class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--color-rule)] bg-white px-4 text-[var(--color-navy)] hover:border-[var(--color-navy)]">Your order</a></li>
+    </ul>
   </div>
 </Base>

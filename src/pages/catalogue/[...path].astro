@@ -533,7 +533,10 @@ const description = category
         )}
 
         {
-          chips.length > 0 && (
+          /* A lone chip that only repeats the heading - the search words, or
+             the shelf - adds nothing; the chips earn their place once there
+             is more than one thing to take off. */
+          (chips.length > 1 || (chips.length === 1 && !q && !category)) && (
             <div class="mt-4 flex flex-wrap items-center gap-2">
               {chips.map((chip) => (
                 <a

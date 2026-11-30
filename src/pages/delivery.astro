@@ -2,6 +2,46 @@
 import PolicyPage from '../components/PolicyPage.astro';
 ---
 <PolicyPage title="Delivery and collection" intro="How your books reach you, what postage costs and when we dispatch.">
+  {/* At a glance, from the same facts as the text below: the questions people
+      come here with, answered before the prose. */}
+  <div class="not-prose -mt-2 overflow-x-auto rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white">
+    <table class="w-full min-w-[34rem] text-left text-[14.5px]">
+      <caption class="sr-only">Delivery at a glance</caption>
+      <thead>
+        <tr class="border-b border-[var(--color-rule-soft)] text-[12px] uppercase tracking-[0.12em] text-[var(--color-ink-faint)]">
+          <th scope="col" class="px-4 py-3 font-semibold">Service</th>
+          <th scope="col" class="px-4 py-3 font-semibold">Used for</th>
+          <th scope="col" class="px-4 py-3 font-semibold">Usually arrives</th>
+        </tr>
+      </thead>
+      <tbody class="text-[var(--color-ink-soft)]">
+        <tr class="border-b border-[var(--color-rule-faint)]">
+          <th scope="row" class="px-4 py-3 font-medium text-[var(--color-ink)]">InPost or Royal Mail</th>
+          <td class="px-4 py-3">Up to five books, under 2 kg</td>
+          <td class="px-4 py-3">48–72 hours after posting</td>
+        </tr>
+        <tr class="border-b border-[var(--color-rule-faint)]">
+          <th scope="row" class="px-4 py-3 font-medium text-[var(--color-ink)]">DHL Premier 24</th>
+          <td class="px-4 py-3">Over 2 kg or £50+ (box up to 23 kg, usually £7–£8)</td>
+          <td class="px-4 py-3">Next working day</td>
+        </tr>
+        <tr class="border-b border-[var(--color-rule-faint)]">
+          <th scope="row" class="px-4 py-3 font-medium text-[var(--color-ink)]">Collection</th>
+          <td class="px-4 py-3">Leicester, by arrangement</td>
+          <td class="px-4 py-3">When we agree a time</td>
+        </tr>
+        <tr>
+          <th scope="row" class="px-4 py-3 font-medium text-[var(--color-ink)]">Outside the UK</th>
+          <td class="px-4 py-3">Quoted per order</td>
+          <td class="px-4 py-3">Depends on destination and customs</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="border-t border-[var(--color-rule-soft)] px-4 py-3 text-[13.5px] text-[var(--color-ink-faint)]">
+      Posted Monday to Thursday, once payment arrives. Postage is confirmed before you pay.
+    </p>
+  </div>
+
   <h2>Requests and payment</h2>
   <p>No payment is taken on this website. Send us your book request and we will confirm availability, the postage cost and the final total. You then decide whether to go ahead and pay directly by the agreed bank transfer or cash arrangement.</p>
   <p>Books expected in a future shipment cannot be dispatched until they arrive. We will confirm the arrangements for any order containing books that are not yet on the shelf.</p>

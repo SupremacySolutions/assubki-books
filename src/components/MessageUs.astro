@@ -74,13 +74,13 @@ const inline = variant === 'inline';
 const Wrapper = inline ? 'span' : 'div';
 ---
 
-<Wrapper class:list={['contact-us', extraClass]} data-contact>
+<Wrapper class:list={['contact-us', variant === 'card' && 'h-full', extraClass]} data-contact>
   {
     variant === 'card' ? (
       <button
         type="button"
         data-dialog-open={dialogId}
-        class="block w-full text-left p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-card)] hover:border-[var(--color-navy)] transition-colors cursor-pointer"
+        class="block w-full h-full text-left p-5 bg-white border border-[var(--color-rule)] rounded-[var(--radius-panel)] hover:border-[var(--color-navy)] transition-colors cursor-pointer"
       >
         <h2 class="text-[18px]">Telegram</h2>
         <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)]">

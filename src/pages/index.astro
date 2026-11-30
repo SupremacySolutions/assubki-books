@@ -12,6 +12,7 @@ import {
   homeRows,
   homeLayout,
 } from '../lib/db';
+import type { BookRow } from '../lib/db';
 import { shelfIdOf } from '../lib/home-layout';
 import { liveSale } from '../lib/sales';
 import { classmark } from '../lib/classmarks';
@@ -33,7 +34,9 @@ const [tree, shelf, stats, arriving, rows, onSale, onSaleTotal] = await Promise.
   shelfBooks(60),
   catalogueStats(),
   layout.some((section) => section.id === 'arriving') ? arrivingBooks(10) : Promise.resolve([]),
-  homeRows(shelfIds, 10),
+  // A few spare per shelf, so a row can skip books already shown higher up
+  // and still fill its two lines.
+  homeRows(shelfIds, 18),
   sale ? saleBooks(10) : Promise.resolve([]),
   sale ? saleBookCount() : Promise.resolve(0),
 ]);
@@ -44,7 +47,38 @@ const rowById = new Map(rows.map((row) => [row.id, row]));
  * the drifting shelf in the hero is drawn from, so the row costs no query of
  * its own.
  */
-const newest = shelf.slice(0, 10);
+const newestAll = shelf;
+
+/*
+ * No book twice on one page.
+ *
+ * Each row was filled on its own, so a title could appear in New releases and
+ * again in Syllabus, and two editions of one work under both Syllabus and
+ * Hadith - seven rows of covers felt like fewer books than the shop has. The
+ * rows are now filled in the order they are drawn (the sale first, then the
+ * owner's order), each skipping what an earlier row already showed.
+ */
+const shown = new Set<number>(onSale.slice(0, 5).map((b) => b.id));
+const take = <T extends { id: number }>(books: T[], n: number): T[] => {
+  const out: T[] = [];
+  for (const b of books) {
+    if (out.length >= n) break;
+    if (shown.has(b.id)) continue;
+    shown.add(b.id);
+    out.push(b);
+  }
+  return out;
+};
+const rowBooks = new Map<string, BookRow[]>();
+for (const section of layout) {
+  if (section.id === 'new') rowBooks.set('new', take(newestAll, 10));
+  else if (section.id === 'arriving') rowBooks.set('arriving', take(arriving, 5));
+  else {
+    const row = rowById.get(shelfIdOf(section.id) ?? -1);
+    if (row) rowBooks.set(section.id, take(row.books, 10));
+  }
+}
+const newest = rowBooks.get('new') ?? [];
 const top = tree.slice(0, 8);
 /*
  * How many shelves there are in total, not how many are shown - and that means
@@ -202,7 +236,7 @@ const drifting = pretty.slice(0, 14);
           the whole thing works with JavaScript off and this line stays true
           either way. */}
       <p class="mt-4 text-[13.5px] text-[var(--color-wash)]/70">
-        Search in English or Arabic{' · '}
+        Search in English, Arabic or Urdu · posted across the UK and abroad{' · '}
         <a href="/catalogue" class="underline underline-offset-2 hover:text-white">
           {stats.inStock} of {stats.titles} titles in stock
         </a>
@@ -262,7 +296,9 @@ const drifting = pretty.slice(0, 14);
               on its own, and a moving thing you cannot catch is a nuisance. */}
           <div class="shelf-board" aria-hidden="true"></div>
           <p class="mt-4 pb-11 text-center text-[12.5px] text-[var(--color-wash)]/55">
-            On the shelf this week · hover or swipe to stop it
+            On the shelf this week
+            <span class="hidden [@media(hover:hover)]:inline"> · hover to stop it</span>
+            <span class="[@media(hover:hover)]:hidden"> · swipe to look along</span>
           </p>
         </div>
       )
@@ -324,7 +360,7 @@ const drifting = pretty.slice(0, 14);
             title="Arriving soon"
             href="/catalogue?arriving=1"
             linkLabel="All arriving →"
-            books={arriving}
+            books={rowBooks.get('arriving') ?? []}
             limit={5}
             padding="py-8 md:py-10"
           />
@@ -374,7 +410,7 @@ const drifting = pretty.slice(0, 14);
             title={row.title}
             href={`/catalogue/${row.path}`}
             linkLabel={`All ${row.total} →`}
-            books={row.books}
+            books={rowBooks.get(section.id) ?? row.books}
             padding="py-8 md:py-10"
           />
         )
@@ -393,7 +429,7 @@ const drifting = pretty.slice(0, 14);
         <div>
           <h2 class="font-[family-name:var(--font-display)] text-[26px] font-semibold">How ordering works</h2>
           <p class="mt-3 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
-            No card details are taken on this website at any point.
+            You send a request, not a payment. Nothing is paid on this website.
           </p>
         </div>
       <ol class="grid gap-7 md:grid-cols-3 md:gap-9">
@@ -401,26 +437,22 @@ const drifting = pretty.slice(0, 14);
           <span class="eyebrow !text-[10.5px]">Step one</span>
           <h3 class="mt-2 text-[19px]">Add what you need</h3>
           <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)] leading-relaxed">
-            Build a basket from the catalogue. Stock counts are live, so what you see is what is on
-            the shelf.
+            Stock counts are live, so what you see is what is on the shelf.
           </p>
         </li>
         <li class="border-t-2 border-[var(--color-rule-soft)] pt-4">
           <span class="eyebrow !text-[10.5px]">Step two</span>
           <h3 class="mt-2 text-[19px]">Send your request</h3>
           <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)] leading-relaxed">
-            You get an itemised confirmation by email with a reference. Anything on the shelf is
-            held for 48 hours while we reply. Anything coming in our next delivery is reserved for
-            you instead, and that does not run out while you wait - once it lands you
-            have seven days to reply.
+            You get a reference by email. Books on the shelf are held for 48 hours; books on their
+            way are kept for you until they land.
           </p>
         </li>
         <li class="border-t-2 border-[var(--color-rule-soft)] pt-4">
           <span class="eyebrow !text-[10.5px]">Step three</span>
-          <h3 class="mt-2 text-[19px]">We send payment details</h3>
+          <h3 class="mt-2 text-[19px]">Pay us directly</h3>
           <p class="mt-1.5 text-[15px] text-[var(--color-ink-soft)] leading-relaxed">
-            Payment is arranged directly with us. No card details are taken on this website at any
-            point.
+            We reply with the total and how to pay - or pay in cash when you collect.
           </p>
         </li>
       </ol>
