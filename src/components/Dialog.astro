@@ -125,7 +125,15 @@ const { id, title, class: extraClass = '' } = Astro.props;
   /*
    * One listener for every dialog on the page. The order page carries two, and
    * a `querySelector` written for one of them would only ever find the first.
+   *
+   * Dialogs that had to sit mid-sentence arrive inside a <template> (see
+   * MessageUs): moved to the end of <body> first, so they exist before the
+   * listeners below go looking for them.
    */
+  for (const tpl of document.querySelectorAll<HTMLTemplateElement>('template[data-dialog-portal]')) {
+    document.body.appendChild(tpl.content.cloneNode(true));
+    tpl.remove();
+  }
   for (const trigger of document.querySelectorAll<HTMLElement>('[data-dialog-open]')) {
     trigger.addEventListener('click', () => {
       const dialog = document.querySelector<HTMLDialogElement>(`#${trigger.dataset.dialogOpen}`);

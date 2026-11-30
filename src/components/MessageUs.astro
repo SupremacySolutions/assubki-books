@@ -62,9 +62,19 @@ const href = link ?? SITE.telegram;
 // Unique per instance: a page may carry more than one of these, and two
 // dialogs sharing an id would both answer to the first trigger.
 const dialogId = `contact-${Math.random().toString(36).slice(2, 9)}`;
+
+/*
+ * Mid-sentence, the whole thing has to be phrasing content. A <div> - or the
+ * <dialog> itself - inside a <p> makes the browser close the paragraph early,
+ * which printed "... or / ask us / ." on three lines. So the inline variant is a
+ * <span>, and its dialog travels inside a <template> (allowed anywhere) that the
+ * Dialog script moves to the end of <body> on load.
+ */
+const inline = variant === 'inline';
+const Wrapper = inline ? 'span' : 'div';
 ---
 
-<div class:list={['contact-us', extraClass]} data-contact>
+<Wrapper class:list={['contact-us', extraClass]} data-contact>
   {
     variant === 'card' ? (
       <button
@@ -95,6 +105,8 @@ const dialogId = `contact-${Math.random().toString(36).slice(2, 9)}`;
 
   {/* A dialog rather than a panel that pushes the page around: every route is
       offered in one place, over the page, and Esc puts it away. */}
+  {inline ? (
+    <template data-dialog-portal>
   <Dialog id={dialogId} title="Ways to reach us">
     <a href={href} rel="noopener" target="_blank" class="btn btn-primary !py-2">
       Open Telegram
@@ -126,4 +138,38 @@ const dialogId = `contact-${Math.random().toString(36).slice(2, 9)}`;
       - we read both.
     </p>
   </Dialog>
-</div>
+    </template>
+  ) : (
+  <Dialog id={dialogId} title="Ways to reach us">
+    <a href={href} rel="noopener" target="_blank" class="btn btn-primary !py-2">
+      Open Telegram
+    </a>
+
+    {qrDataUrl && (
+      <Fragment>
+        <p class="mt-4 text-[14px] text-[var(--color-ink-soft)] leading-relaxed">
+          No Telegram on this device? Scan this with your phone's camera:
+        </p>
+        <div class="mt-3 flex justify-center">
+          <img src={qrDataUrl} alt="QR code to message the shop on Telegram" class="w-40 h-40" />
+        </div>
+      </Fragment>
+    )}
+
+    <p class="mt-4 text-[14px] text-[var(--color-ink-soft)]">
+      Or find us on Telegram at <span class="select-all font-medium">{handle}</span>
+    </p>
+
+    <p class="mt-3 pt-3 border-t border-[var(--color-rule)] text-[14px] text-[var(--color-ink-soft)]">
+      {/* Explicit spacers: the compiler strips the whitespace either side of an
+          element, so without these it reads "Emailsubkibooks@gmail.com- we read
+          both." */}
+      Not on Telegram at all? Email{' '}
+      <a href={mailto} class="text-[var(--color-navy)] underline underline-offset-2 break-words">
+        {email}
+      </a>{' '}
+      - we read both.
+    </p>
+  </Dialog>
+  )}
+</Wrapper>

@@ -889,7 +889,7 @@ if (offerTelegram && telegramLink) {
           * to work with JavaScript off.
           */}
         {right !== 'none' && (
-          <div class="mt-10">
+          <div class="mt-10 scroll-mt-24" id="cancel">
             {confirming ? (
               <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] border-l-[3px] border-l-[var(--color-outstock)] p-5 md:p-6 text-left">
                 <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">
@@ -938,7 +938,7 @@ if (offerTelegram && telegramLink) {
                   away and the copies go back on the shelf.
                 </p>
                 <a
-                  href={`/order?ref=${order.ref}&t=${token}&confirm=cancel`}
+                  href={`/order?ref=${order.ref}&t=${token}&confirm=cancel#cancel`}
                   class="shrink-0 rounded-[var(--radius-pill)] border border-[var(--color-rule)] px-[18px] py-2.5 text-[14px] text-[var(--color-ink-faint)] hover:border-[var(--color-outstock)] hover:text-[var(--color-outstock)] transition-colors"
                 >
                   Cancel this order
@@ -955,7 +955,7 @@ if (offerTelegram && telegramLink) {
                   we do.
                 </p>
                 <a
-                  href={`/order?ref=${order.ref}&t=${token}&confirm=cancel`}
+                  href={`/order?ref=${order.ref}&t=${token}&confirm=cancel#cancel`}
                   class="mt-4 inline-block rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-[var(--color-paper-raised)] px-[18px] py-2.5 text-[14px] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)] hover:text-[var(--color-navy)] transition-colors"
                 >
                   Ask us to cancel

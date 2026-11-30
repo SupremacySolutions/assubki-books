@@ -1,0 +1,37 @@
+---
+/**
+ * "Coming soon": the two ways to get a book that is not on the shelf.
+ *
+ * Upcoming shipments (copies already on their way, which can be reserved) and
+ * pre-orders (books we may bring in, where interest is counted) answer the same
+ * question for a customer, so they share one heading and switch with tabs.
+ * They stay two pages because the promises differ: a reservation holds a copy,
+ * registering interest holds nothing.
+ */
+interface Props {
+  active: 'shipments' | 'preorders';
+}
+const { active } = Astro.props;
+const tabs = [
+  { key: 'shipments', href: '/shipments', label: 'On its way', note: 'Reserve a copy' },
+  { key: 'preorders', href: '/preorders', label: 'Pre-order', note: 'Tell us what to bring in' },
+] as const;
+---
+
+<nav aria-label="Coming soon" class="mt-5 inline-flex rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white p-1">
+  {tabs.map((t) => (
+    <a
+      href={t.href}
+      aria-current={t.key === active ? 'page' : undefined}
+      class:list={[
+        'min-h-[40px] inline-flex flex-col justify-center rounded-[var(--radius-pill)] px-4 text-[14px] leading-tight transition-colors',
+        t.key === active
+          ? 'bg-[var(--color-navy-deep)] text-white'
+          : 'text-[var(--color-ink-soft)] hover:text-[var(--color-navy)]',
+      ]}
+    >
+      <span class="font-medium">{t.label}</span>
+      <span class:list={['text-[11.5px]', t.key === active ? 'text-white/75' : 'text-[var(--color-ink-faint)]']}>{t.note}</span>
+    </a>
+  ))}
+</nav>

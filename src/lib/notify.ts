@@ -335,7 +335,7 @@ function confirmedEmail(input: ConfirmedInput) {
        ${
          cash
            ? `Your books are set aside. Here is what they come to - you can pay in cash ${moment}.`
-           : 'Your books are reserved. Here is the total and how to pay.'
+           : 'Your books are set aside for you. Here is the total and how to pay.'
        }
      </p>
      ${itemRows(
@@ -361,7 +361,7 @@ function confirmedEmail(input: ConfirmedInput) {
        ${
          cash
            ? 'No payment is taken on our website. Message us to agree a time and the books will be waiting.'
-           : 'Once your payment reaches us we will confirm and post your books.'
+           : 'Your books stay held for you until your payment reaches us.'
        }
      </p>
      ${noReply(link)}`,
@@ -841,6 +841,79 @@ export async function notifyCancelRequest(input: {
 }
 
 /**
+ * A customer cancelled an unconfirmed request themselves.
+ *
+ * Nothing said so before: the customer had only the page they pressed the
+ * button on, and the shop learned of it from the portal whenever it next
+ * looked. Both now hear straight away - the customer that it is done and
+ * nothing is owed, the shop that the copies are back on the shelf.
+ */
+export async function notifyCustomerCancelled(input: {
+  ref: string;
+  token: string;
+  name: string;
+  email: string;
+  telegramChatId?: string | null;
+  reason: string | null;
+  origin: string;
+}): Promise<void> {
+  const link = `${input.origin}/order?ref=${input.ref}&t=${input.token}`;
+  const adminLink = `${input.origin}/admin/orders/${input.ref}`;
+  const line = 'Your request has been cancelled and the books are back on the shelf. Nothing was charged and nothing is owed.';
+  const ownerChatId = await getSetting('owner_telegram_chat_id');
+
+  await Promise.allSettled([
+    deliver({
+      to: input.email,
+      subject: `Request cancelled - ${input.ref}`,
+      html: shell(
+        'Request cancelled',
+        `Reference ${input.ref}`,
+        `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
+         <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line)}</p>
+         <p style="margin:16px 0 0;font-size:15px;line-height:1.6">If you change your mind, the order page has a button to request the same books again.</p>` +
+          button(link, 'View your order') +
+          noReply(link),
+        'Nothing was charged and nothing is owed.',
+      ),
+      text:
+        `Request cancelled - ${input.ref}\n\nالسلام عليكم ${input.name},\n\n${line}\n\n${link}\n` +
+        noReplyText(link),
+    }),
+    input.telegramChatId && botConfigured()
+      ? sendMessage(input.telegramChatId, `*${esc(`Request cancelled - ${input.ref}`)}*\n\n${esc(line)}`)
+      : Promise.resolve(false),
+    deliver({
+      to: ownerAddress(),
+      replyTo: input.email,
+      subject: `Cancelled by the customer - ${input.ref}`,
+      html: shell(
+        'Cancelled by the customer',
+        `Reference ${input.ref}`,
+        `<p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(input.name)} cancelled this request before it was confirmed. The copies are back on the shelf.</p>` +
+          (input.reason
+            ? `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;white-space:pre-line"><strong>Their reason:</strong><br>${escapeHtml(input.reason)}</p>`
+            : '') +
+          button(adminLink, 'Open the order'),
+      ),
+      text:
+        `${input.name} cancelled ${input.ref} before it was confirmed. The copies are back on the shelf.\n\n` +
+        (input.reason ? `Their reason:\n${input.reason}\n\n` : '') +
+        `${adminLink}\n`,
+    }),
+    ownerChatId && botConfigured()
+      ? sendMessage(
+          ownerChatId,
+          `*${esc(`Cancelled by the customer - ${input.ref}`)}*\n\n` +
+            esc(`${input.name} cancelled before it was confirmed. The copies are back on the shelf.`) +
+            (input.reason ? `\n\n${esc(input.reason)}` : '') +
+            `\n\n${mdLink(`Open ${input.ref}`, adminLink)}`,
+        )
+      : Promise.resolve(false),
+  ]);
+}
+
+/**
  * Tells a customer the shop is keeping their order after all.
  *
  * Without this they sit on a page that says "still live until we reply" with
@@ -940,6 +1013,10 @@ async function sendStatusChange(input: {
   cashPayment?: boolean;
   /** The owner's own words when cancelling. Shown wherever the customer looks. */
   cancelNote?: string | null;
+  /** What is in the parcel, listed on the paid and posted emails. */
+  items?: { title: string; qty: number }[];
+  /** What was paid, said back on the payment email. */
+  totalPence?: number | null;
 }): Promise<void> {
   /*
    * A cancellation usually has a reason, and the standing wording cannot know
@@ -968,16 +1045,44 @@ async function sendStatusChange(input: {
   if (!copy) return;
 
   const link = `${input.origin}/order?ref=${input.ref}&t=${input.token}`;
+  const receipt = `${input.origin}/order/invoice?ref=${input.ref}&t=${input.token}`;
+  // The subject carries the reference for the inbox; the letterhead already
+  // says "Reference …" underneath, so the heading drops it rather than saying
+  // it twice in two lines.
+  const heading = copy.subject.replace(/ - [A-Z]{3}-[A-Z0-9]+$/, '');
+  const paidLine =
+    input.status === 'paid' && !input.cashPayment && input.totalPence
+      ? `We received ${price(input.totalPence)}.`
+      : null;
+  const listed = (input.status === 'paid' || input.status === 'dispatched') && input.items?.length
+    ? input.items
+    : null;
 
   await Promise.allSettled([
     deliver({
       to: input.email,
       subject: copy.subject,
       html: shell(
-        copy.subject,
+        heading,
         `Reference ${input.ref}`,
         `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-         <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
+         <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}${paidLine ? ` ${escapeHtml(paidLine)}` : ''}</p>
+         ${
+           copy.address
+             ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f5f4f0;border-radius:6px;font-size:15px;line-height:1.6;white-space:pre-line"><strong>Collect from</strong><br>${escapeHtml(copy.address)}</p>`
+             : ''
+         }
+         ${copy.after ? `<p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#636b7a">${escapeHtml(copy.after)}</p>` : ''}
+         ${
+           listed
+             ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0;border-top:1px solid #e6e2d9">${listed
+                 .map(
+                   (i) =>
+                     `<tr><td style="padding:8px 0;border-bottom:1px solid #e6e2d9;font-size:14px">${escapeHtml(i.title)}${i.qty > 1 ? ` <span style="color:#636b7a">× ${i.qty}</span>` : ''}</td></tr>`,
+                 )
+                 .join('')}</table>`
+             : ''
+         }
          ${
            note
              ? `<p style="margin:16px 0 0;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(note)}</p>`
@@ -991,10 +1096,14 @@ async function sendStatusChange(input: {
              ? button(copy.trackingLink, 'Track this parcel') + textLink(link, 'View your order')
              : button(link, 'View your order')
          }
+         ${input.status === 'paid' && !input.cashPayment ? textLink(receipt, 'View or print your receipt') : ''}
          ${noReply(link)}`,
       ),
       text:
-        `${copy.subject}\n\nالسلام عليكم ${input.name},\n\n${copy.line}\n\n` +
+        `${copy.subject}\n\nالسلام عليكم ${input.name},\n\n${copy.line}${paidLine ? ` ${paidLine}` : ''}\n\n` +
+        (copy.address ? `Collect from:\n${copy.address}\n\n` : '') +
+        (copy.after ? `${copy.after}\n\n` : '') +
+        (listed ? listed.map((i) => `- ${i.title}${i.qty > 1 ? ` × ${i.qty}` : ''}`).join('\n') + '\n\n' : '') +
         (note ? `${note}\n\n` : '') +
         (copy.trackingLink ? `Track it here: ${copy.trackingLink}\n\n` : '') +
         `${link}\n` +
@@ -1004,6 +1113,8 @@ async function sendStatusChange(input: {
       ? sendMessage(
           input.telegramChatId,
           `*${esc(copy.subject)}*\n\n${esc(copy.line)}` +
+            (copy.address ? `\n\n${esc(copy.address)}` : '') +
+            (copy.after ? `\n\n${esc(copy.after)}` : '') +
             (note ? `\n\n${esc(note)}` : '') +
             (copy.trackingLink ? `\n\n${mdLink('Track it here', copy.trackingLink)}` : ''),
         )
@@ -1223,6 +1334,22 @@ async function tellCustomer(input: {
   const link = `${input.origin}/order?ref=${input.ref}&t=${await tokenFor(input.orderId)}`;
 
   /*
+   * "Replied" only when there was something to reply to. The shop often writes
+   * first - a question about an edition, a delay - and "The shop has replied"
+   * to somebody who never wrote reads like a message they missed.
+   */
+  const customerWrote = Boolean(
+    await env.DB.prepare(`SELECT 1 FROM messages WHERE order_id = ? AND sender = 'customer' LIMIT 1`)
+      .bind(input.orderId)
+      .first(),
+  );
+  const heading = customerWrote ? 'The shop has replied' : 'A message from the shop';
+  const tgTitle = customerWrote ? `A reply about ${input.ref}` : `A message about ${input.ref}`;
+  const subject = customerWrote
+    ? `A reply about your order ${input.ref}`
+    : `New message about your order ${input.ref}`;
+
+  /*
    * Telegram first if they connected, email if they did not - and email anyway
    * if Telegram would not take it.
    *
@@ -1244,7 +1371,7 @@ async function tellCustomer(input: {
     delivered = await sendMessage(
       input.telegramChatId,
       [
-        `*${esc(`A reply about ${input.ref}`)}*`,
+        `*${esc(tgTitle)}*`,
         '',
         esc(whole(input.body) ?? line),
         '',
@@ -1260,9 +1387,9 @@ async function tellCustomer(input: {
     // up here, because an undelivered message is worse than a duplicate one.
     delivered = await deliver({
       to: input.email,
-      subject: `A reply about your order ${input.ref}`,
+      subject,
       html: shell(
-        'The shop has replied',
+        heading,
         `About order ${input.ref}`,
         `<p style="margin:0 0 4px;font-size:13px;color:#636b7a">${escapeHtml(SITE.name)} said</p>` +
           `<p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line)}</p>` +

@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import { getOrder } from '../../../lib/orders';
 import { releaseHold } from '../../../lib/stock-release';
 import { cancelRight, REASON_MAX } from '../../../lib/cancellation';
-import { notifyCancelRequest } from '../../../lib/notify';
+import { notifyCancelRequest, notifyCustomerCancelled } from '../../../lib/notify';
 import { forgetDashboard } from '../../../lib/dashboard';
 import { readForm } from '../../../lib/request-body';
 
@@ -82,5 +82,16 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
 
   forgetDashboard();
   await syncChannelSoon(locals, url.origin);
+  await notifyCustomerCancelled({
+    ref: order.ref,
+    token,
+    name: order.customer_name,
+    email: order.email,
+    telegramChatId: order.telegram_chat_id,
+    reason,
+    origin: new URL(request.url).origin,
+  }).catch(() => {
+    /* the cancellation stands either way; the portal shows it */
+  });
   return back('&cancelled=1');
 };

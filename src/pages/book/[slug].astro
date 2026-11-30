@@ -776,11 +776,16 @@ const jsonLd = {
               </div>
             )
           }
-          <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
-            {coming && item.available <= 0 && !mine
-              ? 'A reservation is not a hold that runs out while you wait - it stands until the delivery lands, and then you have seven days to reply. Nothing is paid now.'
-              : 'Adding to the basket reserves nothing yet. You send a request, we confirm, then we send payment details - no card details are taken on this site.'}
-          </p>
+          {/* Only under a button it explains. An out-of-stock book has no
+              basket button, and "adding to the basket reserves nothing" under
+              an email form only added doubt. */}
+          {(item.available > 0 || (coming && coming.free > 0 && !mine)) && (
+            <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
+              {coming && item.available <= 0
+                ? 'A reservation is not a hold that runs out while you wait - it stands until the delivery lands, and then you have seven days to reply. Nothing is paid now.'
+                : 'Adding to the basket reserves nothing yet. You send a request, we confirm, then we send payment details - no card details are taken on this site.'}
+            </p>
+          )}
         </div>
 
         {
