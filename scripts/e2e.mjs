@@ -8374,7 +8374,7 @@ async function choices() {
     'and says nothing about volumes');
   t.ok(page.includes(`data-book-id="${brown.id}"`),
     'the first colour on the shelf is the one picked to begin with');
-  t.ok(pageText.includes('sold out'), 'a colour with none left is marked, not hidden');
+  t.ok(/sold out/i.test(pageText), 'a colour with none left is marked, not hidden');
   t.ok(pageText.includes('Mix and match'), 'and the multi-buy says colours count together');
 
   const greenPage = await html(`/book/${slug}?choice=${green.slug}`);
