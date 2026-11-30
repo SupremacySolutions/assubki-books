@@ -155,6 +155,25 @@
     border-radius: 2px;
     white-space: nowrap;
   }
+  /* A card's marks are links to their shelves: big enough to tap, and they
+     say so when pointed at. */
+  .classmark-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 4px 8px;
+    border-radius: var(--radius-pill);
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .classmark-link:hover,
+  .classmark-link:focus-visible {
+    background: var(--color-wash);
+    color: var(--color-navy-deep);
+  }
+  .classmark-link.is-here {
+    background: var(--color-navy);
+    color: #fff;
+  }
 
   .eyebrow {
     font-size: 11px;
@@ -927,10 +946,9 @@
     text-decoration: none;
   }
   .buybar .tobasket.hidden { display: none; }
-  /* Only in the moment after adding; then the stepper comes back and the
-     header's basket (with its count) is the way there. */
-  .buybar:not(.is-added) .tobasket { display: none; }
-  .buybar.is-added > div:first-child { display: none; }
+  /* In the bar, the main button is the way to the basket once the book is in
+     it, so the separate link would only crowd the row. */
+  .buybar .tobasket { display: none; }
   body:has(.buybar) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 
@@ -1022,4 +1040,41 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
     display: block;
   }
 }
+
+/* The book page's main button while the book is in the basket: a state, not
+   another "Add" - green with a tick, and it opens the basket. */
+#add.is-in-basket,
+#reserve.is-in-basket {
+  background: var(--color-instock);
+  border-color: var(--color-instock);
+}
+#add.is-in-basket:hover,
+#reserve.is-in-basket:hover {
+  filter: brightness(1.08);
+}
+
+/* A card's Add pill for a book already in the basket. */
+.quick-add.is-in-basket {
+  border-color: var(--color-instock);
+  background: var(--color-instock);
+  color: #fff;
+}
+
+/*
+ * The basket on a phone or tablet: the subtotal continues the list of books
+ * rather than standing apart as a second card. Side by side on a desktop they
+ * stay two panels.
+ */
+@media (max-width: 1023.98px) {
+  #basket { row-gap: 0; }
+  .basket-list { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-width: 0; }
+  .basket-summary {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    border-top-color: var(--color-rule-faint);
+    background: var(--color-paper-raised);
+  }
+}
+/* No savings to list: the subtotal starts the panel, with no gap above it. */
+#savings[hidden] + .basket-total { margin-top: 0; }
 

@@ -11,6 +11,7 @@
 import { price, availability, imageUrl } from '../lib/format';
 import { delivery } from '../lib/incoming';
 import { IMAGE_PRESETS } from '../lib/image-presets';
+import { classmark } from '../lib/classmarks';
 import Rosette from './Rosette.astro';
 import { parseOffers, multibuySaving, sortOffers, offerHeading, offerPrice } from '../lib/multibuy';
 import type { BookRow } from '../lib/db';
@@ -27,8 +28,10 @@ interface Props {
    * listings is a different decision from putting one under six suggestions.
    */
   quickAdd?: boolean;
+  /** The shelf being browsed, if any: its mark leads and is shown as current. */
+  here?: string | null;
 }
-const { book, eager = false, quickAdd = false } = Astro.props;
+const { book, eager = false, quickAdd = false, here = null } = Astro.props;
 
 const img = imageUrl(book.image_key, 'card');
 const avail = availability(book.available);
@@ -74,9 +77,23 @@ const worthIt = sortOffers(offers).filter((o) => multibuySaving(o.qty, nowPence,
 const multibuy = worthIt.length
   ? `${offerHeading(worthIt[0])} for ${offerPrice(worthIt[0])}${worthIt.length > 1 ? ' · more offers' : ''}`
   : null;
-/* One subject in words. Up to three shelf codes (QRN · MSF · SOU) sat here;
-   a new customer could not read them, and some named a country, not a topic. */
-const subject = book.subject_name;
+/*
+ * Shelf marks (NHW, FQH, DNZ), each one a link to its shelf, so a reader who
+ * sees that a book is Hanafi fiqh can go straight to the rest of them. The
+ * query puts the most specific shelf first and the course and country
+ * umbrellas last; the shelf being browsed leads, marked as the current one.
+ * Three at most, and one per code.
+ */
+const marks = (book.cat_marks ?? '')
+  .split('\u001e')
+  .map((v) => {
+    const [slug, path, name] = v.split('\u001f');
+    return slug && path ? { slug, path, name: name ?? slug, code: classmark(slug) } : null;
+  })
+  .filter((m): m is { slug: string; path: string; name: string; code: string } => m !== null)
+  .sort((a, b) => Number(b.slug === here) - Number(a.slug === here))
+  .filter((m, i, all) => all.findIndex((o) => o.code === m.code) === i)
+  .slice(0, 3);
 ---
 
 <article class="group h-full flex flex-col">
@@ -144,10 +161,6 @@ const subject = book.subject_name;
     </div>
 
     <div class="pt-3.5 flex flex-1 flex-col">
-      {subject && (
-        <p class="mb-1 text-[12px] font-medium tracking-[0.01em] text-[var(--color-ink-faint)]">{subject}</p>
-      )}
-
       <h3
         class="font-[family-name:var(--font-display)] font-medium text-[17px] leading-[1.3] text-[var(--color-ink)] group-hover:text-[var(--color-navy)] transition-colors"
       >
@@ -174,6 +187,23 @@ const subject = book.subject_name;
       </div>
     </a>
   </div>
+
+  {/* Outside the book's link, because each mark is a link of its own. */}
+  {marks.length > 0 && (
+    <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Shelves">
+      {marks.map((m) => (
+        <li>
+          <a
+            href={`/catalogue/${m.path}`}
+            title={`All ${m.name} books`}
+            aria-label={`${m.name}: see every book on this shelf`}
+            aria-current={m.slug === here ? 'page' : undefined}
+            class:list={['classmark classmark-link', m.slug === here && 'is-here']}
+          >{m.code}</a>
+        </li>
+      ))}
+    </ul>
+  )}
 
   {/*
     * The price row sits outside the anchor, because the Add pill belongs on it

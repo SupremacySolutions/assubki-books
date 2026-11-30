@@ -636,7 +636,7 @@ const description = category
             <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-9">
               {result.books.map((book, i) => (
                 <div class="reveal" data-delay={String(Math.min(i % 4, 5))}>
-                  <BookCard book={book} eager={i < 4} />
+                  <BookCard book={book} eager={i < 4} here={category?.slug ?? null} />
                 </div>
               ))}
             </div>

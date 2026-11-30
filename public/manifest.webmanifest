@@ -2,6 +2,7 @@
   "name": "As-Subkī Books",
   "short_name": "As-Subkī",
   "description": "Classical texts, syllabus sets and contemporary press.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

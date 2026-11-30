@@ -15,7 +15,9 @@ const on = {
   orders: path.startsWith('/order'),
   basket: path.startsWith('/basket'),
 };
-const tab = 'relative flex flex-col items-center justify-center gap-0.5 min-h-[52px] text-[10.5px] font-medium';
+// 55px and a 1px border: exactly the 56px the bars above it (.basketbar,
+// .shipbar) and the page padding are measured from, so nothing shows between.
+const tab = 'relative flex flex-col items-center justify-center gap-0.5 h-[55px] text-[10.5px] font-medium';
 const idle = 'text-[var(--color-ink-faint)]';
 const active = 'text-[var(--color-navy-deep)]';
 ---

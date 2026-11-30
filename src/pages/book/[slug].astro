@@ -446,7 +446,7 @@ const jsonLd = {
       <div>
         {
           book.categories.length > 0 && (
-            <div class="hidden md:flex flex-wrap gap-1.5 mb-3">
+            <div class="flex flex-wrap gap-1.5 mb-3">
               {book.categories.map((c) => (
                 <a href={`/catalogue/${c.path}`} class="classmark !rounded-[var(--radius-pill)] !px-2.5 !py-1 hover:bg-[var(--color-wash)]">
                   {classmark(c.slug)} · {c.name}
@@ -714,7 +714,7 @@ const jsonLd = {
                 >
                   Add to basket
                 </button>
-                <a href="/basket" id="tobasket" class="tobasket inline-block text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
+                <a href="/basket" id="tobasket" class="tobasket text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
                   View basket →
                 </a>
               </div>
@@ -865,6 +865,12 @@ const jsonLd = {
     for (const step of document.querySelectorAll<HTMLButtonElement>('[data-qty]')) {
       step.addEventListener('click', () => {
         if (!qtyField) return;
+        // Once the book is in the basket, the stepper is the basket's own
+        // quantity: no second press of a button to make a change count.
+        if (inBasket()) {
+          setBasketQty(basketQty() + Number(step.dataset.qty));
+          return;
+        }
         const max = Number(qtyField.max || '1');
         const next = (Number(qtyField.value) || 1) + Number(step.dataset.qty);
         qtyField.value = String(Math.min(max, Math.max(1, next)));
@@ -1051,6 +1057,10 @@ const jsonLd = {
     addBtn?.addEventListener('click', async () => {
       const id = addBtn.dataset.bookId;
       if (!id) return;
+      if (inBasket()) {
+        window.location.href = '/basket';
+        return;
+      }
       const wanted = Math.max(1, Number(qtyInput?.value ?? '1') || 1);
       const member = readGroup();
 
@@ -1090,18 +1100,82 @@ const jsonLd = {
 
       // Confirm in place. A redirect to the basket costs the customer their
       // position in a 226-title catalogue.
-      if (result.added > 0) {
-        addBtn.textContent = member ? 'Added to the group' : '✓ Added';
-        toBasket?.classList.remove('hidden');
-        addBtn.closest('.buybar')?.classList.add('is-added');
+      if (member) {
+        // A group basket lives on the server, not here, so it keeps the brief
+        // confirmation rather than the in-basket state below.
+        if (result.added > 0) {
+          addBtn.textContent = 'Added to the group';
+          toBasket?.classList.remove('hidden');
+        }
+        setTimeout(() => {
+          addBtn.textContent = 'Add to basket';
+          addBtn.disabled = false;
+        }, result.added > 0 ? 1800 : 0);
+        return;
       }
-      setTimeout(() => {
-        addBtn.textContent = 'Add to basket';
-        addBtn.disabled = false;
-        // The quantity stepper comes back with the label.
-        addBtn.closest('.buybar')?.classList.remove('is-added');
-      }, result.added > 0 ? 1800 : 0);
+      addBtn.disabled = false;
+      paintBasketState();
     });
+
+    /*
+     * In the basket, and saying so.
+     *
+     * The button used to read "✓ Added" for two seconds and then "Add to
+     * basket" again, as if nothing had happened, and a book already in the
+     * basket from an earlier visit looked exactly like one that was not. Now,
+     * while this book is in the basket, the stepper shows how many and
+     * changes the basket directly, and the button becomes the way to it. Down
+     * to nought takes it out and the page goes back to adding.
+     */
+    function basketQty(): number {
+      const id = addBtn?.dataset.bookId;
+      return id ? Number(window.asbBasket.read()[id] ?? 0) : 0;
+    }
+    function inBasket(): boolean {
+      return Boolean(addBtn) && !readGroup() && basketQty() > 0;
+    }
+    function setBasketQty(n: number) {
+      const id = addBtn?.dataset.bookId;
+      if (!id || !qtyField) return;
+      const max = Number(qtyField.max || addBtn?.dataset.max || '1');
+      window.asbBasket.setQty(id, Math.max(0, Math.min(max, n)));
+      if (Math.max(0, Math.min(max, n)) === 0) qtyField.value = '1';
+      paintBasketState();
+    }
+    function paintBasketState() {
+      if (!addBtn || !qtyField) return;
+      const n = inBasket() ? basketQty() : 0;
+      const bar = addBtn.closest<HTMLElement>('.buybar') ?? addBtn.parentElement;
+      bar?.classList.toggle('in-basket', n > 0);
+      addBtn.classList.toggle('is-in-basket', n > 0);
+      const max = Number(qtyField.max || '1');
+      if (n > 0) {
+        addBtn.textContent = '✓ In basket · View';
+        addBtn.setAttribute('aria-label', `${n} in your basket. View basket`);
+        qtyField.value = String(n);
+        toBasket?.classList.add('hidden');
+      } else {
+        addBtn.textContent = 'Add to basket';
+        addBtn.removeAttribute('aria-label');
+      }
+      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-qty]')) {
+        const v = Number(qtyField.value);
+        // In the basket, minus goes down to nought (out of the basket), and
+        // says so when that is what the next press will do.
+        b.disabled = b.dataset.qty === '-1' ? (n > 0 ? v < 1 : v <= 1) : v >= max;
+        if (b.dataset.qty === '-1') b.setAttribute('aria-label', n === 1 ? 'Remove from basket' : 'One fewer');
+      }
+      qtyField.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    // A number typed into the field counts too, once it is in the basket.
+    qtyField?.addEventListener('change', () => {
+      if (inBasket()) setBasketQty(Math.trunc(Number(qtyField.value) || 0));
+    });
+    // Another tab, or the basket page in this one, moving the same book.
+    document.addEventListener('basket:change', () => paintBasketState());
+    window.addEventListener('storage', () => paintBasketState());
+    window.addEventListener('pageshow', () => paintBasketState());
+    paintBasketState();
 
     /*
      * Reserving a copy from a delivery that has not landed.
@@ -1163,15 +1237,39 @@ const jsonLd = {
         );
       } else say('');
 
-      if (result.added > 0) {
-        reserveBtn.textContent = member ? 'Reserved for the group' : 'Reserved';
-        toBasket?.classList.remove('hidden');
+      if (member) {
+        if (result.added > 0) {
+          reserveBtn.textContent = 'Reserved for the group';
+          toBasket?.classList.remove('hidden');
+        }
+        setTimeout(() => {
+          reserveBtn.textContent = 'Reserve a copy';
+          reserveBtn.disabled = false;
+        }, result.added > 0 ? 1800 : 0);
+        return;
       }
-      setTimeout(() => {
-        reserveBtn.textContent = 'Reserve a copy';
-        reserveBtn.disabled = false;
-      }, result.added > 0 ? 1800 : 0);
+      reserveBtn.disabled = false;
+      paintReserved();
     });
+
+    /* Reserved, and still saying so - on this visit and the next - with the
+       button now the way to the basket, where the number can be changed. */
+    function paintReserved() {
+      if (!reserveBtn) return;
+      const id = reserveBtn.dataset.bookId ?? '';
+      const n = readGroup() ? 0 : Number(window.asbBasket.read()[id] ?? 0);
+      reserveBtn.classList.toggle('is-in-basket', n > 0);
+      reserveBtn.textContent = n > 0 ? `✓ ${n} reserved · View basket` : 'Reserve a copy';
+    }
+    reserveBtn?.addEventListener('click', (event) => {
+      if (reserveBtn.classList.contains('is-in-basket')) {
+        event.stopImmediatePropagation();
+        window.location.href = '/basket';
+      }
+    }, { capture: true });
+    document.addEventListener('basket:change', paintReserved);
+    window.addEventListener('pageshow', paintReserved);
+    paintReserved();
 
     const cover = document.querySelector<HTMLImageElement>('#cover');
     for (const thumb of document.querySelectorAll<HTMLButtonElement>('.thumb')) {

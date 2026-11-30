@@ -38,24 +38,26 @@ import Rosette from '../components/Rosette.astro';
         <p data-waiting-text class="text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed"></p>
       </div>
 
-      <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden">
-        <ul id="rows" class="divide-y divide-[var(--color-rule-faint)]"></ul>
-      </div>
-
       {/* Below the threshold this is a prompt, not a row: nothing has come off
-          yet, and putting it in the list of things that did would be a lie. */}
+          yet, and putting it in the list of things that did would be a lie.
+          Above the list, so it never parts the list from its subtotal. */}
       <div
         id="nearly"
         hidden
-        class="mt-5 flex items-start gap-3 bg-white border border-[var(--color-rule-soft)] border-l-[3px] border-l-[var(--color-brass)] rounded-[var(--radius-panel)] p-4"
+        class="mb-4 flex items-start gap-3 bg-white border border-[var(--color-rule-soft)] border-l-[3px] border-l-[var(--color-brass)] rounded-[var(--radius-panel)] p-4"
       >
         <p data-nearly-text class="text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed"></p>
       </div>
+
+      <div class="basket-list bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden">
+        <ul id="rows" class="divide-y divide-[var(--color-rule-faint)]"></ul>
+      </div>
+
       </div>
 
       {/* The summary: beside the books on a desktop, under them on a phone,
           where Continue also rides in a bar above the tabs (`.basketbar`). */}
-      <aside class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 lg:sticky lg:top-[100px]">
+      <aside class="basket-summary bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 lg:sticky lg:top-[100px]">
 
         {/*
           * The summary stack. One row per thing that happened to the price, in
@@ -81,7 +83,7 @@ import Rosette from '../components/Rosette.astro';
           </div>
         </div>
 
-      <div class="mt-4 flex flex-col gap-4">
+      <div class="basket-total mt-4 flex flex-col gap-4">
         <p class="flex items-baseline justify-between text-[15px] text-[var(--color-ink-soft)]">
           Subtotal <span id="subtotal" class="price text-[24px] ml-2"></span>
         </p>
