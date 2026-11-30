@@ -391,7 +391,7 @@ import CheckoutFields from '../components/CheckoutFields.astro';
         // organiser's next basket opening as a group already sent.
         if (group?.organiser) leaveGroup();
         else clear();
-        window.location.href = `/order?ref=${result.ref}&t=${result.token}`;
+        window.location.href = `/order?ref=${result.ref}&t=${result.token}&sent=1`;
       } catch {
         showError('We could not reach the shop. Check your connection and try again.');
         submit.disabled = false;

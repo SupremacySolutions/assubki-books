@@ -458,6 +458,8 @@ export interface OrderView {
   id: number;
   /** Messages the customer has not opened yet. */
   unread_for_customer: number;
+  /** How to pay, as the shop sent it when confirming. Shown on the order page. */
+  payment_message?: string | null;
   /** Messages the owner has not opened yet. */
   unread_for_owner: number;
   /** When the thread last moved, either way. Null on an order with no thread. */
@@ -587,7 +589,7 @@ export async function getOrder(ref: string, token: string): Promise<OrderView | 
             shipment_id, split_group,
             confirmed_at, paid_at, dispatched_at, completed_at, tracking_number,
             postage_provider, postage_service, telegram, cancel_note,
-            customer_cancel_note, cancel_requested_at, amended_at,
+            customer_cancel_note, cancel_requested_at, amended_at, payment_message,
             access_token, telegram_chat_id, COALESCE(cash_payment, 0) as cash_payment,
             COALESCE(unread_for_customer, 0) AS unread_for_customer,
             COALESCE(unread_for_owner, 0) AS unread_for_owner,
