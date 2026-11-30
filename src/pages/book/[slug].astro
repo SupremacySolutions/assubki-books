@@ -511,7 +511,7 @@ const jsonLd = {
             another edition, a colour, a part of a set - so they look and
             behave alike: the one in view is marked, the others are links. */}
         {(editionRow || choiceRow || setRow) && (
-          <div class="mt-6 space-y-4">
+          <div class="mt-6 space-y-5">
             {editionRow && <ChoicePicker name={editionRow.name} options={editionRow.options} />}
             {choiceRow && <ChoicePicker name={choiceRow.name} options={choiceRow.options} stay />}
             {setRow && <ChoicePicker name={setRow.name} options={setRow.options} />}
@@ -525,7 +525,7 @@ const jsonLd = {
           */}
         {
           deals.length > 0 && (
-            <div class="mt-6" id="multibuyOffers">
+            <div class="mt-5" id="multibuyOffers">
               <p class="eyebrow mb-2">Multi-buy - buy more, pay less</p>
               {/* Said, because a customer buying ten in mixed colours would
                   otherwise assume the offer means ten of one. */}
@@ -535,17 +535,17 @@ const jsonLd = {
                   {book.choice_min_pence !== book.choice_max_pence && ` at ${price(book.price_pence)}`} counts towards these.
                 </p>
               )}
-              <ul class="flex flex-wrap gap-2">
+              <ul class="opt-chips">
                 <li>
                   <button
                     type="button"
                     data-mb-qty="1"
                     aria-pressed="true"
                     disabled={!(item.available > 0)}
-                    class="mb-chip block text-left px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight border-[var(--color-rule)] hover:border-[var(--color-navy)] aria-pressed:border-[var(--color-navy)] aria-pressed:ring-1 aria-pressed:ring-[var(--color-navy)] disabled:cursor-default"
+                    class="mb-chip opt-chip"
                   >
-                    <span class="block font-medium">1 copy</span>
-                    <span class="block mt-0.5 text-[var(--color-ink-faint)]">{price(nowPence)}</span>
+                    <span class="opt-chip-label">1 copy</span>
+                    <span class="opt-chip-sub">{price(nowPence)} each</span>
                   </button>
                 </li>
                 {deals.map(({ offer, save }) => {
@@ -558,20 +558,21 @@ const jsonLd = {
                         data-mb-kind={offer.kind}
                         aria-pressed="false"
                         disabled={!(item.available > 0) || short}
-                        class:list={[
-                          'mb-chip block text-left px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight border-[var(--color-rule)] hover:border-[var(--color-navy)] aria-pressed:border-[var(--color-navy)] aria-pressed:ring-1 aria-pressed:ring-[var(--color-navy)] disabled:cursor-default',
-                          short && 'opacity-55',
-                        ]}
+                        class="mb-chip opt-chip"
                       >
-                        <span class="block font-medium">{offerHeading(offer)}</span>
-                        <span class="flex items-baseline gap-1.5 mt-0.5">
-                          <span class="price text-[14px]">{offerPrice(offer)}</span>
+                        {/* Two lines, like every other chip: what it is and what
+                            it saves, then what it costs against what it would. */}
+                        <span class="flex items-baseline justify-between gap-3">
+                          <span class="opt-chip-label">{offerHeading(offer)}</span>
+                          <span class="text-[12px] font-medium text-[var(--color-outstock)] whitespace-nowrap">
+                            {short ? `Only ${item.available} left` : `Save ${price(save)}`}
+                          </span>
+                        </span>
+                        <span class="flex items-baseline gap-1.5">
+                          <span class="price text-[13.5px]">{offerPrice(offer)}</span>
                           <span class="text-[12.5px] text-[var(--color-ink-faint)] line-through decoration-1">
                             {offerWas(offer, nowPence)}
                           </span>
-                        </span>
-                        <span class="block mt-0.5 text-[12px] font-medium text-[var(--color-outstock)]">
-                          {short ? `Only ${item.available} in stock` : `Save ${price(save)}`}
                         </span>
                       </button>
                     </li>

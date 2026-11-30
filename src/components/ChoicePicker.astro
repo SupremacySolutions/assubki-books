@@ -49,27 +49,20 @@ const showPrices = new Set(options.map((o) => o.pricePence)).size > 1;
       </>
     )}
   </p>
-  <ul class="flex flex-wrap gap-2" aria-label={name}>
+  <ul class="opt-chips" aria-label={name}>
     {options.map((o) => (
       <li>
         <a
           href={o.current ? undefined : o.href}
           aria-current={o.current ? 'true' : undefined}
           data-choice-link={stay && !o.current ? '' : undefined}
-          class:list={[
-            'block min-h-[44px] px-3 py-2 rounded-[3px] border text-[13.5px] leading-tight',
-            o.current
-              ? 'border-[var(--color-navy)] bg-[var(--color-navy)] text-white'
-              : 'border-[var(--color-rule)] hover:border-[var(--color-navy)]',
-            o.out && !o.current && 'opacity-60',
-          ]}
+          data-out={o.out ? '' : undefined}
+          class="opt-chip"
         >
-          <span class:list={['block font-medium', o.out && !o.current && 'line-through decoration-1']}>
-            {o.label}
-          </span>
+          <span class="opt-chip-label">{o.label}</span>
           {(o.detail || showPrices || o.out) && (
-            <span class:list={['block mt-0.5', o.current ? 'text-white/80' : 'text-[var(--color-ink-faint)]']}>
-              {[o.detail, showPrices ? price(o.pricePence) : null, o.out ? 'sold out' : null]
+            <span class="opt-chip-sub">
+              {[o.detail, showPrices ? price(o.pricePence) : null, o.out ? 'Sold out' : null]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
