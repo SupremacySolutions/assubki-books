@@ -89,8 +89,8 @@ const links = [
       <a
         href="/basket"
         class:list={[
-          'xl:hidden relative inline-flex items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] font-medium shrink-0 text-white',
-          task ? 'inline-flex' : 'hidden md:inline-flex',
+          'relative items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] font-medium shrink-0 text-white',
+          task ? 'inline-flex xl:hidden' : 'hidden md:inline-flex xl:hidden',
           path.startsWith('/basket') ? 'bg-[var(--color-navy)]' : 'bg-[var(--color-navy-deep)]',
         ]}
         aria-label="Basket"

@@ -365,6 +365,7 @@ const jsonLd = {
 ---
 
 <Base
+  task
   title={pageTitle}
   description={shareDescription}
   image={shareImage}
@@ -410,11 +411,19 @@ const jsonLd = {
               </div>
             )
           }
+          {/* Which picture of how many: seven thumbnails used to wrap to two
+              rows under the cover on a phone; now they scroll in one row and
+              the count says there is more to see. */}
+          {gallery.length > 1 && (
+            <span data-gallery-count class="absolute right-2.5 bottom-2.5 rounded-full bg-[var(--color-ink)]/65 px-2.5 py-0.5 text-[11.5px] font-medium text-white tabular-nums">
+              1 / {gallery.length}
+            </span>
+          )}
         </div>
 
         {
           gallery.length > 1 && (
-            <ul class="mt-3 flex gap-2.5 flex-wrap">
+            <ul class="mt-3 flex gap-2.5 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:-mx-5 max-md:px-5 md:flex-wrap">
               {gallery.map((img, i) => (
                 <li>
                   <button
@@ -437,7 +446,7 @@ const jsonLd = {
       <div>
         {
           book.categories.length > 0 && (
-            <div class="flex flex-wrap gap-1.5 mb-3">
+            <div class="hidden md:flex flex-wrap gap-1.5 mb-3">
               {book.categories.map((c) => (
                 <a href={`/catalogue/${c.path}`} class="classmark !rounded-[var(--radius-pill)] !px-2.5 !py-1 hover:bg-[var(--color-wash)]">
                   {classmark(c.slug)} · {c.name}
@@ -506,6 +515,20 @@ const jsonLd = {
           )
         }
 
+        {/* On a phone the price panel is a screen further down, below the
+            options; the price and whether it is here are the second thing
+            anyone wants to know, so they are said again right here. */}
+        <p class="md:hidden mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="price text-[24px] leading-none">{price(nowPence)}</span>
+          {off > 0 && <span class="text-[14px] text-[var(--color-ink-faint)] line-through decoration-1">{price(item.price_pence)}</span>}
+          <span
+            class:list={[
+              'text-[12.5px] font-medium px-2.5 py-0.5 rounded-[var(--radius-pill)]',
+              avail.state === 'in' && 'text-[var(--color-instock)] bg-[var(--color-instock)]/10',
+              avail.state === 'low' && 'text-[var(--color-outstock)] bg-[var(--color-outstock)]/10',
+              avail.state === 'out' && 'text-[var(--color-ink-faint)] bg-[var(--color-rule)]/60',
+            ]}>{pillLabel}</span>
+        </p>
         {/* Above the price, because which option they are looking at decides
             what the price means. One component for every kind of choice -
             another edition, a colour, a part of a set - so they look and
@@ -651,7 +674,10 @@ const jsonLd = {
           {
             item.available > 0 ? (
               <>
-              <div class="mt-5 flex flex-wrap items-center gap-3">
+              {/* On a phone this row is the buy bar fixed to the bottom of the
+                  screen (`.buybar` in global.css), so Add to basket is always
+                  in reach - it was two screens down on a book with options. */}
+              <div class="buybar mt-5 flex flex-wrap items-center gap-3">
                 {/* A stepper rather than a bare number field: on a phone the
                     native spinner does not exist at all, and most orders are
                     for one or two. The field stays typeable for the rest. */}
@@ -688,10 +714,10 @@ const jsonLd = {
                 >
                   Add to basket
                 </button>
+                <a href="/basket" id="tobasket" class="tobasket inline-block text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
+                  View basket →
+                </a>
               </div>
-              <a href="/basket" id="tobasket" class="mt-3 inline-block text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2 hidden">
-                View basket →
-              </a>
 
               {/* The basket page says when it could not take what was asked
                   for; adding from here used to cut the quantity down and
@@ -709,6 +735,7 @@ const jsonLd = {
                 {/* Brass, not navy. Reserving is a different act from buying
                     something that is on the shelf, and the button should not
                     pretend otherwise. */}
+                <div class="buybar buybar-single mt-5">
                 <button
                   type="button"
                   id="reserve"
@@ -719,6 +746,7 @@ const jsonLd = {
                 >
                   Reserve a copy
                 </button>
+                </div>
                 <p id="addnote" role="status" class="mt-2 text-[13.5px] text-[var(--color-outstock)]" hidden />
               </>
             ) : coming ? (
@@ -1055,8 +1083,9 @@ const jsonLd = {
       // Confirm in place. A redirect to the basket costs the customer their
       // position in a 226-title catalogue.
       if (result.added > 0) {
-        addBtn.textContent = member ? 'Added to the group' : 'Added';
+        addBtn.textContent = member ? 'Added to the group' : '✓ Added';
         toBasket?.classList.remove('hidden');
+        addBtn.closest('.buybar')?.classList.add('is-added');
       }
       setTimeout(() => {
         addBtn.textContent = 'Add to basket';
@@ -1148,6 +1177,9 @@ const jsonLd = {
         cover.classList.toggle('p-4', !fits);
         for (const t of document.querySelectorAll('.thumb')) t.setAttribute('aria-pressed', 'false');
         thumb.setAttribute('aria-pressed', 'true');
+        const count = document.querySelector<HTMLElement>('[data-gallery-count]');
+        const all = [...document.querySelectorAll('.thumb')];
+        if (count) count.textContent = `${all.indexOf(thumb) + 1} / ${all.length}`;
       });
     }
   </script>
