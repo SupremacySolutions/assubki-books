@@ -1,0 +1,140 @@
+---
+/**
+ * Search as its own screen on a phone.
+ *
+ * Opened by any `[data-search-open]` button (the header's magnifier and the
+ * Search tab). Full screen with the keyboard up, recent searches from this
+ * device, and the same live title suggestions as the desktop box - the
+ * `data-suggest` form is wired by search-suggest.ts like every other.
+ *
+ * It is a plain GET form to /catalogue underneath, so pressing Enter works
+ * with or without the suggestions.
+ */
+---
+
+<dialog id="search-sheet" class="search-sheet" aria-label="Search the catalogue">
+  <div class="mx-auto max-w-xl px-4 pt-3 pb-8">
+    <form action="/catalogue" method="get" role="search" data-suggest class="flex items-center gap-2">
+      <label for="sheet-q" class="sr-only">Search the catalogue</label>
+      <input
+        id="sheet-q"
+        type="search"
+        name="q"
+        enterkeyhint="search"
+        placeholder="Title in English, Arabic or Urdu"
+        class="field !rounded-[var(--radius-pill)] !min-h-[46px] flex-1"
+        autocomplete="off"
+      />
+      <button type="button" data-search-close class="shrink-0 min-h-[44px] px-2 text-[15px] text-[var(--color-navy)]">Cancel</button>
+    </form>
+
+    <div data-recent hidden class="mt-6">
+      <div class="flex items-baseline justify-between">
+        <p class="eyebrow">Recent</p>
+        <button type="button" data-recent-clear class="text-[13px] text-[var(--color-ink-faint)] underline underline-offset-2">Clear</button>
+      </div>
+      <ul data-recent-list class="mt-3 flex flex-wrap gap-2"></ul>
+    </div>
+
+    <div class="mt-6">
+      <p class="eyebrow">Browse</p>
+      <ul class="mt-3 grid gap-1">
+        <li><a href="/catalogue" class="flex min-h-[44px] items-center justify-between border-b border-[var(--color-rule-faint)] text-[15.5px]">All titles <span aria-hidden="true" class="text-[var(--color-ink-faint)]">→</span></a></li>
+        <li><a href="/catalogue?stock=in" class="flex min-h-[44px] items-center justify-between border-b border-[var(--color-rule-faint)] text-[15.5px]">In stock now <span aria-hidden="true" class="text-[var(--color-ink-faint)]">→</span></a></li>
+        <li><a href="/catalogue?sort=newest" class="flex min-h-[44px] items-center justify-between border-b border-[var(--color-rule-faint)] text-[15.5px]">New releases <span aria-hidden="true" class="text-[var(--color-ink-faint)]">→</span></a></li>
+        <li><a href="/shipments" class="flex min-h-[44px] items-center justify-between border-b border-[var(--color-rule-faint)] text-[15.5px]">Coming soon <span aria-hidden="true" class="text-[var(--color-ink-faint)]">→</span></a></li>
+      </ul>
+      <p class="mt-5 text-[13.5px] text-[var(--color-ink-faint)] leading-relaxed">
+        Can't find a title? Search for it anyway - if we do not list it, the results page lets you ask us to source it.
+      </p>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  .search-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--color-paper-raised);
+    color: var(--color-ink);
+    padding-top: env(safe-area-inset-top);
+  }
+  .search-sheet[open] {
+    animation: search-in 0.2s ease-out;
+  }
+  @keyframes search-in {
+    from { opacity: 0; transform: translateY(12px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .search-sheet[open] { animation: none; }
+  }
+</style>
+
+<script>
+  const KEY = 'asb-recent-searches';
+  const sheet = document.querySelector<HTMLDialogElement>('#search-sheet');
+
+  const read = (): string[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  };
+  const write = (list: string[]) => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(list.slice(0, 8)));
+    } catch {
+      /* private browsing: recent searches are a convenience, not a feature */
+    }
+  };
+
+  function paintRecent() {
+    const wrap = sheet?.querySelector<HTMLElement>('[data-recent]');
+    const list = sheet?.querySelector<HTMLElement>('[data-recent-list]');
+    if (!wrap || !list) return;
+    const items = read();
+    wrap.hidden = items.length === 0;
+    list.replaceChildren(
+      ...items.map((term) => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = `/catalogue?q=${encodeURIComponent(term)}`;
+        a.textContent = term;
+        a.className =
+          'inline-flex min-h-[38px] items-center rounded-full border border-[var(--color-rule)] bg-white px-3.5 text-[14px] text-[var(--color-navy)]';
+        li.appendChild(a);
+        return li;
+      }),
+    );
+  }
+
+  // Every search form on the page remembers what was searched for.
+  for (const form of document.querySelectorAll<HTMLFormElement>('form[role="search"]')) {
+    form.addEventListener('submit', () => {
+      const term = String(new FormData(form).get('q') ?? '').trim();
+      if (!term) return;
+      write([term, ...read().filter((t) => t.toLowerCase() !== term.toLowerCase())]);
+    });
+  }
+
+  for (const button of document.querySelectorAll<HTMLElement>('[data-search-open]')) {
+    button.addEventListener('click', () => {
+      if (!sheet) return;
+      paintRecent();
+      sheet.showModal();
+      sheet.querySelector<HTMLInputElement>('input[name="q"]')?.focus();
+    });
+  }
+  sheet?.querySelector('[data-search-close]')?.addEventListener('click', () => sheet.close());
+  sheet?.querySelector('[data-recent-clear]')?.addEventListener('click', () => {
+    write([]);
+    paintRecent();
+  });
+</script>

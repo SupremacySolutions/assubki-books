@@ -3,37 +3,64 @@ import Rosette from './Rosette.astro';
 import { SITE } from '../lib/format';
 
 /*
+ * Three widths, three shapes.
+ *
+ * Phone (below md): one slim row - the name and a search button. Everything
+ * else lives in the tab bar at the bottom of the screen (TabBar.astro), where a
+ * thumb reaches it. The old phone header was three sticky rows (name and
+ * basket, a sideways-scrolling pill row, a search field): about 180px of a
+ * 664px screen on every page, with "Pre-order" cut off at the edge.
+ *
+ * Tablet (md to xl): name, search field and basket on one row, the links on a
+ * row of pills underneath.
+ *
+ * Desktop (xl and up): everything on one row.
+ *
  * The home page carries a full-width search pill in its hero, so a second box
  * eighty pixels above it is just two search fields arguing. Every other page
  * keeps the header one.
  */
-interface Props { search?: boolean }
-const { search = true } = Astro.props;
+interface Props {
+  search?: boolean;
+  /**
+   * A task screen (a book, checkout, an order). The tab bar is hidden there,
+   * so the phone header shows the basket itself.
+   */
+  task?: boolean;
+}
+const { search = true, task = false } = Astro.props;
 
 const path = Astro.url.pathname;
 const q = Astro.url.searchParams.get('q') ?? '';
-const isCatalogue = path.startsWith('/catalogue');
+
+const links = [
+  { href: '/catalogue', label: 'Catalogue', on: path.startsWith('/catalogue') },
+  { href: '/shipments', label: 'Coming soon', on: path.startsWith('/shipments') || path.startsWith('/preorders') },
+  { href: '/about', label: 'About', on: path === '/about' },
+  { href: '/contact', label: 'Contact', on: path === '/contact' },
+  { href: '/order', label: 'Your order', on: path.startsWith('/order') },
+];
 ---
 
 <header class="border-b border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)] sticky top-0 z-40">
   <div class="mx-auto max-w-[var(--width-shop)] px-5 md:px-10">
-    <div class="flex items-center gap-4 py-3.5">
+    <div class="flex items-center gap-3 md:gap-4 py-2.5 md:py-3.5">
       <a href="/" class="flex items-center gap-2.5 shrink-0 group" aria-label={`${SITE.name} home`}>
         <span class="text-[var(--color-navy)] transition-transform duration-300 group-hover:rotate-45 motion-reduce:transform-none">
-          <Rosette size={28} />
+          <Rosette size={26} />
         </span>
         <span class="leading-none">
-          <span class="block font-[family-name:var(--font-display)] text-[18px] font-semibold text-[var(--color-navy-deep)] tracking-[-0.02em]">
+          <span class="block font-[family-name:var(--font-display)] text-[17px] md:text-[18px] font-semibold text-[var(--color-navy-deep)] tracking-[-0.02em]">
             As-Subkī Books
           </span>
-          <span class="ar text-[13px] text-[var(--color-ink-faint)] leading-none mt-1">{SITE.nameAr}</span>
+          <span class="ar hidden md:inline-block text-[13px] text-[var(--color-ink-faint)] leading-none mt-1">{SITE.nameAr}</span>
         </span>
       </a>
 
-      <!-- Search is the primary action on a 226-title catalogue where people
-           arrive already knowing the text they need. -->
+      <!-- Search is the primary action on a catalogue where people arrive
+           already knowing the text they need. -->
       {search && (
-      <form action="/catalogue" method="get" class="hidden md:flex flex-1 max-w-md ml-auto" role="search" data-suggest>
+      <form action="/catalogue" method="get" class="hidden md:flex flex-1 max-w-md xl:max-w-[26rem] ml-auto" role="search" data-suggest>
         <label for="hdr-q" class="sr-only">Search the catalogue</label>
         <input
           id="hdr-q"
@@ -47,18 +74,24 @@ const isCatalogue = path.startsWith('/catalogue');
       </form>
       )}
 
-      <!-- The basket rides in the top row on phones, where it is always in
-           view. In the scrolling row below it sat past the right edge, so the
-           one thing a shopper comes back to needed a sideways swipe to reach -
-           and the count never showed at all, because the only badge lived in
-           the desktop nav this row replaces. -->
+      {/* Phone: a search button opens the full-screen search (SearchSheet). */}
+      <button
+        type="button"
+        data-search-open
+        class="md:hidden ml-auto grid place-items-center w-11 h-11 rounded-full text-[var(--color-navy-deep)] hover:bg-[var(--color-wash-soft)]"
+        aria-label="Search the catalogue"
+      >
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      </button>
+
+      {/* The basket in the top row: always from md to xl, and on a phone only
+          on task screens, where the tab bar (and its basket) is hidden. */}
       <a
         href="/basket"
         class:list={[
-          'xl:hidden relative ml-auto inline-flex items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] font-medium shrink-0',
-          path.startsWith('/basket')
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'bg-[var(--color-navy-deep)] text-white',
+          'xl:hidden relative inline-flex items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] font-medium shrink-0 text-white',
+          task ? 'inline-flex' : 'hidden md:inline-flex',
+          path.startsWith('/basket') ? 'bg-[var(--color-navy)]' : 'bg-[var(--color-navy-deep)]',
         ]}
         aria-label="Basket"
       >
@@ -67,7 +100,7 @@ const isCatalogue = path.startsWith('/catalogue');
           <circle cx="18" cy="20" r="1.25" />
           <path d="M3 4h2l2.1 10.2a2 2 0 0 0 2 1.6h8.7a2 2 0 0 0 1.9-1.4L21 8H6" />
         </svg>
-        <span>Basket</span>
+        <span class="hidden sm:inline">Basket</span>
         <span
           data-basket-count
           hidden
@@ -75,52 +108,17 @@ const isCatalogue = path.startsWith('/catalogue');
         >0</span>
       </a>
 
-      {/* From xl only. The six links and the basket need ~650px beside the
-          name and the search box: at 768 the search box was squeezed to
-          nothing and "Basket" hung past the edge, so every page scrolled
-          sideways on a tablet, and at 1024 the search box was 40px wide.
-          Below xl the links use the pill row underneath, as on a phone, and
-          the basket stays up here. */}
-      <nav class="hidden xl:flex items-center gap-2 ml-auto shrink-0" aria-label="Main">
-        <a
-          href="/about"
-          class:list={[
-            'hidden sm:block px-3 py-2 text-[14.5px] rounded-sm hover:text-[var(--color-navy)] transition-colors',
-            path === '/about' ? 'text-[var(--color-navy)] font-medium' : 'text-[var(--color-ink-soft)]',
-          ]}>About</a
-        >
-        <a
-          href="/catalogue"
-          class:list={[
-            'px-3 py-2 text-[14.5px] rounded-sm hover:text-[var(--color-navy)] transition-colors',
-            isCatalogue ? 'text-[var(--color-navy)] font-medium' : 'text-[var(--color-ink-soft)]',
-          ]}>Catalogue</a
-        >
-        <a
-          href="/shipments"
-          class:list={[
-            'px-3 py-2 text-[14.5px] rounded-sm hover:text-[var(--color-navy)] transition-colors',
-            path.startsWith('/shipments')
-              ? 'text-[var(--color-navy)] font-medium'
-              : 'text-[var(--color-ink-soft)]',
-          ]}>Upcoming shipments</a
-        >
-        <a
-          href="/preorders"
-          class:list={[
-            'px-3 py-2 text-[14.5px] rounded-sm hover:text-[var(--color-navy)] transition-colors whitespace-nowrap',
-            path.startsWith('/preorders')
-              ? 'text-[var(--color-navy)] font-medium'
-              : 'text-[var(--color-ink-soft)]',
-          ]}>Pre-order</a
-        >
-        <a
-          href="/order"
-          class:list={[
-            'px-3 py-2 text-[14.5px] rounded-sm hover:text-[var(--color-navy)] transition-colors whitespace-nowrap',
-            path.startsWith('/order') ? 'text-[var(--color-navy)] font-medium' : 'text-[var(--color-ink-soft)]',
-          ]}>Look up order</a
-        >
+      <nav class="hidden xl:flex items-center gap-1 ml-auto shrink-0" aria-label="Main">
+        {links.map((l) => (
+          <a
+            href={l.href}
+            aria-current={l.on ? 'page' : undefined}
+            class:list={[
+              'px-3 py-2 text-[14.5px] rounded-sm whitespace-nowrap hover:text-[var(--color-navy)] transition-colors',
+              l.on ? 'text-[var(--color-navy)] font-medium' : 'text-[var(--color-ink-soft)]',
+            ]}
+          >{l.label}</a>
+        ))}
         <a
           href="/basket"
           class="relative ml-1 inline-flex items-center gap-2 rounded-[var(--radius-pill)] bg-[var(--color-navy-deep)] px-4 py-[9px] text-[14.5px] font-medium text-white hover:bg-[var(--color-navy)] transition-colors"
@@ -141,70 +139,18 @@ const isCatalogue = path.startsWith('/catalogue');
       </nav>
     </div>
 
-    <nav class="scroll-hint -mx-5 md:-mx-10 flex items-center gap-1 overflow-x-auto overscroll-x-contain border-t border-[var(--color-rule-soft)] px-5 md:px-10 py-2 xl:hidden" aria-label="Mobile">
-      <a
-        href="/about"
-        class:list={[
-          'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
-          path === '/about'
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
-        ]}
-      >About</a>
-      <a
-        href="/catalogue"
-        class:list={[
-          'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
-          isCatalogue
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
-        ]}
-      >Catalogue</a>
-      <a
-        href="/shipments"
-        class:list={[
-          'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
-          path.startsWith('/shipments')
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
-        ]}
-      >Upcoming shipments</a>
-      <a
-        href="/preorders"
-        class:list={[
-          'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
-          path.startsWith('/preorders')
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
-        ]}
-      >Pre-order</a>
-      <a
-        href="/order"
-        class:list={[
-          'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
-          path.startsWith('/order')
-            ? 'bg-[var(--color-navy)] text-white'
-            : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
-        ]}
-      >Look up order</a>
+    {/* Tablet only: the links as a row of pills under the name. */}
+    <nav class="hidden md:flex xl:hidden -mx-10 items-center gap-1 overflow-x-auto overscroll-x-contain border-t border-[var(--color-rule-soft)] px-10 py-2" aria-label="Sections">
+      {links.map((l) => (
+        <a
+          href={l.href}
+          aria-current={l.on ? 'page' : undefined}
+          class:list={[
+            'shrink-0 rounded-[var(--radius-pill)] px-3.5 py-2 text-[14px] transition-colors duration-200',
+            l.on ? 'bg-[var(--color-navy)] text-white' : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]',
+          ]}
+        >{l.label}</a>
+      ))}
     </nav>
-
-    <!-- On phones the search field drops to its own row rather than being
-         hidden behind an icon: it is the main way in. Off on the home page for
-         the same reason as the desktop one - the hero already has it. -->
-    {search && (
-    <form action="/catalogue" method="get" class="md:hidden pb-3" role="search" data-suggest>
-      <label for="hdr-q-m" class="sr-only">Search the catalogue</label>
-      <input
-        id="hdr-q-m"
-        type="search"
-        name="q"
-        value={q}
-        placeholder="Title in English, Arabic or Urdu"
-        class="field"
-        autocomplete="off"
-      />
-    </form>
-    )}
   </div>
 </header>

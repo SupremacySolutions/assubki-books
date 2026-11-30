@@ -844,3 +844,34 @@
     color: var(--color-ink-faint);
   }
 }
+
+/*
+ * Room under the page for the phone's fixed bars: the tab bar on browsing
+ * screens, a page's own action bar on task screens. Without it the footer's
+ * last line sat underneath the bar.
+ */
+@media (max-width: 767.98px) {
+  body.has-tabbar {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+
+/* "Your orders" on this device (src/scripts/your-orders.ts). Built by script,
+   so styled here rather than with utility classes the build cannot see. */
+.your-order {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-rule-soft);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+  transition: border-color 0.15s;
+}
+.your-order:hover { border-color: var(--color-navy); }
+.your-order--wait { border-color: #e6d9b8; background: #fdfaf1; }
+.your-order-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.your-order-label { font-weight: 600; font-size: 15px; color: var(--color-ink); }
+.your-order-ref { font-size: 12.5px; letter-spacing: 0.08em; color: var(--color-ink-faint); font-variant-numeric: tabular-nums; }
+.your-order-summary { font-size: 14px; color: var(--color-ink-soft); }
+.your-order-action { font-size: 14px; font-weight: 500; color: var(--color-navy); }
