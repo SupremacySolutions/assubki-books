@@ -39,6 +39,9 @@ const year = new Date().getFullYear();
           <li><a href="/order" class="hover:text-white">Your order</a></li>
           <li><a href="/about" class="hover:text-white">About the shop</a></li>
           <li><a href="/contact" class="hover:text-white">Contact</a></li>
+          {/* Shown only on a phone that can add the shop to its home screen
+              (scripts/install-prompt.ts). */}
+          <li><a href="#install-app" data-install-open hidden class="hover:text-white">Add to home screen</a></li>
         </ul>
       </nav>
 

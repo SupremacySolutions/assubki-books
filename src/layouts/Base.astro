@@ -5,6 +5,7 @@ import Footer from '../components/Footer.astro';
 import Rosette from '../components/Rosette.astro';
 import TabBar from '../components/TabBar.astro';
 import SearchSheet from '../components/SearchSheet.astro';
+import InstallPrompt from '../components/InstallPrompt.astro';
 import { SITE } from '../lib/format';
 import { SHARE_SIZE, SHOP_CARD } from '../lib/image-presets';
 
@@ -130,6 +131,7 @@ const ogType = !image || /[?&]p=share\b|\.jpe?g(\?|$)/.test(image) ? 'image/jpeg
     <Footer />
     {!task && <TabBar />}
     <SearchSheet />
+    <InstallPrompt />
 
     <script>
       import '../scripts/basket.ts';
