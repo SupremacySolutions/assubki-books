@@ -9087,6 +9087,56 @@ async function reviews() {
   t.ok(!(await html(`/book/${slug}`)).includes('Clear print'), 'hidden, it comes off the page');
   await fetch(`${SITE}/api/admin/reviews/update`, { method: 'POST', redirect: 'manual', headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&action=publish` });
   t.ok((await one(`SELECT status FROM reviews WHERE id = ${id}`)).status === 'hidden', 'and nobody signed out can publish one');
+
+  // --- asking past customers ---------------------------------------------
+  // Two finished orders from "before reviews existed": completed, never asked.
+  const past = [];
+  for (let i = 0; i < 2; i++) {
+    const pb = await makeBook({ stock: '3', price: '4.00' });
+    const po = await placeOrder(pb.id, 'collection');
+    await admin(`/api/admin/orders/${po.ref}/confirm`, {});
+    await admin(`/api/admin/orders/${po.ref}/status`, { status: 'paid' });
+    await admin(`/api/admin/orders/${po.ref}/status`, { status: 'dispatched' });
+    await admin(`/api/admin/orders/${po.ref}/status`, { status: 'completed' });
+    past.push(po);
+  }
+  await db(`UPDATE orders SET review_invited_at = NULL WHERE ref IN ('${past[0].ref}', '${past[1].ref}')`);
+  // And one whose address has already bounced twice.
+  const bounced = await placeOrder((await makeBook({ stock: '2', price: '4.00' })).id, 'collection');
+  for (const st of ['paid', 'dispatched', 'completed']) {
+    if (st === 'paid') await admin(`/api/admin/orders/${bounced.ref}/confirm`, {});
+    await admin(`/api/admin/orders/${bounced.ref}/status`, { status: st });
+  }
+  await db(`UPDATE orders SET review_invited_at = NULL, review_invite_failures = 2 WHERE ref = '${bounced.ref}'`);
+
+  let panel = visibleText(await html('/admin/reviews'));
+  t.ok(/Left to ask\s*[1-9]/.test(panel) && panel.includes('Send to the next'), 'the portal shows who is left to ask, with a button');
+  t.ok(/Could not reach\s*[1-9]/.test(panel), 'and counts customers who could not be reached');
+
+  // Press until nobody is left (each press is one batch).
+  for (let i = 0; i < 30 && (await html('/admin/reviews')).includes('action="/api/admin/reviews/invite"'); i++) {
+    await admin('/api/admin/reviews/invite', {});
+  }
+  const askedRows = await db(`SELECT ref, review_invited_at FROM orders WHERE ref IN ('${past[0].ref}', '${past[1].ref}')`);
+  t.ok(askedRows.length === 2 && askedRows.every((r) => r.review_invited_at > 0), 'pressing asks the past customers');
+  t.ok((await one(`SELECT review_invited_at FROM orders WHERE ref = '${bounced.ref}'`)).review_invited_at === null,
+    'and leaves a customer who could not be reached twice alone');
+
+  panel = await html('/admin/reviews');
+  t.ok(!panel.includes('action="/api/admin/reviews/invite"') && visibleText(panel).includes('Every past customer has been asked'),
+    'with nobody left, the button is gone and the panel says so');
+
+  const before = askedRows.map((r) => r.review_invited_at).join();
+  await admin('/api/admin/reviews/invite', {});
+  const after = (await db(`SELECT review_invited_at FROM orders WHERE ref IN ('${past[0].ref}', '${past[1].ref}')`)).map((r) => r.review_invited_at).join();
+  t.ok(before === after, 'and a stray press asks nobody a second time');
+  const log = process.env.E2E_SERVER_LOG ? readFileSync(process.env.E2E_SERVER_LOG, 'utf8') : '';
+  // By email, or by Telegram for a customer who connected it - one or the other.
+  const invites = (ref) =>
+    log.split('\n').filter((line) =>
+      line.includes(`How were your books? - ${ref}`) ||
+      (line.includes('"text":"*How were the books') && line.includes(`ref=${ref}&`))).length;
+  t.ok(past.every((po) => invites(po.ref) === 1), 'each past customer got exactly one message');
 }
 
 const SUITES = [

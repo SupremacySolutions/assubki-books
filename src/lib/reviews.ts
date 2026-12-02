@@ -237,42 +237,99 @@ export async function deleteReview(id: number): Promise<void> {
 /** How many orders a press of "Ask" covers. Kept small for the email allowance. */
 export const INVITE_BATCH = 20;
 
-const NOT_ASKED = `
-  o.status = 'completed' AND o.review_invited_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+/** Failed deliveries before an order is set aside rather than retried. */
+export const INVITE_TRIES = 2;
+
+/** A finished order with at least one book still on the site to review. */
+const REVIEWABLE = `
+  o.status = 'completed'
   AND EXISTS (SELECT 1 FROM order_items oi JOIN books b ON b.id = oi.book_id
                WHERE oi.order_id = o.id AND b.deleted_at IS NULL AND b.status != 'archived')`;
 
-/** Finished orders whose customers were never asked, and have reviewed nothing. */
-export async function ordersNotAsked(): Promise<number> {
-  const row = await db()
-    .prepare(`SELECT COUNT(*) AS n FROM orders o WHERE ${NOT_ASKED}`)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
+/** Never asked, has reviewed nothing, and has not failed too often. */
+const TO_ASK = `${REVIEWABLE}
+  AND o.review_invited_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+  AND COALESCE(o.review_invite_failures, 0) < ${INVITE_TRIES}`;
+
+export interface InviteStats {
+  /** Still to be asked. */
+  left: number;
+  /** Asked already, by the "Order complete" message or from the portal. */
+  asked: number;
+  /** Could not be reached after {@link INVITE_TRIES} tries; set aside. */
+  unreachable: number;
 }
 
-export async function nextToAsk(limit = INVITE_BATCH): Promise<
-  { id: number; ref: string; access_token: string; customer_name: string; email: string; telegram_chat_id: string | null; titles: string }[]
-> {
+export async function inviteStats(): Promise<InviteStats> {
+  const row = await db()
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN o.review_invited_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+                   AND COALESCE(o.review_invite_failures, 0) < ${INVITE_TRIES} THEN 1 ELSE 0 END) AS left_,
+         SUM(CASE WHEN o.review_invited_at IS NOT NULL THEN 1 ELSE 0 END) AS asked,
+         SUM(CASE WHEN o.review_invited_at IS NULL
+                   AND COALESCE(o.review_invite_failures, 0) >= ${INVITE_TRIES} THEN 1 ELSE 0 END) AS unreachable
+         FROM orders o
+        WHERE ${REVIEWABLE}`,
+    )
+    .first<{ left_: number | null; asked: number | null; unreachable: number | null }>();
+  return { left: row?.left_ ?? 0, asked: row?.asked ?? 0, unreachable: row?.unreachable ?? 0 };
+}
+
+export interface InviteTarget {
+  id: number;
+  ref: string;
+  access_token: string;
+  customer_name: string;
+  email: string;
+  telegram_chat_id: string | null;
+  titles: string[];
+}
+
+/**
+ * Takes the next batch to ask, in one statement.
+ *
+ * Marking them asked *before* sending is what makes a double press (or two
+ * tabs) safe: the second request finds them already taken and cannot message
+ * the same customers again. A send that fails is handed back with
+ * {@link inviteFailed}.
+ */
+export async function claimToAsk(limit = INVITE_BATCH): Promise<InviteTarget[]> {
   const { results } = await db()
     .prepare(
-      `SELECT o.id, o.ref, o.access_token, o.customer_name, o.email, o.telegram_chat_id,
-              (SELECT group_concat(title, char(30)) FROM (
-                 SELECT DISTINCT b.title FROM order_items oi JOIN books b ON b.id = oi.book_id
-                  WHERE oi.order_id = o.id AND b.deleted_at IS NULL AND b.status != 'archived')) AS titles
-         FROM orders o
-        WHERE ${NOT_ASKED}
-        ORDER BY COALESCE(o.completed_at, o.created_at) DESC
-        LIMIT ?`,
+      `UPDATE orders SET review_invited_at = unixepoch()
+        WHERE id IN (SELECT o.id FROM orders o WHERE ${TO_ASK}
+                      ORDER BY COALESCE(o.completed_at, o.created_at) DESC LIMIT ?)
+          AND review_invited_at IS NULL
+       RETURNING id, ref, access_token, customer_name, email, telegram_chat_id`,
     )
     .bind(limit)
-    .all();
-  return results as never;
+    .all<Omit<InviteTarget, 'titles'>>();
+  if (!results.length) return [];
+
+  const ids = results.map((r) => r.id);
+  const { results: lines } = await db()
+    .prepare(
+      `SELECT DISTINCT oi.order_id, b.title
+         FROM order_items oi JOIN books b ON b.id = oi.book_id
+        WHERE oi.order_id IN (${ids.map(() => '?').join(',')})
+          AND b.deleted_at IS NULL AND b.status != 'archived'`,
+    )
+    .bind(...ids)
+    .all<{ order_id: number; title: string }>();
+  return results.map((r) => ({ ...r, titles: lines.filter((l) => l.order_id === r.id).map((l) => l.title) }));
 }
 
-export async function markAsked(orderId: number): Promise<void> {
+/** A request that did not go: back in the queue, one try used. */
+export async function inviteFailed(orderId: number): Promise<void> {
   await db()
-    .prepare('UPDATE orders SET review_invited_at = unixepoch() WHERE id = ? AND review_invited_at IS NULL')
+    .prepare(
+      `UPDATE orders SET review_invited_at = NULL,
+              review_invite_failures = COALESCE(review_invite_failures, 0) + 1
+        WHERE id = ?`,
+    )
     .bind(orderId)
     .run();
 }

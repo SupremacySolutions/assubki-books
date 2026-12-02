@@ -1,7 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import Stars from '../../components/Stars.astro';
-import { INVITE_BATCH, REPLY_MAX, adminReviews, ordersNotAsked, type Review } from '../../lib/reviews';
+import { INVITE_BATCH, INVITE_TRIES, REPLY_MAX, adminReviews, inviteStats, type Review } from '../../lib/reviews';
 
 /**
  * Customer reviews: waiting ones first, each published, hidden or deleted
@@ -12,11 +12,12 @@ import { INVITE_BATCH, REPLY_MAX, adminReviews, ordersNotAsked, type Review } fr
 
 const params = Astro.url.searchParams;
 const view = (['pending', 'published', 'hidden'].includes(params.get('view') ?? '') ? params.get('view') : 'all') as Review['status'] | 'all';
-const [reviews, notAsked] = await Promise.all([adminReviews(view), ordersNotAsked()]);
+const [reviews, invites] = await Promise.all([adminReviews(view), inviteStats()]);
+const nextBatch = Math.min(INVITE_BATCH, invites.left);
 const waiting = reviews.filter((r) => r.status === 'pending').length;
 const when = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const asked = params.get('asked');
-const failed = params.get('failed');
+const sentNow = params.get('sent');
+const failedNow = Number(params.get('failed') ?? 0);
 const done = params.get('done');
 const tabs: { key: string; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -33,26 +34,89 @@ const doneSaid: Record<string, string> = {
 ---
 
 <Admin title="Reviews" sub={waiting ? `${waiting} waiting` : 'nothing waiting'}>
-  {(asked || done) && (
+  {done && (
     <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
-      {asked ? `Asked ${asked} ${asked === '1' ? 'customer' : 'customers'} for a review.${failed ? ` ${failed} could not be reached; they will be tried again next time.` : ''}` : doneSaid[done ?? ''] ?? 'Done.'}
+      {doneSaid[done] ?? 'Done.'}
     </p>
   )}
 
-  <section class="mb-6 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-wrap items-center gap-x-6 gap-y-3">
-    <div class="flex-1 min-w-[16rem]">
-      <h2 class="text-[15.5px] font-medium">Ask past customers</h2>
-      <p class="mt-0.5 text-[14px] text-[var(--color-ink-soft)] leading-relaxed">
-        {notAsked
-          ? `${notAsked} finished ${notAsked === 1 ? 'order has' : 'orders have'} never been asked how the books were. Each press asks up to ${INVITE_BATCH}, newest first - by Telegram if they connected it, by email otherwise - and nobody is asked twice.`
-          : 'Every finished order has been asked. New orders are asked automatically in the "Order complete" message.'}
+  {/*
+    * Asking past customers. A running count rather than a bare button, so it
+    * is clear what has happened and what is left, and the button goes once
+    * there is nobody left to ask.
+    */}
+  <section id="ask" class="mb-6 p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] scroll-mt-24">
+    <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">Ask past customers for a review</h2>
+
+    {sentNow !== null && (
+      <p
+        role="status"
+        class:list={[
+          'mt-3 p-3 rounded-[3px] text-[14.5px] border',
+          failedNow ? 'bg-[#f6efdc] border-[#ead9a8] text-[var(--color-brass)]' : 'bg-[var(--color-instock)]/10 border-[var(--color-instock)]/30 text-[var(--color-instock)]',
+        ]}
+      >
+        {Number(sentNow) > 0 ? `Sent to ${sentNow} ${sentNow === '1' ? 'customer' : 'customers'}.` : 'Nothing was sent.'}
+        {failedNow > 0 && ` ${failedNow} could not be reached - ${failedNow === 1 ? 'it goes' : 'they go'} back in the queue for one more try.`}
       </p>
-    </div>
-    {notAsked > 0 && (
-      <form method="post" action="/api/admin/reviews/invite" data-confirm={`Ask up to ${Math.min(INVITE_BATCH, notAsked)} customers for a review?`}>
-        <button type="submit" class="btn btn-primary">Ask {Math.min(INVITE_BATCH, notAsked)} {Math.min(INVITE_BATCH, notAsked) === 1 ? 'customer' : 'customers'}</button>
-      </form>
     )}
+
+    <dl class="mt-4 grid grid-cols-3 gap-3 max-w-lg">
+      <div class="p-3 rounded-[var(--radius-panel)] bg-[var(--color-paper)]">
+        <dt class="text-[12.5px] text-[var(--color-ink-faint)]">Asked</dt>
+        <dd class="mt-0.5 text-[24px] font-semibold tabular-nums text-[var(--color-instock)]">{invites.asked}</dd>
+      </div>
+      <div class="p-3 rounded-[var(--radius-panel)] bg-[var(--color-paper)]">
+        <dt class="text-[12.5px] text-[var(--color-ink-faint)]">Left to ask</dt>
+        <dd class="mt-0.5 text-[24px] font-semibold tabular-nums text-[var(--color-navy-deep)]">{invites.left}</dd>
+      </div>
+      <div class="p-3 rounded-[var(--radius-panel)] bg-[var(--color-paper)]">
+        <dt class="text-[12.5px] text-[var(--color-ink-faint)]">Could not reach</dt>
+        <dd class="mt-0.5 text-[24px] font-semibold tabular-nums text-[var(--color-ink-soft)]">{invites.unreachable}</dd>
+      </div>
+    </dl>
+
+    {invites.left > 0 ? (
+      <div class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <form
+          method="post"
+          action="/api/admin/reviews/invite"
+          data-confirm={`Send a review request to ${nextBatch} ${nextBatch === 1 ? 'customer' : 'customers'} now?`}
+        >
+          <button type="submit" class="btn btn-primary">
+            Send to the next {nextBatch} {nextBatch === 1 ? 'customer' : 'customers'}
+          </button>
+        </form>
+        <p class="flex-1 min-w-[15rem] text-[13.5px] text-[var(--color-ink-soft)] leading-relaxed">
+          Newest orders first, {INVITE_BATCH} at a time to keep within the daily email allowance.
+          {invites.left > INVITE_BATCH && ` About ${Math.ceil(invites.left / INVITE_BATCH)} presses in all.`}
+          {' '}By Telegram if the customer connected it, by email otherwise. Nobody is asked twice.
+        </p>
+      </div>
+    ) : (
+      <p class="mt-4 inline-flex items-center gap-2 text-[15px] font-medium text-[var(--color-instock)]">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10" /></svg>
+        Every past customer has been asked.
+        <span class="font-normal text-[var(--color-ink-soft)]">New orders are asked automatically in the "Order complete" message.</span>
+      </p>
+    )}
+
+    {invites.unreachable > 0 && (
+      <p class="mt-3 text-[13.5px] text-[var(--color-ink-faint)] leading-relaxed">
+        {invites.unreachable} {invites.unreachable === 1 ? 'customer' : 'customers'} could not be reached after {INVITE_TRIES} tries - usually an address that bounces - and {invites.unreachable === 1 ? 'is' : 'are'} not tried again.
+      </p>
+    )}
+
+    <details class="mt-4">
+      <summary class="cursor-pointer text-[13.5px] text-[var(--color-navy)]">What customers receive</summary>
+      <div class="mt-2 max-w-xl p-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-[var(--color-paper)] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+        <p class="font-medium text-[var(--color-ink)]">How were the books?</p>
+        <p class="mt-2">السلام عليكم [their name],</p>
+        <p class="mt-2">How did you find [the books on their order]? A star rating and a few words help the next reader choose - it takes a minute.</p>
+        <p class="mt-2"><span class="inline-block px-3 py-1 rounded-full bg-[var(--color-navy)] text-white text-[13px]">Review your books</span></p>
+        <p class="mt-2 text-[12.5px] text-[var(--color-ink-faint)]">Reviews appear on the book's page under the name you choose. We will not ask again about this order.</p>
+      </div>
+    </details>
   </section>
 
   <nav class="mb-4 flex flex-wrap gap-2" aria-label="Show">
