@@ -29,7 +29,8 @@
     "dev:images": "node scripts/run-check.mjs node --experimental-strip-types --no-warnings scripts/sync-dev-images.mjs",
     "test:tooling": "node scripts/run-check.mjs node scripts/test-tooling.mjs",
     "test:multibuy": "node scripts/run-check.mjs node --experimental-strip-types --no-warnings scripts/test-multibuy.mjs",
-    "test:search": "node scripts/run-check.mjs node --experimental-strip-types --no-warnings scripts/test-arabic-search.mjs"
+    "test:search": "node scripts/run-check.mjs node --experimental-strip-types --no-warnings scripts/test-arabic-search.mjs",
+    "test:portal": "node scripts/run-check.mjs node --experimental-strip-types --no-warnings scripts/test-portal.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.2.5",
