@@ -13,6 +13,7 @@ import { delivery } from '../lib/incoming';
 import { IMAGE_PRESETS } from '../lib/image-presets';
 import { classmark } from '../lib/classmarks';
 import Rosette from './Rosette.astro';
+import Stars from './Stars.astro';
 import { parseOffers, multibuySaving, sortOffers, offerHeading, offerPrice } from '../lib/multibuy';
 import type { BookRow } from '../lib/db';
 import { choiceCount } from '../lib/choices';
@@ -175,6 +176,13 @@ const marks = (book.cat_marks ?? '')
       {(book.title_ar ?? book.title_ur) && (
         <p class="ar self-start mt-0.5 text-[14.5px] text-[var(--color-ink-soft)]" lang={book.title_ar ? 'ar' : 'ur'}>
           {book.title_ar ?? book.title_ur}
+        </p>
+      )}
+
+      {book.rating_count > 0 && book.rating_avg !== null && (
+        <p class="mt-1 flex items-center gap-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
+          <Stars rating={book.rating_avg} size={13} />
+          <span class="tabular-nums">({book.rating_count})</span>
         </p>
       )}
 

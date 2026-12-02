@@ -9017,6 +9017,78 @@ async function pushNotifications() {
     'the service worker shows notifications and never serves pages from a cache');
 }
 
+// ---------------------------------------------------------------------------
+async function reviews() {
+  const t = suite('33. Book reviews');
+  const book = await makeBook({ stock: '6', price: '7.00' });
+  const o = await placeOrder(book.id, 'delivery');
+  const slug = (await one(`SELECT slug FROM books WHERE id = ${book.id}`)).slug;
+  const post = (fields, token = o.token) =>
+    fetch(`${SITE}/api/orders/review`, {
+      method: 'POST', redirect: 'manual',
+      headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ ref: o.ref, t: token, book_id: String(book.id), rating: '5', name: 'Mikail B.', body: 'Clear print, sturdy binding.', ...fields }).toString(),
+    });
+  const count = async () => (await one(`SELECT COUNT(*) AS n FROM reviews WHERE book_id = ${book.id}`)).n;
+
+  let page = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(!page.includes('How were the books?'), 'an order that has not arrived asks for no review');
+  const early = await post({});
+  t.ok(early.status === 302 && (early.headers.get('location') ?? '').includes('re=early') && (await count()) === 0,
+    'and a review sent early is refused');
+
+  await admin(`/api/admin/orders/${o.ref}/confirm`, { postage: '3.95' });
+  await admin(`/api/admin/orders/${o.ref}/status`, { status: 'paid' });
+  await admin(`/api/admin/orders/${o.ref}/status`, { status: 'dispatched', tracking: 'AB123456789GB' });
+  await admin(`/api/admin/orders/${o.ref}/status`, { status: 'completed' });
+  t.ok((await one(`SELECT review_invited_at FROM orders WHERE ref = '${o.ref}'`)).review_invited_at > 0,
+    'the order-complete message asks for a review, and that is recorded so nobody is asked twice');
+
+  page = await html(`/order?ref=${o.ref}&t=${o.token}`);
+  t.ok(page.includes('How were the books?') && page.includes('action="/api/orders/review"'), 'a delivered order offers a review of each book');
+  t.ok(page.includes('value="Mikail B."'), 'the public name defaults to a first name and an initial');
+  t.ok(/data-todo="1"/.test(page) && page.includes('Review your books'), 'and counts as a to-do in "Your orders"');
+
+  t.ok((await post({}, 'not-the-token')).status === 404 && (await count()) === 0, 'a wrong token writes nothing');
+  t.ok((await post({ rating: '6' })).headers.get('location')?.includes('re=stars') && (await count()) === 0, 'a rating outside 1-5 is refused');
+  t.ok((await post({ name: '   ' })).headers.get('location')?.includes('re=name') && (await count()) === 0, 'so is a review with no name to show');
+  const other = await makeBook({ stock: '2', price: '3.00' });
+  t.ok((await post({ book_id: String(other.id) })).status === 400, 'a book that was not on the order cannot be reviewed from it');
+
+  const ok = await post({ body: '<script>alert(1)</script> Clear print.' });
+  t.ok(ok.status === 302 && (ok.headers.get('location') ?? '').includes(`reviewed=${book.id}`) && (await count()) === 1, 'a verified buyer can review the book');
+  await post({ rating: '1' });
+  t.ok((await count()) === 1, 'once per book per order');
+
+  let bookPage = await html(`/book/${slug}`);
+  t.ok(!bookPage.includes('Clear print') && bookPage.includes('No reviews yet'), 'nothing is public until the owner publishes it');
+  t.ok(!bookPage.includes('"aggregateRating"'), 'and no rating is claimed to search engines before then');
+
+  const listing = await html('/admin/reviews');
+  t.ok(listing.includes('Waiting') && listing.includes('Mikail B.'), 'the portal lists it as waiting');
+  const id = (await one(`SELECT id FROM reviews WHERE book_id = ${book.id}`)).id;
+  await admin('/api/admin/reviews/update', { id: String(id), action: 'publish' });
+  await admin('/api/admin/reviews/update', { id: String(id), action: 'reply', reply: 'Thank you - glad it arrived safely.' });
+
+  bookPage = await html(`/book/${slug}`);
+  t.ok(bookPage.includes('Clear print') && bookPage.includes('Verified purchase') && bookPage.includes('glad it arrived safely'),
+    'published, it shows on the book page with the shop\'s reply');
+  t.ok(!bookPage.includes('<script>alert(1)</script>'), 'and what the customer typed is shown as text, never run');
+  const ld = [...bookPage.matchAll(/<script[^>]*application\/ld\+json[^>]*>(.*?)<\/script>/gs)].map((m) => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
+  const product = ld.flat().find((x) => x && x.aggregateRating);
+  t.ok(product?.aggregateRating?.ratingValue === 5 && product.aggregateRating.reviewCount === 1 && product.review?.[0]?.author?.name === 'Mikail B.',
+    'the book page tells search engines its rating and the review behind it');
+
+  const all = await html('/reviews');
+  t.ok(all.includes('What readers say') && all.includes(`/book/${slug}`) && !all.includes('noindex'), 'the reviews page lists it, linked to the book, and is open to search engines');
+  t.ok((await html('/sitemap.xml')).includes('/reviews</loc>'), 'and is in the sitemap');
+
+  await admin('/api/admin/reviews/update', { id: String(id), action: 'hide' });
+  t.ok(!(await html(`/book/${slug}`)).includes('Clear print'), 'hidden, it comes off the page');
+  await fetch(`${SITE}/api/admin/reviews/update`, { method: 'POST', redirect: 'manual', headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}&action=publish` });
+  t.ok((await one(`SELECT status FROM reviews WHERE id = ${id}`)).status === 'hidden', 'and nobody signed out can publish one');
+}
+
 const SUITES = [
   ['catalogue', publicCatalogue, true], ['legacy', legacyUrls, false],
   ['validation', validation, true], ['stock', stockAndHolds, true],
@@ -9046,6 +9118,7 @@ const SUITES = [
   ['preorders', preorders, true],
   ['invoices', invoices, true],
   ['push', pushNotifications, true],
+  ['reviews', reviews, true],
   ['integrity', integrity, true],
 ];
 

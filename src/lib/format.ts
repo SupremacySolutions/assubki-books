@@ -7,6 +7,14 @@ export const SITE = {
   nameAr: 'مكتبة السبكي',
   tagline: 'An affordable Islamic bookshop with a vast catalogue',
   telegram: 'https://t.me/alsubkibooks',
+  /*
+   * The shop's Google Business Profile "ask for reviews" link (Business
+   * Profile > Ask for reviews > copy link, usually https://g.page/r/.../review).
+   * Reviews of the shop itself belong there: they show beside the shop's name
+   * in Google Search and Maps. Empty until set; every "review us on Google"
+   * link stays hidden until it is.
+   */
+  googleReviewUrl: '',
   email: 'subkibooks@gmail.com',
   // Business address supplied by the shop. Collection is by arrangement.
   address: {
@@ -174,3 +182,20 @@ export function buildQuery(
  */
 export const isArabicScript = (text: string | null | undefined): boolean =>
   /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.test(text ?? '');
+
+/**
+ * JSON for a `<script type="application/ld+json">` block.
+ *
+ * Plain JSON.stringify leaves `</script>` as it is, and anything a customer
+ * typed - a review now goes in here - could end the block early and run as
+ * script on the page. `<`, `>` and `&` are written as escapes, which mean the
+ * same to a JSON reader and nothing to an HTML one.
+ */
+export function jsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}

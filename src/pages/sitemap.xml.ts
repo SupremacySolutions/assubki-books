@@ -79,6 +79,9 @@ export const GET: APIRoute = async ({ site, url }) => {
     entry('/', newest),
     entry('/catalogue', newest),
     entry('/about', newest),
+    // What customers said, with a link to each book: fresh words, and a path
+    // from one page to every reviewed book.
+    entry('/reviews', newest),
     entry('/shipments', newest),
     entry('/preorders', newest),
     entry('/contact', newest),

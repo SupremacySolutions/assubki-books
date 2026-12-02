@@ -1,0 +1,91 @@
+---
+/**
+ * What readers say - every published review, newest first, each with its book.
+ *
+ * Every review here was written from an order placed with the shop. The page
+ * links to each reviewed book, so a reader (and a search engine) can follow a
+ * recommendation straight to the listing.
+ *
+ * Kept out of search results until there is something on it, so an empty page
+ * is never the first thing found.
+ */
+import Base from '../layouts/Base.astro';
+import Stars from '../components/Stars.astro';
+import { recentReviews, shopSummary } from '../lib/reviews';
+import { imageUrl } from '../lib/format';
+
+export const prerender = false;
+
+const PER = 30;
+const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
+const [summary, reviews] = await Promise.all([shopSummary(), recentReviews(PER + 1, (page - 1) * PER)]);
+const more = reviews.length > PER;
+const shown = reviews.slice(0, PER);
+const when = (at: number | null) =>
+  at ? new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+---
+
+<Base
+  title={page > 1 ? `Reviews - page ${page}` : 'Reviews from our readers'}
+  description={summary.count
+    ? `${summary.count} reviews of ${summary.books} books from customers of As-Subkī Books, averaging ${summary.average?.toFixed(1)} out of 5.`
+    : 'Reviews of the books we sell, from the customers who bought them.'}
+  noindex={summary.count === 0}
+>
+  <div class="py-8 md:py-12 max-w-3xl">
+    <h1 class="font-[family-name:var(--font-display)] text-[34px] md:text-[40px] font-semibold leading-tight">
+      What readers say
+    </h1>
+    <p class="mt-3 text-[16px] text-[var(--color-ink-soft)] leading-relaxed">
+      Every review here was written by a customer who bought the book from us.
+    </p>
+
+    {summary.count > 0 && (
+      <p class="mt-5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
+        <span class="font-[family-name:var(--font-display)] text-[28px] font-semibold leading-none text-[var(--color-navy-deep)]">{summary.average?.toFixed(1)}</span>
+        <Stars rating={summary.average ?? 0} size={18} />
+        <span class="text-[14px] text-[var(--color-ink-soft)]">from {summary.count} {summary.count === 1 ? 'review' : 'reviews'} of {summary.books} {summary.books === 1 ? 'book' : 'books'}</span>
+      </p>
+    )}
+
+    {shown.length === 0 ? (
+      <p class="mt-8 p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
+        No reviews yet. Once your books have arrived, you can review them from your order page.
+      </p>
+    ) : (
+      <ul class="mt-8 space-y-4">
+        {shown.map((r) => {
+          const cover = imageUrl(r.image_key, 'thumb');
+          return (
+            <li class="flex gap-4 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
+              <a href={`/book/${r.slug}`} class="shrink-0" tabindex="-1" aria-hidden="true">
+                {cover
+                  ? <img src={cover} alt="" width="56" height="78" loading="lazy" class="w-14 h-[78px] object-cover rounded-[3px] shadow-[var(--shadow-cover)]" />
+                  : <span class="block w-14 h-[78px] rounded-[3px] bg-[var(--color-wash-soft)]"></span>}
+              </a>
+              <div class="min-w-0 flex-1">
+                <a href={`/book/${r.slug}#reviews`} class="font-[family-name:var(--font-display)] text-[17px] font-medium leading-snug hover:text-[var(--color-navy)]">{r.title}</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Stars rating={r.rating} size={14} />
+                  <span class="text-[13.5px] font-medium">{r.author_name}</span>
+                  {r.verified === 1 && <span class="text-[12.5px] text-[var(--color-instock)]">Verified purchase</span>}
+                  <span class="text-[12.5px] text-[var(--color-ink-faint)]">{when(r.published_at ?? r.created_at)}</span>
+                </div>
+                {r.body && (
+                  <p class="mt-2 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line line-clamp-6">{r.body}</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+
+    {(page > 1 || more) && (
+      <nav class="mt-8 flex items-center justify-between" aria-label="More reviews">
+        {page > 1 ? <a href={page === 2 ? '/reviews' : `/reviews?page=${page - 1}`} class="btn btn-ghost">← Newer</a> : <span></span>}
+        {more && <a href={`/reviews?page=${page + 1}`} class="btn btn-ghost">Older →</a>}
+      </nav>
+    )}
+  </div>
+</Base>

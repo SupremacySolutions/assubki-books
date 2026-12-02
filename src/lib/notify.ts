@@ -1068,6 +1068,8 @@ async function sendStatusChange(input: {
   const listed = (input.status === 'paid' || input.status === 'dispatched') && input.items?.length
     ? input.items
     : null;
+  // The finished order is the moment to ask how the books were - once.
+  const askReview = input.status === 'completed';
 
   await Promise.allSettled([
     deliver({
@@ -1105,7 +1107,10 @@ async function sendStatusChange(input: {
               second identical button competing with it. */
            copy.trackingLink
              ? button(copy.trackingLink, 'Track this parcel') + textLink(link, 'View your order')
-             : button(link, 'View your order')
+             : askReview
+               ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">How were the books? A few words and a star rating help the next reader choose.</p>` +
+                 button(`${link}#reviews`, 'Review your books') + textLink(link, 'View your order')
+               : button(link, 'View your order')
          }
          ${input.status === 'paid' && !input.cashPayment ? textLink(receipt, 'View or print your receipt') : ''}
          ${noReply(link)}`,
@@ -1117,6 +1122,7 @@ async function sendStatusChange(input: {
         (listed ? listed.map((i) => `- ${i.title}${i.qty > 1 ? ` × ${i.qty}` : ''}`).join('\n') + '\n\n' : '') +
         (note ? `${note}\n\n` : '') +
         (copy.trackingLink ? `Track it here: ${copy.trackingLink}\n\n` : '') +
+        (askReview ? `How were the books? Review them here: ${link}#reviews\n\n` : '') +
         `${link}\n` +
         noReplyText(link),
     }),
@@ -1127,7 +1133,8 @@ async function sendStatusChange(input: {
             (copy.address ? `\n\n${esc(copy.address)}` : '') +
             (copy.after ? `\n\n${esc(copy.after)}` : '') +
             (note ? `\n\n${esc(note)}` : '') +
-            (copy.trackingLink ? `\n\n${mdLink('Track it here', copy.trackingLink)}` : ''),
+            (copy.trackingLink ? `\n\n${mdLink('Track it here', copy.trackingLink)}` : '') +
+            (askReview ? `\n\n${esc('How were the books?')} ${mdLink('Review them', `${link}#reviews`)}` : ''),
         )
       : Promise.resolve(false),
     pushToOrder(input.ref, {
@@ -1136,6 +1143,13 @@ async function sendStatusChange(input: {
       url: link,
     }),
   ]);
+
+  if (askReview) {
+    await env.DB.prepare('UPDATE orders SET review_invited_at = COALESCE(review_invited_at, unixepoch()) WHERE ref = ?')
+      .bind(input.ref)
+      .run()
+      .catch(() => {});
+  }
 }
 
 /**
@@ -1506,4 +1520,56 @@ export async function sendBackInStock(
       'get about it, and we do not keep your address once it has been used.' +
       contactFooterText('You are getting this because you asked to be told when this book was back.'),
   });
+}
+
+// ---------------------------------------------------------------------------
+// 5. How were the books?
+// ---------------------------------------------------------------------------
+
+/**
+ * Asks a customer from an earlier, finished order to review their books.
+ *
+ * Sent from the portal by the owner, a batch at a time, and only to orders
+ * that were never asked. Telegram if they connected it - that is where they
+ * read - and email otherwise, never both, because this is a request and not
+ * news about money or an order. True when something was accepted.
+ */
+export async function notifyReviewInvite(input: {
+  ref: string;
+  token: string;
+  name: string;
+  email: string;
+  telegramChatId?: string | null;
+  titles: string[];
+  origin: string;
+}): Promise<boolean> {
+  const link = `${input.origin}/order?ref=${input.ref}&t=${input.token}#reviews`;
+  const books =
+    input.titles.length === 1
+      ? input.titles[0]
+      : `${input.titles.slice(0, -1).join(', ')} and ${input.titles[input.titles.length - 1]}`;
+  const line = `How did you find ${books}? A star rating and a few words help the next reader choose - it takes a minute.`;
+
+  if (input.telegramChatId && botConfigured()) {
+    const sent = await sendMessage(
+      input.telegramChatId,
+      [`*${esc('How were the books?')}*`, '', esc(line), '', mdLink('Review them here', link)].join('\n'),
+    ).catch(() => false);
+    if (sent) return true;
+  }
+
+  return deliver({
+    to: input.email,
+    subject: `How were your books? - ${input.ref}`,
+    html: shell(
+      'How were the books?',
+      `Reference ${input.ref}`,
+      `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
+       <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line)}</p>` +
+        button(link, 'Review your books') +
+        (SITE.googleReviewUrl ? textLink(SITE.googleReviewUrl, 'Or review the shop on Google') : '') +
+        `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">Reviews appear on the book's page under the name you choose. We will not ask again about this order.</p>`,
+    ),
+    text: `How were the books?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview them here: ${link}\n\nWe will not ask again about this order.`,
+  }).catch(() => false);
 }

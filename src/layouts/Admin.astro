@@ -40,6 +40,8 @@ const MORE = [
   { href: '/admin/front-page', label: 'Front page' },
   { href: '/admin/sales', label: 'Sales' },
   { href: '/admin/requests', label: 'Requests' },
+  /* Customer reviews of books, waiting to be published. */
+  { href: '/admin/reviews', label: 'Reviews' },
   /* A month of invoices at once, for the books. Each order still has its own
      invoice on its page; this is where they add up. */
   { href: '/admin/invoices', label: 'Invoices' },
@@ -59,9 +61,11 @@ const active = (href: string) =>
 const openHere = MORE.find((item) => active(item.href)) ?? null;
 import { maintenanceNotice } from '../lib/maintenance';
 import { unreadTotal } from '../lib/messages';
+import { pendingCount } from '../lib/reviews';
 const closed = await maintenanceNotice();
 /* Only behind the sign-in: the login page uses this layout too. */
 const unread = admin ? await unreadTotal() : 0;
+const reviewsWaiting = admin ? await pendingCount().catch(() => 0) : 0;
 ---
 
 <!doctype html>
@@ -184,6 +188,11 @@ const unread = admin ? await unreadTotal() : 0;
                   ]}
                 >
                   {item.label}
+                  {item.href === '/admin/reviews' && reviewsWaiting > 0 && (
+                    <span class="ml-1.5 inline-grid place-items-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[var(--color-brass)] text-white text-[11.5px] font-semibold tabular-nums">
+                      {reviewsWaiting}<span class="sr-only"> waiting</span>
+                    </span>
+                  )}
                 </a>
               ))}
             </div>

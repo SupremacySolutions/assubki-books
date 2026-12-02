@@ -2,12 +2,15 @@
 import Base from '../../layouts/Base.astro';
 import { allCategories } from '../../lib/db';
 import { shelfTrail, breadcrumbJsonLd } from '../../lib/breadcrumbs';
+import BookReviews from '../../components/BookReviews.astro';
+import Stars from '../../components/Stars.astro';
+import { publishedReviews, ratingSummary } from '../../lib/reviews';
 import BookCard from '../../components/BookCard.astro';
 import Rosette from '../../components/Rosette.astro';
 import { bookBySlug, namesakes, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
 import ChoicePicker from '../../components/ChoicePicker.astro';
 import { setOptionLabel } from '../../lib/choices';
-import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY } from '../../lib/format';
+import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY , jsonForScript } from '../../lib/format';
 import { SHARE_SIZE } from '../../lib/image-presets';
 import { delivery } from '../../lib/incoming';
 import { liveSale } from '../../lib/sales';
@@ -53,6 +56,8 @@ const chosen = choices.length
 const item = chosen ?? book;
 
 const related = await relatedBooks(book.id, 6);
+// Reviews from customers who bought it, published by the owner.
+const [ratings, reviews] = await Promise.all([ratingSummary(book.id), publishedReviews(book.id, 30)]);
 const avail = availability(item.available);
 
 /*
@@ -361,6 +366,25 @@ const jsonLd = {
     url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
     hasMerchantReturnPolicy: RETURN_POLICY,
   },
+  /*
+   * The rating, and the reviews behind it, for the stars under a search
+   * result. Only ever what is on this page: published reviews from customers
+   * who bought the book here. Google ignores ratings a page does not show.
+   */
+  aggregateRating: ratings.count > 0 ? {
+    '@type': 'AggregateRating',
+    ratingValue: ratings.average,
+    reviewCount: ratings.count,
+    bestRating: 5,
+    worstRating: 1,
+  } : undefined,
+  review: reviews.length ? reviews.slice(0, 10).map((r) => ({
+    '@type': 'Review',
+    author: { '@type': 'Person', name: r.author_name },
+    datePublished: new Date((r.published_at ?? r.created_at) * 1000).toISOString().slice(0, 10),
+    reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+    reviewBody: r.body ?? undefined,
+  })) : undefined,
 };
 ---
 
@@ -483,6 +507,14 @@ const jsonLd = {
             </>
           )}
         </h1>
+
+        {/* The rating, where the eye is, and a way down to what was said. */}
+        {ratings.count > 0 && (
+          <a href="#reviews" class="mt-3 inline-flex items-center gap-2 text-[14px] text-[var(--color-ink-soft)] hover:text-[var(--color-navy)]">
+            <Stars rating={ratings.average ?? 0} />
+            <span><span class="font-medium text-[var(--color-ink)]">{ratings.average?.toFixed(1)}</span> · {ratings.count} {ratings.count === 1 ? 'review' : 'reviews'}</span>
+          </a>
+        )}
 
         {/* Author, how many volumes, publisher - the three things a buyer
             wants before the price. Each part is left out when it is not known,
@@ -827,6 +859,8 @@ const jsonLd = {
             </div>
           )
         }
+
+        <BookReviews summary={ratings} reviews={reviews} />
       </div>
     </div>
 
@@ -846,13 +880,13 @@ const jsonLd = {
     }
   </div>
 
-  <script is:inline nonce={Astro.locals.cspNonce} set:html={JSON.stringify(jsonLd)} type="application/ld+json" />
+  <script is:inline nonce={Astro.locals.cspNonce} set:html={jsonForScript(jsonLd)} type="application/ld+json" />
   {crumbs && (
     <script
       is:inline
       nonce={Astro.locals.cspNonce}
       type="application/ld+json"
-      set:html={JSON.stringify(crumbs)}
+      set:html={jsonForScript(crumbs)}
     />
   )}
 

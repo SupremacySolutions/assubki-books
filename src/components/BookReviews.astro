@@ -1,0 +1,86 @@
+---
+/**
+ * Reviews on a book's own page.
+ *
+ * Every one is from somebody who bought the book here, and says so. With none
+ * yet, the section still appears and says how to leave one, so a first
+ * reviewer knows it is possible.
+ */
+import Stars from './Stars.astro';
+import type { RatingSummary, Review } from '../lib/reviews';
+
+interface Props {
+  summary: RatingSummary;
+  reviews: Review[];
+}
+const { summary, reviews } = Astro.props;
+const when = (at: number | null) =>
+  at ? new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+---
+
+<section id="reviews" class="mt-9 pt-8 border-t border-[var(--color-rule)] scroll-mt-24">
+  <h2 class="eyebrow mb-3">Reviews</h2>
+
+  {summary.count === 0 ? (
+    <p class="text-[15px] text-[var(--color-ink-soft)] leading-relaxed max-w-prose">
+      No reviews yet. Bought this book from us? You can review it from your order page once it has
+      arrived.
+    </p>
+  ) : (
+    <>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div class="flex items-center gap-3">
+          <span class="font-[family-name:var(--font-display)] text-[40px] font-semibold leading-none text-[var(--color-navy-deep)]">
+            {summary.average?.toFixed(1)}
+          </span>
+          <span>
+            <Stars rating={summary.average ?? 0} size={18} />
+            <span class="block mt-0.5 text-[13.5px] text-[var(--color-ink-faint)]">
+              {summary.count} {summary.count === 1 ? 'review' : 'reviews'} from customers
+            </span>
+          </span>
+        </div>
+        {summary.count >= 3 && (
+          <ul class="grid gap-1 min-w-[12rem] flex-1 max-w-xs" aria-label="How the ratings split">
+            {summary.stars.map((n, i) => (
+              <li class="flex items-center gap-2 text-[12.5px] text-[var(--color-ink-faint)]">
+                <span class="w-3 tabular-nums">{5 - i}</span>
+                <span class="flex-1 h-1.5 rounded-full bg-[var(--color-rule-soft)] overflow-hidden">
+                  <span class="block h-full bg-[var(--color-brass-chart)]" style={`width:${summary.count ? (n / summary.count) * 100 : 0}%`}></span>
+                </span>
+                <span class="w-6 text-right tabular-nums">{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <ul class="mt-6 divide-y divide-[var(--color-rule-faint)] border-t border-[var(--color-rule-faint)]">
+        {reviews.map((r) => (
+          <li class="py-5">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Stars rating={r.rating} />
+              <span class="text-[14px] font-medium text-[var(--color-ink)]">{r.author_name}</span>
+              {r.verified === 1 && (
+                <span class="inline-flex items-center gap-1 text-[12.5px] text-[var(--color-instock)]">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10" /></svg>
+                  Verified purchase
+                </span>
+              )}
+              <span class="text-[12.5px] text-[var(--color-ink-faint)]">{when(r.published_at ?? r.created_at)}</span>
+            </div>
+            {r.body && (
+              <p class="mt-2 text-[15px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line max-w-prose">{r.body}</p>
+            )}
+            {r.reply && (
+              <div class="mt-3 ml-4 pl-3 border-l-2 border-[var(--color-wash)] max-w-prose">
+                <p class="text-[12.5px] font-medium text-[var(--color-navy)]">Reply from As-Subkī Books</p>
+                <p class="mt-1 text-[14px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line">{r.reply}</p>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+</section>

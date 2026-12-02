@@ -1,0 +1,23 @@
+---
+/**
+ * A star rating, drawn: five outlines with the filled part laid over them, so
+ * 4.3 shows as four and a third stars rather than rounding to four. Read out
+ * as a sentence, not as ten glyphs.
+ */
+interface Props {
+  rating: number;
+  size?: number;
+  class?: string;
+}
+const { rating, size = 16, class: extra = '' } = Astro.props;
+const pct = Math.max(0, Math.min(100, (rating / 5) * 100));
+const label = `Rated ${Number.isInteger(rating) ? rating : rating.toFixed(1)} out of 5`;
+const star = 'M12 2.6l2.85 6.03 6.6.8-4.88 4.53 1.27 6.54L12 17.2l-5.84 3.3 1.27-6.54L2.55 9.43l6.6-.8z';
+const row = (fill: string) =>
+  Array.from({ length: 5 }, (_, i) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="flex:none;margin-right:${i < 4 ? 2 : 0}px" aria-hidden="true"><path d="${star}" fill="${fill}" stroke="#8a6714" stroke-width="1.3" stroke-linejoin="round"/></svg>`).join('');
+---
+
+<span class:list={['relative inline-flex align-middle', extra]} role="img" aria-label={label} title={label}>
+  <span class="inline-flex" set:html={row('none')} />
+  <span class="absolute inset-y-0 left-0 inline-flex overflow-hidden" style={`width:${pct}%`} set:html={row('#c8a24a')} />
+</span>

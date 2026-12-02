@@ -1,0 +1,127 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import Stars from '../../components/Stars.astro';
+import { INVITE_BATCH, REPLY_MAX, adminReviews, ordersNotAsked, type Review } from '../../lib/reviews';
+
+/**
+ * Customer reviews: waiting ones first, each published, hidden or deleted
+ * here, with an optional reply that shows under it on the book's page.
+ *
+ * Nothing a customer writes is public until it is published from this page.
+ */
+
+const params = Astro.url.searchParams;
+const view = (['pending', 'published', 'hidden'].includes(params.get('view') ?? '') ? params.get('view') : 'all') as Review['status'] | 'all';
+const [reviews, notAsked] = await Promise.all([adminReviews(view), ordersNotAsked()]);
+const waiting = reviews.filter((r) => r.status === 'pending').length;
+const when = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const asked = params.get('asked');
+const failed = params.get('failed');
+const done = params.get('done');
+const tabs: { key: string; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'pending', label: 'Waiting' },
+  { key: 'published', label: 'Published' },
+  { key: 'hidden', label: 'Hidden' },
+];
+const doneSaid: Record<string, string> = {
+  publish: 'Published - it is on the book’s page now.',
+  hide: 'Hidden from the site.',
+  delete: 'Deleted.',
+  reply: 'Reply saved.',
+};
+---
+
+<Admin title="Reviews" sub={waiting ? `${waiting} waiting` : 'nothing waiting'}>
+  {(asked || done) && (
+    <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
+      {asked ? `Asked ${asked} ${asked === '1' ? 'customer' : 'customers'} for a review.${failed ? ` ${failed} could not be reached; they will be tried again next time.` : ''}` : doneSaid[done ?? ''] ?? 'Done.'}
+    </p>
+  )}
+
+  <section class="mb-6 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-wrap items-center gap-x-6 gap-y-3">
+    <div class="flex-1 min-w-[16rem]">
+      <h2 class="text-[15.5px] font-medium">Ask past customers</h2>
+      <p class="mt-0.5 text-[14px] text-[var(--color-ink-soft)] leading-relaxed">
+        {notAsked
+          ? `${notAsked} finished ${notAsked === 1 ? 'order has' : 'orders have'} never been asked how the books were. Each press asks up to ${INVITE_BATCH}, newest first - by Telegram if they connected it, by email otherwise - and nobody is asked twice.`
+          : 'Every finished order has been asked. New orders are asked automatically in the "Order complete" message.'}
+      </p>
+    </div>
+    {notAsked > 0 && (
+      <form method="post" action="/api/admin/reviews/invite" data-confirm={`Ask up to ${Math.min(INVITE_BATCH, notAsked)} customers for a review?`}>
+        <button type="submit" class="btn btn-primary">Ask {Math.min(INVITE_BATCH, notAsked)} {Math.min(INVITE_BATCH, notAsked) === 1 ? 'customer' : 'customers'}</button>
+      </form>
+    )}
+  </section>
+
+  <nav class="mb-4 flex flex-wrap gap-2" aria-label="Show">
+    {tabs.map((t) => (
+      <a
+        href={t.key === 'all' ? '/admin/reviews' : `/admin/reviews?view=${t.key}`}
+        aria-current={view === t.key ? 'page' : undefined}
+        class:list={['rounded-[var(--radius-pill)] border px-3.5 py-1.5 text-[13.5px]', view === t.key ? 'bg-[var(--color-navy)] border-[var(--color-navy)] text-white' : 'border-[var(--color-rule)] bg-white text-[var(--color-ink-soft)]']}
+      >{t.label}</a>
+    ))}
+  </nav>
+
+  {reviews.length === 0 ? (
+    <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
+      No reviews here yet.
+    </p>
+  ) : (
+    <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
+      {reviews.map((r) => (
+        <li id={`r${r.id}`} class="p-4 scroll-mt-24">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span
+              class:list={[
+                'text-[11px] font-semibold uppercase tracking-[0.08em] px-2 py-0.5 rounded-full',
+                r.status === 'pending' && 'bg-[#f6efdc] text-[var(--color-brass)]',
+                r.status === 'published' && 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]',
+                r.status === 'hidden' && 'bg-[var(--color-rule)]/60 text-[var(--color-ink-soft)]',
+              ]}
+            >{r.status === 'pending' ? 'Waiting' : r.status === 'published' ? 'Published' : 'Hidden'}</span>
+            <Stars rating={r.rating} />
+            <a href={`/book/${r.slug}#reviews`} class="text-[15px] font-medium text-[var(--color-navy)] hover:underline underline-offset-2">{r.title}</a>
+          </div>
+          <p class="mt-1 text-[13px] text-[var(--color-ink-faint)]">
+            {r.author_name} · {when(r.created_at)}
+            {r.order_ref && <> · <a href={`/admin/orders/${r.order_ref}`} class="underline underline-offset-2">{r.order_ref}</a></>}
+          </p>
+          {r.body
+            ? <p class="mt-2 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line max-w-3xl">{r.body}</p>
+            : <p class="mt-2 text-[13.5px] italic text-[var(--color-ink-faint)]">Stars only, no words.</p>}
+
+          <div class="mt-3 flex flex-wrap items-start gap-2">
+            {r.status !== 'published' && (
+              <form method="post" action="/api/admin/reviews/update">
+                <input type="hidden" name="id" value={r.id} /><input type="hidden" name="view" value={view} />
+                <button name="action" value="publish" class="btn btn-primary !py-1.5 !px-3 !text-[13px]">Publish</button>
+              </form>
+            )}
+            {r.status !== 'hidden' && (
+              <form method="post" action="/api/admin/reviews/update">
+                <input type="hidden" name="id" value={r.id} /><input type="hidden" name="view" value={view} />
+                <button name="action" value="hide" class="btn btn-ghost !py-1.5 !px-3 !text-[13px]">Hide</button>
+              </form>
+            )}
+            <form method="post" action="/api/admin/reviews/update" data-confirm="Delete this review for good?">
+              <input type="hidden" name="id" value={r.id} /><input type="hidden" name="view" value={view} />
+              <button name="action" value="delete" class="btn btn-ghost !py-1.5 !px-3 !text-[13px]">Delete</button>
+            </form>
+          </div>
+
+          <details class="mt-3 max-w-3xl" open={Boolean(r.reply)}>
+            <summary class="cursor-pointer text-[13.5px] text-[var(--color-navy)]">{r.reply ? 'Your reply' : 'Reply publicly'}</summary>
+            <form method="post" action="/api/admin/reviews/update" class="mt-2 grid gap-2">
+              <input type="hidden" name="id" value={r.id} /><input type="hidden" name="view" value={view} />
+              <textarea name="reply" rows="2" maxlength={REPLY_MAX} class="field !h-auto py-2" placeholder="Shown under the review as a reply from the shop">{r.reply ?? ''}</textarea>
+              <div><button name="action" value="reply" class="btn btn-ghost !py-1.5 !px-3 !text-[13px]">Save reply</button></div>
+            </form>
+          </details>
+        </li>
+      ))}
+    </ul>
+  )}
+</Admin>

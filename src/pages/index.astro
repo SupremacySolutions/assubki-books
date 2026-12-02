@@ -16,7 +16,7 @@ import type { BookRow } from '../lib/db';
 import { shelfIdOf } from '../lib/home-layout';
 import { liveSale } from '../lib/sales';
 import { classmark } from '../lib/classmarks';
-import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY } from '../lib/format';
+import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY , jsonForScript } from '../lib/format';
 
 /*
  * What goes under the hero, in the order the owner set on the portal's Front
@@ -171,7 +171,7 @@ const drifting = pretty.slice(0, 14);
 ---
 
 <Base wide headerSearch={false} description={`${stats.titles} Islamic titles - classical texts, Dars Nizami and Maktab syllabus sets, hadith, fiqh and tafsir. ${SITE.tagline}.`}>
-  <script is:inline nonce={nonce} set:html={JSON.stringify(siteJsonLd)} type="application/ld+json" />
+  <script is:inline nonce={nonce} set:html={jsonForScript(siteJsonLd)} type="application/ld+json" />
 
   <!-- The hero is the catalogue, not a slogan. People arrive knowing the text
        they want, so the search field is the first thing they meet. -->
