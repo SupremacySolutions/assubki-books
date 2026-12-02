@@ -39,7 +39,7 @@ const warnings = [
     `Email is failing, so customers are not being reached. Sending as ${fromAddress()} was rejected: “${emailError}”`,
   !botConfigured() && 'Telegram is not configured, so new listings cannot be posted to the channel. Add TELEGRAM_BOT_TOKEN.',
   // A message that never left is invisible unless something says so.
-  notifyError && `A customer was not told their order changed: ${notifyError}`,
+  notifyError && `A customer was not told their order changed: ${notifyError.message}`,
   /*
    * A reservation is never expired while its arrival notice is unsent, and the
    * notice retries for as long as it takes. So a customer nobody can reach

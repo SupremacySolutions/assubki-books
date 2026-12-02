@@ -982,10 +982,14 @@ export async function notifyCancelDeclined(input: {
  * caller's .catch wrote a line to a log nobody reads and the portal went on
  * saying everything was fine for two days.
  */
-export async function lastNotifyError(): Promise<string | null> {
-  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'last_notify_error'`)
-    .first<{ value: string }>();
-  return row?.value ?? null;
+export async function lastNotifyError(): Promise<{ message: string; at: number } | null> {
+  const row = await env.DB.prepare(
+    `SELECT value, updated_at FROM settings WHERE key = 'last_notify_error'`,
+  ).first<{ value: string; updated_at: number | null }>();
+  if (!row) return null;
+  /* `at` lets the dashboard stop shouting about a failure nobody can act on
+     any more: one older than a day is history, and Health still shows it. */
+  return { message: row.value, at: (row.updated_at ?? 0) * 1000 };
 }
 
 async function recordNotifyFailure(reason: string): Promise<void> {
