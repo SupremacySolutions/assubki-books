@@ -101,8 +101,10 @@ another account, prefix commands with
 `CLOUDFLARE_ACCOUNT_ID=a7bafdf9f1a31187a2c073c6a1dc059e`.
 
 The moment `ACCESS_AUD` is set, the password path stops working - deliberately,
-so there are never two ways in. `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`
-have been deleted. To add a person, add their email to the "Shop owner" policy
+so there are never two ways in. `ADMIN_PASSWORD` has been deleted.
+`ADMIN_SESSION_SECRET` stays: it is no longer a way in, but it signs the
+owner's "Connect this chat" Telegram link and salts the anonymous visitor key
+for search misses and visit counts. Without it those quietly break. To add a person, add their email to the "Shop owner" policy
 (and as a Google test user while the client is in Testing).
 
 ## 4. Google Books cover lookup
