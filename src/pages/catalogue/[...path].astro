@@ -7,7 +7,7 @@ import {
   categoryTree, categoryByPath, listBooks, arrivingBooks, asLanguage, BOOK_LANGUAGES,
   publisherCounts, type Sort,
 } from '../../lib/db';
-import { buildQuery, truncate } from '../../lib/format';
+import { buildQuery, truncate , jsonForScript } from '../../lib/format';
 import { allCategories } from '../../lib/db';
 import { shelfTrail, breadcrumbJsonLd } from '../../lib/breadcrumbs';
 import { recordMissFrom, isHumanSearch } from '../../lib/searches';
@@ -265,7 +265,7 @@ const description = category
       is:inline
       nonce={Astro.locals.cspNonce}
       type="application/ld+json"
-      set:html={JSON.stringify(crumbsLd)}
+      set:html={jsonForScript(crumbsLd)}
     />
   )}
   <div class="py-8 md:py-10">

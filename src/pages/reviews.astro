@@ -1,0 +1,164 @@
+---
+/**
+ * What customers say - reviews of the shop, one per order.
+ *
+ * Leads with what a newcomer wants to know at a glance: the score, how it
+ * splits, and what customers mention most. Then the reviews, newest first,
+ * each from a finished order. Tapping a phrase shows only the reviews that
+ * picked it.
+ *
+ * Kept out of search results until there is something on it, so an empty page
+ * is never the first thing found. No review markup for search engines: Google
+ * does not show star ratings for a shop's reviews of itself on its own site,
+ * and claiming them is against its rules. Book pages carry the book stars.
+ */
+import Base from '../layouts/Base.astro';
+import Stars from '../components/Stars.astro';
+import { SITE } from '../lib/format';
+import {
+  GOOD_TAGS,
+  RATING_WORDS,
+  publishedShopReviews,
+  shopSummary,
+  shownName,
+  tagLabel,
+  tagsOf,
+} from '../lib/shop-reviews';
+
+export const prerender = false;
+
+const PER = 30;
+const params = Astro.url.searchParams;
+const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
+const tag = GOOD_TAGS.some(([k]) => k === params.get('tag')) ? params.get('tag')! : null;
+const comments = params.get('f') === 'comments';
+const five = params.get('f') === '5';
+const filter = { tag: tag ?? undefined, comments, stars: five ? 5 : undefined };
+const [summary, rows] = await Promise.all([shopSummary(), publishedShopReviews(PER + 1, (page - 1) * PER, filter)]);
+const more = rows.length > PER;
+const shown = rows.slice(0, PER);
+const filtered = Boolean(tag || comments || five);
+const month = (at: number | null) =>
+  at ? new Date(at * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+const link = (q: Record<string, string | null>) => {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) u.set(k, v);
+  const s = u.toString();
+  return s ? `/reviews?${s}` : '/reviews';
+};
+const chip = 'inline-flex items-center gap-1.5 min-h-[38px] rounded-full border px-3.5 text-[14px] transition-colors';
+---
+
+<Base
+  title={page > 1 ? `Customer reviews - page ${page}` : 'Customer reviews'}
+  description={summary.count
+    ? `${summary.average?.toFixed(1)} out of 5 from ${summary.count} orders. Reviews of ${SITE.name} from customers who bought from us.`
+    : `Reviews of ${SITE.name} from the customers who bought from us.`}
+  noindex={summary.count === 0 || filtered}
+>
+  <div class="py-8 md:py-12 max-w-3xl">
+    <h1 class="font-[family-name:var(--font-display)] text-[34px] md:text-[40px] font-semibold leading-tight">
+      What customers say
+    </h1>
+    <p class="mt-2 text-[16px] text-[var(--color-ink-soft)] leading-relaxed">
+      Every review here comes from a finished order - a customer who bought from us.
+    </p>
+
+    {summary.count > 0 && (
+      <>
+        <section class="mt-6 p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center">
+          <div class="flex items-center gap-4">
+            <span class="font-[family-name:var(--font-display)] text-[52px] font-semibold leading-none text-[var(--color-navy-deep)]">{summary.average?.toFixed(1)}</span>
+            <span>
+              <Stars rating={summary.average ?? 0} size={20} />
+              <span class="block mt-1 text-[14px] text-[var(--color-ink-soft)]">from <b class="font-semibold text-[var(--color-ink)]">{summary.count}</b> {summary.count === 1 ? 'order' : 'orders'}</span>
+            </span>
+          </div>
+          <ul class="grid gap-1.5" aria-label="How the ratings split">
+            {summary.stars.map((n, i) => (
+              <li class="flex items-center gap-2 text-[12.5px] text-[var(--color-ink-faint)]">
+                <span class="w-3 tabular-nums">{5 - i}</span>
+                <span class="flex-1 h-2 rounded-full bg-[var(--color-rule-soft)] overflow-hidden">
+                  <span class="block h-full bg-[var(--color-brass-chart)]" style={`width:${(n / summary.count) * 100}%`}></span>
+                </span>
+                <span class="w-7 text-right tabular-nums">{n}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {summary.mentions.length > 0 && (
+          <section class="mt-6">
+            <h2 class="eyebrow mb-2.5">What customers mention most</h2>
+            <div class="flex flex-wrap gap-2">
+              {summary.mentions.map((m) => (
+                <a
+                  href={tag === m.key ? link({}) : link({ tag: m.key })}
+                  aria-current={tag === m.key ? 'true' : undefined}
+                  class:list={[chip, tag === m.key ? 'bg-[var(--color-navy)] border-[var(--color-navy)] text-white' : 'bg-white border-[var(--color-rule)] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)]']}
+                >
+                  {m.label} <b class:list={['tabular-nums font-semibold', tag === m.key ? 'text-white' : 'text-[var(--color-navy)]']}>{m.n}</b>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <nav class="mt-6 flex flex-wrap gap-2" aria-label="Show">
+          {[
+            { label: 'All', href: link({}), on: !filtered },
+            { label: 'With comments', href: link({ f: 'comments' }), on: comments },
+            { label: '5 stars', href: link({ f: '5' }), on: five },
+          ].map((f) => (
+            <a href={f.href} aria-current={f.on ? 'page' : undefined} class:list={[chip, f.on ? 'bg-[var(--color-navy-deep)] border-[var(--color-navy-deep)] text-white' : 'bg-white border-[var(--color-rule)] text-[var(--color-ink-soft)]']}>{f.label}</a>
+          ))}
+          {tag && <span class="self-center text-[13.5px] text-[var(--color-ink-faint)]">Showing “{tagLabel(tag)}”</span>}
+        </nav>
+      </>
+    )}
+
+    {shown.length === 0 ? (
+      <p class="mt-6 p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
+        {filtered ? 'No reviews match that yet.' : 'No reviews yet. Once your order has arrived, you can review it from your order page.'}
+      </p>
+    ) : (
+      <ul class="mt-5 grid gap-3">
+        {shown.map((r) => (
+          <li class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
+            <div class="flex items-center justify-between gap-3">
+              <span class="flex items-center gap-2"><Stars rating={r.rating} size={15} /><span class="text-[13px] text-[var(--color-ink-faint)]">{RATING_WORDS[r.rating]}</span></span>
+              <span class="text-[12.5px] text-[var(--color-ink-faint)]">{month(r.published_at ?? r.created_at)}</span>
+            </div>
+            {tagsOf(r).length > 0 && (
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                {tagsOf(r).map((t) => <span class="px-2.5 py-0.5 rounded-full bg-[var(--color-wash-soft)] text-[var(--color-navy)] text-[12.5px]">{tagLabel(t)}</span>)}
+              </div>
+            )}
+            {r.body && <p class="mt-2.5 text-[15px] text-[var(--color-ink)] leading-relaxed whitespace-pre-line">{r.body}</p>}
+            <p class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--color-ink-soft)]">
+              {!r.anonymous && <b class="font-semibold text-[var(--color-ink)]">{shownName(r)}</b>}
+              <span class="inline-flex items-center gap-1 text-[var(--color-instock)]">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10" /></svg>
+                Verified customer
+              </span>
+              {r.books > 0 && <span class="text-[var(--color-ink-faint)]">· {r.books} {r.books === 1 ? 'book' : 'books'}</span>}
+            </p>
+            {r.reply && (
+              <div class="mt-3 ml-3 pl-3 border-l-2 border-[var(--color-wash)]">
+                <p class="text-[12.5px] font-medium text-[var(--color-navy)]">Reply from {SITE.name}</p>
+                <p class="mt-1 text-[14px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line">{r.reply}</p>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+
+    {(page > 1 || more) && (
+      <nav class="mt-8 flex items-center justify-between" aria-label="More reviews">
+        {page > 1 ? <a href={link({ tag, f: params.get('f'), page: page === 2 ? null : String(page - 1) })} class="btn btn-ghost">← Newer</a> : <span></span>}
+        {more && <a href={link({ tag, f: params.get('f'), page: String(page + 1) })} class="btn btn-ghost">Older →</a>}
+      </nav>
+    )}
+  </div>
+</Base>

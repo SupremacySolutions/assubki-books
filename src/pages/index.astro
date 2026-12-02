@@ -16,7 +16,9 @@ import type { BookRow } from '../lib/db';
 import { shelfIdOf } from '../lib/home-layout';
 import { liveSale } from '../lib/sales';
 import { classmark } from '../lib/classmarks';
-import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY } from '../lib/format';
+import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY , jsonForScript } from '../lib/format';
+import { publishedShopReviews, shopSummary, shownName } from '../lib/shop-reviews';
+import Stars from '../components/Stars.astro';
 
 /*
  * What goes under the hero, in the order the owner set on the portal's Front
@@ -41,6 +43,11 @@ const [tree, shelf, stats, arriving, rows, onSale, onSaleTotal] = await Promise.
   sale ? saleBookCount() : Promise.resolve(0),
 ]);
 const rowById = new Map(rows.map((row) => [row.id, row]));
+
+/* What customers say: the score and a few recent words, once there are enough
+   to mean something. */
+const [shopRating, quotes] = await Promise.all([shopSummary(), publishedShopReviews(8, 0, { comments: true })]);
+const showReviews = shopRating.count >= 3 && quotes.length >= 2;
 
 /*
  * New releases are the newest in-stock listings with a cover - the same sixty
@@ -171,7 +178,7 @@ const drifting = pretty.slice(0, 14);
 ---
 
 <Base wide headerSearch={false} description={`${stats.titles} Islamic titles - classical texts, Dars Nizami and Maktab syllabus sets, hadith, fiqh and tafsir. ${SITE.tagline}.`}>
-  <script is:inline nonce={nonce} set:html={JSON.stringify(siteJsonLd)} type="application/ld+json" />
+  <script is:inline nonce={nonce} set:html={jsonForScript(siteJsonLd)} type="application/ld+json" />
 
   <!-- The hero is the catalogue, not a slogan. People arrive knowing the text
        they want, so the search field is the first thing they meet. -->
@@ -304,6 +311,30 @@ const drifting = pretty.slice(0, 14);
       )
     }
   </section>
+
+  {/* What customers say, straight under the search: a first-time visitor
+      sees how the shop treats people before looking at a single shelf. */}
+  {showReviews && (
+    <section class="mx-auto max-w-[var(--width-shop)] px-5 md:px-10 pt-10 md:pt-12" aria-labelledby="home-reviews">
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 id="home-reviews" class="font-[family-name:var(--font-display)] text-[26px] font-semibold">What customers say</h2>
+        <a href="/reviews" class="shrink-0 text-[14.5px] text-[var(--color-navy)] hover:underline underline-offset-2">All reviews →</a>
+      </div>
+      <p class="mt-1 flex items-center gap-2 text-[14.5px] text-[var(--color-ink-soft)]">
+        <Stars rating={shopRating.average ?? 0} size={15} />
+        <span><b class="font-semibold text-[var(--color-ink)]">{shopRating.average?.toFixed(1)}</b> from {shopRating.count} orders</span>
+      </p>
+      <ul class="mt-4 -mx-5 px-5 scroll-px-5 md:mx-0 md:px-0 md:scroll-px-0 flex gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory pb-2">
+        {quotes.map((q) => (
+          <li class="snap-start shrink-0 w-[78%] max-w-[300px] md:w-[300px] p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-col">
+            <Stars rating={q.rating} size={13} />
+            <p class="mt-2 flex-1 text-[14.5px] text-[var(--color-ink)] leading-relaxed line-clamp-4">“{q.body}”</p>
+            <p class="mt-3 text-[13px] text-[var(--color-ink-soft)]">{!q.anonymous && <><b class="font-semibold text-[var(--color-ink)]">{shownName(q)}</b> · </>}<span class="text-[var(--color-instock)]">Verified customer</span></p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
 
   {/* The sale leads, because it is the one thing on this page with a deadline
       the shop chose. Its own header: a name, and a headline worked out from the

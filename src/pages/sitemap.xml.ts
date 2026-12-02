@@ -28,21 +28,28 @@ const BOOK_PAGE_REVISION = Date.UTC(2026, 10, 30) / 1000;
 export const GET: APIRoute = async ({ site, url }) => {
   const origin = (site ?? new URL(url.origin)).origin;
 
-  const [books, categories, shipments, preorders] = await Promise.all([
+  const [books, categories, shipments, preorders, reviewed] = await Promise.all([
     // A part of a set shares its parent's page through a picker, so listing its
     // own address here would offer Google several URLs for one thing to buy.
     // With the cover, for Google Images: a cover is how people recognise the
     // edition they were told to buy, and an image search is a way in. One
     // indexed lookup per book, on a page fetched a few times a day.
+    //
+    // A newly published book rating changes the page - and the stars Google
+    // shows under the result - without touching the book's row, so it counts
+    // as a change here too.
     env.DB.prepare(`SELECT b.slug, b.updated_at,
                (SELECT i.image_key FROM book_images i WHERE i.book_id = b.id
-                 ORDER BY i.sort, i.id LIMIT 1) AS image_key
+                 ORDER BY i.sort, i.id LIMIT 1) AS image_key,
+               (SELECT MAX(COALESCE(r.published_at, r.created_at)) FROM reviews r
+                 WHERE r.book_id = b.id AND r.status = 'published') AS reviewed_at
           FROM books b
          WHERE b.status = 'live' AND b.deleted_at IS NULL AND b.set_part = 0
          ORDER BY b.slug`).all<{
       slug: string;
       updated_at: number;
       image_key: string | null;
+      reviewed_at: number | null;
     }>(),
     env.DB.prepare('SELECT path FROM categories ORDER BY path').all<{ path: string }>(),
     // Shipments and pre-orders have their own addresses now, and those are the
@@ -55,6 +62,11 @@ export const GET: APIRoute = async ({ site, url }) => {
     env.DB.prepare(`SELECT slug, updated_at, image_key FROM preorders
          WHERE status = 'open' AND slug IS NOT NULL ORDER BY created_at DESC`)
       .all<{ slug: string; updated_at: number; image_key: string | null }>(),
+    // /reviews is noindex until a shop review is published on it (reviews.astro
+    // uses shopSummary); listing a noindex page here is reported in Search
+    // Console as an error.
+    env.DB.prepare(`SELECT MAX(COALESCE(published_at, created_at)) AS at FROM shop_reviews WHERE status = 'published'`)
+      .first<{ at: number | null }>(),
   ]);
 
   /*
@@ -79,6 +91,9 @@ export const GET: APIRoute = async ({ site, url }) => {
     entry('/', newest),
     entry('/catalogue', newest),
     entry('/about', newest),
+    // What customers said, with a link to each book: fresh words, and a path
+    // from one page to every reviewed book. Only once there is something on it.
+    ...(reviewed?.at ? [entry('/reviews', reviewed.at)] : []),
     entry('/shipments', newest),
     entry('/preorders', newest),
     entry('/contact', newest),
@@ -96,7 +111,7 @@ export const GET: APIRoute = async ({ site, url }) => {
     ...books.results.map((b) =>
       entry(
         `/book/${b.slug}`,
-        Math.max(b.updated_at, BOOK_PAGE_REVISION),
+        Math.max(b.updated_at, BOOK_PAGE_REVISION, b.reviewed_at ?? 0),
         imageUrl(b.image_key, 'detail'),
       ),
     ),

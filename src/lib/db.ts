@@ -110,6 +110,9 @@ export interface BookRow {
   cat_slugs: string | null;
   /** The card's shelf marks, encoded by the query (see BookCard). */
   cat_marks: string | null;
+  /** Published reviews: the average to one place, and how many. */
+  rating_avg: number | null;
+  rating_count: number;
 }
 
 export interface BookDetail extends BookRow {
@@ -224,7 +227,10 @@ const BOOK_SELECT = `
              WHERE bc3.book_id = b.id
              ORDER BY (c3.slug IN ('syllabus', 'uncategorised') OR c3.slug LIKE '%-books'),
                       (length(c3.path) - length(replace(c3.path, '/', ''))) DESC, c3.sort
-          )) AS cat_marks
+          )) AS cat_marks,
+         -- Published reviews only, for the stars on the card.
+         (SELECT ROUND(AVG(rv.rating), 1) FROM reviews rv WHERE rv.book_id = b.id AND rv.status = 'published') AS rating_avg,
+         (SELECT COUNT(*) FROM reviews rv WHERE rv.book_id = b.id AND rv.status = 'published') AS rating_count
     FROM books b
     /*
      * A choice shows its own photo - the green one - when the owner picked one,
@@ -1063,7 +1069,7 @@ export async function bookBySlug(slug: string): Promise<BookDetail | null> {
               (SELECT percent_off FROM sale_items
                 WHERE book_id = b.id
                   AND sale_id = (SELECT id FROM sales WHERE status = 'live')) AS sale_percent,
-              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs, NULL AS cat_marks
+              NULL AS image_key, NULL AS width, NULL AS height, NULL AS cat_slugs, NULL AS cat_marks, NULL AS rating_avg, 0 AS rating_count
          FROM books b
          WHERE b.slug = ? AND b.status != 'archived' AND ${NOT_DELETED}
            /*

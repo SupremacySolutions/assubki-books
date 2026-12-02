@@ -40,6 +40,8 @@ const MORE = [
   { href: '/admin/front-page', label: 'Front page' },
   { href: '/admin/sales', label: 'Sales' },
   { href: '/admin/requests', label: 'Requests' },
+  /* Customer reviews of books, waiting to be published. */
+  { href: '/admin/reviews', label: 'Reviews' },
   /* A month of invoices at once, for the books. Each order still has its own
      invoice on its page; this is where they add up. */
   { href: '/admin/invoices', label: 'Invoices' },
@@ -59,9 +61,14 @@ const active = (href: string) =>
 const openHere = MORE.find((item) => active(item.href)) ?? null;
 import { maintenanceNotice } from '../lib/maintenance';
 import { unreadTotal } from '../lib/messages';
+import { pendingCount } from '../lib/reviews';
+import { shopPendingCount } from '../lib/shop-reviews';
 const closed = await maintenanceNotice();
 /* Only behind the sign-in: the login page uses this layout too. */
 const unread = admin ? await unreadTotal() : 0;
+const reviewsWaiting = admin
+  ? (await Promise.all([shopPendingCount().catch(() => 0), pendingCount().catch(() => 0)])).reduce((a, b) => a + b, 0)
+  : 0;
 ---
 
 <!doctype html>
@@ -90,7 +97,7 @@ const unread = admin ? await unreadTotal() : 0;
         mostly long forms behind a two-row header, needs it more. */}
     <a href="#main" class="skip">Skip to main content</a>
     <div id="pageTransition" class="page-transition is-loading" aria-hidden="true">
-      <div class="page-transition-mark"><Rosette size={34} />As-Subki Books</div>
+      <div class="page-transition-mark"><Rosette size={34} />As-Subkī Books</div>
     </div>
     <header class="bg-[var(--color-navy-deep)] text-white">
       <div class="mx-auto max-w-[var(--width-portal)] px-5 md:px-8">
@@ -184,6 +191,11 @@ const unread = admin ? await unreadTotal() : 0;
                   ]}
                 >
                   {item.label}
+                  {item.href === '/admin/reviews' && reviewsWaiting > 0 && (
+                    <span class="ml-1.5 inline-grid place-items-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[var(--color-brass)] text-white text-[11.5px] font-semibold tabular-nums">
+                      {reviewsWaiting}<span class="sr-only"> waiting</span>
+                    </span>
+                  )}
                 </a>
               ))}
             </div>

@@ -28,6 +28,9 @@ import { takePublicAction } from '../../lib/public-throttle';
 import { readForm } from '../../lib/request-body';
 import QRCode from 'qrcode';
 import { pushOffered, pushPublicKey } from '../../lib/push';
+import { reviewLines, reviewableOrder } from '../../lib/reviews';
+import OrderShopReview from '../../components/OrderShopReview.astro';
+import { shopReviewFor } from '../../lib/shop-reviews';
 
 const params = Astro.url.searchParams;
 let ref = params.get('ref')?.trim() ?? '';
@@ -308,6 +311,17 @@ const offerTelegram = Boolean(telegramLink) && awaitingReply && !telegramLinked;
 const pushKey = pushPublicKey();
 const offerPush = Boolean(order && pushKey && pushOffered() && threadOpen(order.status));
 
+// Reviews: once the books have arrived, one review of the order - the shop -
+// with an optional star for each book.
+const reviewable = Boolean(order && reviewableOrder(order.status));
+const reviewing = reviewable ? await reviewLines(order!.id) : [];
+const shopReview = reviewable ? await shopReviewFor(order!.id) : null;
+const reviewedNow = params.get('reviewed') === '1';
+const reviewProblem = params.get('re');
+/* Not reviewed yet: asked at the top of the page, and counted as a to-do in
+   "Your orders". */
+const unreviewed = reviewable && !shopReview;
+
 // The QR code is the way in for someone reading this on a desktop, where
 // tapping the link does nothing. Drawn only when the invitation is actually on
 // the page - a settled order would otherwise pay for an image it never shows -
@@ -343,8 +357,8 @@ if (offerTelegram && telegramLink) {
           data-t={token}
           data-label={status.label}
           data-summary={`${copiesCount} ${copiesCount === 1 ? 'book' : 'books'} · ${price(order.total_pence ?? order.subtotal_pence)}`}
-          data-action={nextAction ?? ''}
-          data-todo={nextAction && !nextAction.startsWith('Track') ? '1' : ''}
+          data-action={nextAction ?? (unreviewed ? 'Review your order' : '')}
+          data-todo={(nextAction && !nextAction.startsWith('Track')) || unreviewed ? '1' : ''}
           data-status={order.status}
           data-tone={status.tone}
         ></span>
@@ -402,6 +416,18 @@ if (offerTelegram && telegramLink) {
         >
           {status.blurb}
         </div>
+
+        {reviewable && (
+          <OrderShopReview
+            ref={order.ref}
+            token={token}
+            customerName={order.customer_name}
+            books={reviewing.map((l) => ({ book_id: l.book_id, title: l.title }))}
+            existing={shopReview}
+            justReviewed={reviewedNow}
+            problem={reviewProblem}
+          />
+        )}
 
         {/* New messages, said at the top. The thread itself is further down,
             and nothing up here used to say anything was waiting in it. */}
@@ -1056,6 +1082,7 @@ if (offerTelegram && telegramLink) {
           * year-old order cannot carry a year-old price forward, and a title
           * that has since gone is simply not added.
           */}
+
         {finished && !dropped && order.items.some((i) => i.slug) && (
           <div class="mt-8">
             <button

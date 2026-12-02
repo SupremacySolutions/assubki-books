@@ -157,6 +157,29 @@ offering a button that cannot work.
 
 ---
 
+## 6. Reviews
+
+Customers review the books on a finished order from their order page. The
+"Order complete" email and Telegram message ask them to, and
+**Portal → More → Reviews → Ask past customers** asks earlier orders, 20 at a
+time, once each. Nothing is public until it is published from that page.
+
+Published reviews show on the book page, as stars on book cards and on
+`/reviews`. Each book page also gives Google its rating in the format Google
+reads (schema.org `Product` with `aggregateRating` and `review`). Google
+decides whether to show the stars, usually some weeks after it re-crawls a page.
+Check a page with Google's Rich Results Test, and watch **Search Console →
+Review snippets**.
+
+Reviews of the shop itself belong on its Google Business Profile, where they
+show beside the shop's name in Search and Maps. Put the profile's "Ask for
+reviews" link in `SITE.googleReviewUrl` (`src/lib/format.ts`), and the order
+page and review emails will offer it.
+
+Needs migration `0063_reviews.sql`.
+
+---
+
 ## Checking it worked
 
 The portal's **Settings** page reports what is connected, and the **Dashboard**

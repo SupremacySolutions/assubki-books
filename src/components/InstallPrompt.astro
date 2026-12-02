@@ -1,0 +1,96 @@
+---
+/**
+ * "Keep As-Subkī Books on your phone" - the add-to-home-screen invitation.
+ *
+ * Two versions in one sheet, and the script shows the one this phone can use:
+ *
+ *   - Android (Chrome, Samsung Internet, Edge): the browser hands the page an
+ *     install event, so the sheet has a real "Add to home screen" button and
+ *     the browser's own small confirmation follows.
+ *   - iPhone and iPad Safari: Apple gives websites no install button, so the
+ *     sheet shows the two taps instead and points at Safari's Share button.
+ *
+ * When it appears, and when it never does, lives in scripts/install-prompt.ts.
+ * Nothing here is shown until that script decides to.
+ */
+import Dialog from './Dialog.astro';
+---
+
+<Dialog id="install-app" title="Keep As-Subkī Books on your phone" class="install-app">
+  <div class="flex items-center gap-3 -mt-1">
+    <img src="/icon-192.png" alt="" width="52" height="52" class="shrink-0 w-[52px] h-[52px] rounded-[13px] shadow-[0_4px_10px_rgba(14,42,85,0.3)]" />
+    {/* Focus lands here on opening, not on the close button, which otherwise
+        opened wearing a focus ring as if someone had tabbed to it. */}
+    <p tabindex="-1" autofocus class="text-[14px] text-[var(--color-ink-soft)] leading-snug outline-none">
+      It sits on your home screen like an app and opens the shop in one tap.
+    </p>
+  </div>
+
+  {/* Android and other browsers that can install in place. */}
+  <div data-install-android hidden>
+    <ul class="mt-4 space-y-2.5 text-[14px] text-[var(--color-ink-soft)] leading-snug">
+      <li class="flex gap-2.5"><span class="install-tick" aria-hidden="true">1</span><span><b class="font-medium text-[var(--color-ink)]">Your orders one tap away</b> - no hunting for the email</span></li>
+      <li class="flex gap-2.5"><span class="install-tick" aria-hidden="true">2</span><span><b class="font-medium text-[var(--color-ink)]">Opens like an app</b> - full screen, no address bar</span></li>
+      <li class="flex gap-2.5"><span class="install-tick" aria-hidden="true">3</span><span><b class="font-medium text-[var(--color-ink)]">Nothing to download from a store</b> - it takes no space</span></li>
+    </ul>
+    <div class="mt-5 flex gap-2.5">
+      <button type="button" data-install-go class="btn btn-primary flex-1 justify-center">Add to home screen</button>
+      <button type="button" data-install-later class="btn btn-ghost">Not now</button>
+    </div>
+  </div>
+
+  {/* iPhone and iPad Safari: the two taps, shown. */}
+  <div data-install-ios hidden>
+    <ol class="mt-4 divide-y divide-[var(--color-rule-faint)] border-y border-[var(--color-rule-faint)] text-[14.5px]">
+      <li class="flex items-center gap-3 py-3">
+        <span class="install-step" aria-hidden="true">1</span>
+        <span>Tap
+          <svg aria-label="Share" role="img" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#007aff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="inline -mt-1 mx-0.5"><path d="M12 15V3M8 7l4-4 4 4" /><path d="M5 11v9h14v-9" /></svg>
+          <b class="font-medium">Share</b> in Safari's bar</span>
+      </li>
+      <li class="flex items-center gap-3 py-3">
+        <span class="install-step" aria-hidden="true">2</span>
+        <span>Choose <b class="font-medium">Add to Home Screen</b>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class="inline -mt-1 ml-0.5"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 8v8M8 12h8" /></svg>
+        </span>
+      </li>
+    </ol>
+    <p class="mt-3 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
+      It also lets an iPhone show order notifications. The home screen app keeps its own list,
+      so open your order there once with its reference and email.
+    </p>
+    <div class="mt-4 flex gap-2.5">
+      <button type="button" data-install-later class="btn btn-ghost flex-1 justify-center">Got it</button>
+    </div>
+  </div>
+</Dialog>
+
+<style is:global>
+  .install-tick,
+  .install-step {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .install-tick {
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    background: var(--color-wash-soft);
+    color: var(--color-navy);
+    border-radius: 6px;
+  }
+  .install-step {
+    width: 24px;
+    height: 24px;
+    background: var(--color-navy);
+    color: #fff;
+  }
+</style>
+
+<script>
+  import '../scripts/install-prompt.ts';
+</script>
