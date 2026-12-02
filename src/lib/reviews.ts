@@ -207,7 +207,9 @@ export async function adminReviews(status: Review['status'] | 'all' = 'all', lim
 
 export async function pendingCount(): Promise<number> {
   const row = await db()
-    .prepare(`SELECT COUNT(*) AS n FROM reviews WHERE status = 'pending'`)
+    // Book stars given with an order review are decided with that review.
+    .prepare(`SELECT COUNT(*) AS n FROM reviews r WHERE r.status = 'pending'
+                AND NOT EXISTS (SELECT 1 FROM shop_reviews s WHERE s.order_id = r.order_id)`)
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -250,6 +252,7 @@ const REVIEWABLE = `
 const TO_ASK = `${REVIEWABLE}
   AND o.review_invited_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+  AND NOT EXISTS (SELECT 1 FROM shop_reviews s WHERE s.order_id = o.id)
   AND COALESCE(o.review_invite_failures, 0) < ${INVITE_TRIES}`;
 
 export interface InviteStats {
@@ -267,6 +270,7 @@ export async function inviteStats(): Promise<InviteStats> {
       `SELECT
          SUM(CASE WHEN o.review_invited_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
+  AND NOT EXISTS (SELECT 1 FROM shop_reviews s WHERE s.order_id = o.id)
                    AND COALESCE(o.review_invite_failures, 0) < ${INVITE_TRIES} THEN 1 ELSE 0 END) AS left_,
          SUM(CASE WHEN o.review_invited_at IS NOT NULL THEN 1 ELSE 0 END) AS asked,
          SUM(CASE WHEN o.review_invited_at IS NULL

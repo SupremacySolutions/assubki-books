@@ -19,12 +19,12 @@ const when = (at: number | null) =>
 ---
 
 <section id="reviews" class="mt-9 pt-8 border-t border-[var(--color-rule)] scroll-mt-24">
-  <h2 class="eyebrow mb-3">Reviews</h2>
+  <h2 class="eyebrow mb-3">Ratings and reviews</h2>
 
   {summary.count === 0 ? (
     <p class="text-[15px] text-[var(--color-ink-soft)] leading-relaxed max-w-prose">
-      No reviews yet. Bought this book from us? You can review it from your order page once it has
-      arrived.
+      No ratings yet. Bought this book from us? You can rate it when you review your order, once it
+      has arrived.
     </p>
   ) : (
     <>
@@ -36,7 +36,7 @@ const when = (at: number | null) =>
           <span>
             <Stars rating={summary.average ?? 0} size={18} />
             <span class="block mt-0.5 text-[13.5px] text-[var(--color-ink-faint)]">
-              {summary.count} {summary.count === 1 ? 'review' : 'reviews'} from customers
+              {summary.count} {summary.count === 1 ? 'rating' : 'ratings'} from customers
             </span>
           </span>
         </div>
@@ -55,8 +55,11 @@ const when = (at: number | null) =>
         )}
       </div>
 
+      {/* Stars given with an order review have no words of their own; they
+          count above, and only reviews with something to read are listed. */}
+      {reviews.some((r) => r.body) && (
       <ul class="mt-6 divide-y divide-[var(--color-rule-faint)] border-t border-[var(--color-rule-faint)]">
-        {reviews.map((r) => (
+        {reviews.filter((r) => r.body).map((r) => (
           <li class="py-5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Stars rating={r.rating} />
@@ -81,6 +84,7 @@ const when = (at: number | null) =>
           </li>
         ))}
       </ul>
+      )}
     </>
   )}
 </section>

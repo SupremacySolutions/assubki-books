@@ -1108,8 +1108,8 @@ async function sendStatusChange(input: {
            copy.trackingLink
              ? button(copy.trackingLink, 'Track this parcel') + textLink(link, 'View your order')
              : askReview
-               ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">How were the books? A few words and a star rating help the next reader choose.</p>` +
-                 button(`${link}#reviews`, 'Review your books') + textLink(link, 'View your order')
+               ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">How was your order? A star rating takes a few seconds and helps other students choose.</p>` +
+                 button(`${link}#review`, 'Review your order') + textLink(link, 'View your order')
                : button(link, 'View your order')
          }
          ${input.status === 'paid' && !input.cashPayment ? textLink(receipt, 'View or print your receipt') : ''}
@@ -1122,7 +1122,7 @@ async function sendStatusChange(input: {
         (listed ? listed.map((i) => `- ${i.title}${i.qty > 1 ? ` × ${i.qty}` : ''}`).join('\n') + '\n\n' : '') +
         (note ? `${note}\n\n` : '') +
         (copy.trackingLink ? `Track it here: ${copy.trackingLink}\n\n` : '') +
-        (askReview ? `How were the books? Review them here: ${link}#reviews\n\n` : '') +
+        (askReview ? `How was your order? Review it here: ${link}#review\n\n` : '') +
         `${link}\n` +
         noReplyText(link),
     }),
@@ -1134,7 +1134,7 @@ async function sendStatusChange(input: {
             (copy.after ? `\n\n${esc(copy.after)}` : '') +
             (note ? `\n\n${esc(note)}` : '') +
             (copy.trackingLink ? `\n\n${mdLink('Track it here', copy.trackingLink)}` : '') +
-            (askReview ? `\n\n${esc('How were the books?')} ${mdLink('Review them', `${link}#reviews`)}` : ''),
+            (askReview ? `\n\n${esc('How was your order?')} ${mdLink('Review it', `${link}#review`)}` : ''),
         )
       : Promise.resolve(false),
     pushToOrder(input.ref, {
@@ -1523,7 +1523,7 @@ export async function sendBackInStock(
 }
 
 // ---------------------------------------------------------------------------
-// 5. How were the books?
+// 5. How was your order?
 // ---------------------------------------------------------------------------
 
 /**
@@ -1543,33 +1543,33 @@ export async function notifyReviewInvite(input: {
   titles: string[];
   origin: string;
 }): Promise<boolean> {
-  const link = `${input.origin}/order?ref=${input.ref}&t=${input.token}#reviews`;
+  const link = `${input.origin}/order?ref=${input.ref}&t=${input.token}#review`;
   const books =
     input.titles.length === 1
       ? input.titles[0]
       : `${input.titles.slice(0, -1).join(', ')} and ${input.titles[input.titles.length - 1]}`;
-  const line = `How did you find ${books}? A star rating and a few words help the next reader choose - it takes a minute.`;
+  const line = `How was your order of ${books}? A star rating takes a few seconds and helps other students choose.`;
 
   if (input.telegramChatId && botConfigured()) {
     const sent = await sendMessage(
       input.telegramChatId,
-      [`*${esc('How were the books?')}*`, '', esc(line), '', mdLink('Review them here', link)].join('\n'),
+      [`*${esc('How was your order?')}*`, '', esc(line), '', mdLink('Review your order', link)].join('\n'),
     ).catch(() => false);
     if (sent) return true;
   }
 
   return deliver({
     to: input.email,
-    subject: `How were your books? - ${input.ref}`,
+    subject: `How was your order? - ${input.ref}`,
     html: shell(
-      'How were the books?',
+      'How was your order?',
       `Reference ${input.ref}`,
       `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
        <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line)}</p>` +
-        button(link, 'Review your books') +
+        button(link, 'Review your order') +
         (SITE.googleReviewUrl ? textLink(SITE.googleReviewUrl, 'Or review the shop on Google') : '') +
-        `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">Reviews appear on the book's page under the name you choose. We will not ask again about this order.</p>`,
+        `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">You can post it with your name or anonymously. We will not ask again about this order.</p>`,
     ),
-    text: `How were the books?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview them here: ${link}\n\nWe will not ask again about this order.`,
+    text: `How was your order?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview it here: ${link}\n\nWe will not ask again about this order.`,
   }).catch(() => false);
 }

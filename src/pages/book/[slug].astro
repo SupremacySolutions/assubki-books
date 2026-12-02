@@ -374,7 +374,10 @@ const jsonLd = {
   aggregateRating: ratings.count > 0 ? {
     '@type': 'AggregateRating',
     ratingValue: ratings.average,
-    reviewCount: ratings.count,
+    // Most come as a star with the order's review and no words of their own:
+    // a rating count, and a review count only for those with words.
+    ratingCount: ratings.count,
+    reviewCount: reviews.filter((r) => r.body).length || undefined,
     bestRating: 5,
     worstRating: 1,
   } : undefined,
@@ -512,7 +515,7 @@ const jsonLd = {
         {ratings.count > 0 && (
           <a href="#reviews" class="mt-3 inline-flex items-center gap-2 text-[14px] text-[var(--color-ink-soft)] hover:text-[var(--color-navy)]">
             <Stars rating={ratings.average ?? 0} />
-            <span><span class="font-medium text-[var(--color-ink)]">{ratings.average?.toFixed(1)}</span> · {ratings.count} {ratings.count === 1 ? 'review' : 'reviews'}</span>
+            <span><span class="font-medium text-[var(--color-ink)]">{ratings.average?.toFixed(1)}</span> · {ratings.count} {ratings.count === 1 ? 'rating' : 'ratings'}</span>
           </a>
         )}
 
