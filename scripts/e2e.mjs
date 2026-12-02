@@ -1538,25 +1538,31 @@ async function listings() {
     'a price changed by hand is the price on the page at once');
 
   /*
-   * The portal's tab bar on a phone.
+   * The portal's map: a sidebar on a computer, a bottom bar on a phone.
    *
-   * Five tabs need about 540px and a phone gives the bar 350, and they used to
-   * sit in a plain row with nothing containing them: they spilled out and
-   * stretched the whole page, so the portal slid sideways and every page load
-   * started scrolled to the left with the open tab off the edge. This suite
-   * cannot measure layout, so it holds the structure that prevents it - the
-   * fix was verified in a phone-sized Chrome against the compiled build.
+   * Ten pages had outgrown a row of tabs, and half the portal sat behind a
+   * "More" menu. This suite cannot measure layout, so it holds the structure:
+   * one Portal nav holding every page in order, the open page marked, Health
+   * gone from the map (it lives in Settings now), and the phone's shortcut bar
+   * with the four pages used most plus More.
    */
   const shell = await html('/admin/preorders');
-  const strip = shell.match(/<div[^>]*data-portal-tabs[^>]*>/)?.[0] ?? '';
-  t.ok(/overflow-x-auto/.test(strip), 'the portal tabs scroll inside their own strip rather than widening the page');
-  t.ok(/<a[^>]*href="\/admin\/preorders"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/admin\/preorders"/.test(shell),
-    'the open tab is marked as the current page, which is what the bar scrolls to');
-  const stripEnd = shell.indexOf('</div>', shell.indexOf('data-portal-tabs'));
-  const more = shell.indexOf('name="portal-more"');
-  t.ok(more > stripEnd, '"More" sits outside the scrolling strip, where its menu cannot be clipped');
-  t.ok(/strip\.scrollLeft \+=/.test(shell) && shell.indexOf('strip.scrollLeft') > more,
-    'and the bar is scrolled to the open tab after the whole bar is built, not before "More" exists');
+  const portalNav = shell.match(/<nav[^>]*aria-label="Portal"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  const order = ['/admin', '/admin/orders', '/admin/messages', '/admin/books', '/admin/shipments',
+    '/admin/preorders', '/admin/sales', '/admin/shelves', '/admin/front-page', '/admin/requests',
+    '/admin/reviews', '/admin/invoices', '/admin/settings'];
+  const at = order.map((h) => portalNav.indexOf(`href="${h}"`));
+  t.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]),
+    'the sidebar lists every portal page, in the agreed order');
+  t.ok(!portalNav.includes('href="/admin/health"'), 'Health is no longer in the map - it lives in Settings');
+  t.ok(/<a[^>]*href="\/admin\/preorders"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/admin\/preorders"/.test(portalNav),
+    'the open page is marked as the current page');
+  const tabs = shell.match(/<nav[^>]*aria-label="Portal shortcuts"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  t.ok(['/admin', '/admin/orders', '/admin/messages', '/admin/books'].every((h) => tabs.includes(`href="${h}"`)) &&
+    /<details[^>]*data-menu/.test(tabs) && tabs.includes('href="/admin/preorders"'),
+    "the phone bar holds Home, Orders, Messages and Listings, with the rest under More");
+  t.ok(/data-search-open/.test(shell) && /<dialog[^>]*data-search-dialog/.test(shell),
+    'and every page has the search button and its dialog');
 
   const book = await makeBook();
   const page = await html(`/admin/books/${book.id}`);
@@ -3866,8 +3872,8 @@ async function integrity() {
     'without becoming a second dashboard');
   t.ok(visibleText(await html('/admin')).length > 0 && (await get('/admin')).status === 200,
     'and the dashboard still loads when the analytics API is not configured');
-  t.ok((adminNav.match(/label: 'Health'/g) ?? []).length === 1,
-    'the portal nav lists Health once');
+  t.ok((adminNav.match(/label: 'Health'/g) ?? []).length === 0 && adminNav.includes('/admin/settings?s=health'),
+    'Health is not in the portal nav; the status line links to it in Settings');
 
   /*
    * The bot, as Telegram sees it.
@@ -3921,23 +3927,14 @@ async function integrity() {
     'and nobody signed out can re-point the bot');
 
   /*
-   * Ten tabs had outgrown the bar, so five stay and the rest sit behind one
-   * disclosure. What matters is that nothing was lost on the way: every page
-   * in the portal is still reachable from every page in the portal.
+   * Every page in the portal is still reachable from every page in the portal.
    */
   const bar = await html('/admin/settings');
   for (const where of ['/admin', '/admin/orders', '/admin/books', '/admin/shipments',
                        '/admin/preorders', '/admin/shelves', '/admin/sales',
-                       '/admin/requests', '/admin/invoices', '/admin/health', '/admin/settings']) {
+                       '/admin/requests', '/admin/invoices', '/admin/settings']) {
     t.ok(bar.includes(`href="${where}"`), `the portal nav still reaches ${where}`);
   }
-  t.ok(bar.includes('<details'), 'with the overflow as a disclosure, which needs no scripting');
-  /* On a page inside the menu, the menu says so rather than saying "More"
-     over the top of where you actually are. */
-  t.ok(/<summary[^>]*>[\s\S]{0,120}Settings/.test(bar),
-    'and names the page you are on when it is one of the hidden ones');
-  t.ok(/<summary[^>]*>[\s\S]{0,120}More/.test(await html('/admin/orders')),
-    'but says More when you are not');
   /*
    * The traffic panel reads Cloudflare's zone analytics, which is a second
    * thing that can be absent - a token without the zone scope, or a plan that
@@ -5032,7 +5029,7 @@ async function messages() {
   const inboxPage = await html('/admin/messages');
   t.ok(inboxPage.includes(`/admin/orders/${order.ref}#thread`), 'the Messages inbox lists the conversation');
   t.ok(inboxPage.includes('second volume in stock'), 'with a preview of what they said');
-  t.ok(/href="\/admin\/messages"[^>]*>[^<]*Messages[\s\S]{0,400}?unread<\/span>/.test(inboxPage),
+  t.ok(/href="\/admin\/messages"[\s\S]{0,700}?Messages<\/span>[\s\S]{0,300}?unread<\/span>/.test(inboxPage),
     'and the Messages tab carries an unread badge');
   const found = await html(`/admin/messages?view=all&q=${encodeURIComponent(order.ref)}`);
   t.ok(found.includes(`/admin/orders/${order.ref}#thread`), 'a conversation can be found by its reference');
@@ -9158,6 +9155,32 @@ async function reviews() {
   t.ok(past.every((po) => invites(po.ref) === 1), 'each past customer got exactly one message');
 }
 
+// ---------------------------------------------------------------------------
+async function portalSearch() {
+  const t = suite('34. Portal search');
+  const arabic = 'الأَدَبُ المُفْرَدُ';
+  const stem = `978${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+  const check = (10 - ([...stem].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10;
+  const isbn = `${stem}${check}`;
+  const book = await makeBook({ title_ar: arabic, isbn });
+  const o = await placeOrder(book.id, 'collection');
+  const search = async (q) => (await (await get(`/api/admin/search?q=${encodeURIComponent(q)}`)).json()).hits ?? [];
+
+  const byRef = await search(o.ref);
+  t.ok(byRef[0]?.kind === 'order' && byRef[0].href.endsWith(o.ref), 'an order is found first by its reference');
+  const byPhone = await search('900321');
+  t.ok(byPhone.some((h) => h.kind === 'order' && h.href.endsWith(o.ref)), 'and by the digits of the phone number');
+  const bare = await search('الادب المفرد');
+  t.ok(bare.some((h) => h.kind === 'book' && h.href === `/admin/books/${book.id}`),
+    'a listing is found by its Arabic title typed without vowel marks');
+  const byIsbn = await search(isbn);
+  t.ok(byIsbn.some((h) => h.kind === 'book' && h.href === `/admin/books/${book.id}`), 'and by its ISBN');
+  t.ok((await search('   ')).length === 0, 'an empty search finds nothing rather than everything');
+  t.ok(byRef.some((h) => h.kind === 'customer'), 'the customer behind an order is offered too');
+  const outsider = await fetch(`${SITE}/api/admin/search?q=${encodeURIComponent(o.ref)}`, { redirect: 'manual' });
+  t.ok(outsider.status !== 200, 'nobody signed out can search');
+}
+
 const SUITES = [
   ['catalogue', publicCatalogue, true], ['legacy', legacyUrls, false],
   ['validation', validation, true], ['stock', stockAndHolds, true],
@@ -9188,6 +9211,7 @@ const SUITES = [
   ['invoices', invoices, true],
   ['push', pushNotifications, true],
   ['reviews', reviews, true],
+  ['search', portalSearch, true],
   ['integrity', integrity, true],
 ];
 

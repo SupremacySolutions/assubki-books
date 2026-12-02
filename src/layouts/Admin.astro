@@ -1,6 +1,12 @@
 ---
 import '../styles/global.css';
 import Rosette from '../components/Rosette.astro';
+import SearchDialog from '../components/admin/SearchDialog.astro';
+import { ICON, type IconName } from '../components/admin/icons';
+import { maintenanceNotice } from '../lib/maintenance';
+import { portalCounts } from '../lib/portal-counts';
+import { warningInput } from '../lib/portal-status';
+import { systemStatus } from '../lib/warnings';
 
 interface Props {
   title: string;
@@ -14,71 +20,69 @@ const admin = Astro.locals.admin;
 const path = Astro.url.pathname;
 
 /*
- * The five the owner opens all day, and the rest behind one disclosure.
+ * The portal's map, in three groups split by a hairline rather than headed:
+ * the pages opened all day, the ones set up and checked weekly, and the books
+ * and settings.
  *
- * Ten tabs in one row had outgrown the bar: on a phone the last of them sat
- * behind a horizontal scroll, which is a poor place to keep Settings. Split by
- * how often a page is wanted rather than by what it is about - Shelves and
- * Sales are set up once and left, Health and Settings are opened when
- * something is wrong or changing.
+ * It replaced a row of five tabs plus a "More" menu. Ten pages had outgrown a
+ * tab bar, and half the portal sat behind a disclosure nobody remembered was
+ * there. A sidebar holds all of them with room to spare, and on a phone the
+ * four used most sit in a bottom bar within reach of a thumb, with the rest a
+ * tap away under More.
+ *
+ * Health is not listed: it lives in Settings › Connections and health, and its
+ * old address redirects there.
  */
-const NAV = [
-  { href: '/admin', label: 'Dashboard' },
-  { href: '/admin/orders', label: 'Orders' },
-  /* Every conversation, waiting-on-you first. Carries the unread count. */
-  { href: '/admin/messages', label: 'Messages' },
-  { href: '/admin/books', label: 'Listings' },
-  { href: '/admin/shipments', label: 'Shipments' },
+type Item = { href: string; label: string; icon: IconName; count?: keyof Awaited<ReturnType<typeof portalCounts>> };
+const GROUPS: Item[][] = [
+  [
+    { href: '/admin', label: 'Dashboard', icon: 'home' },
+    { href: '/admin/orders', label: 'Orders', icon: 'orders', count: 'orders' },
+    { href: '/admin/messages', label: 'Messages', icon: 'messages', count: 'messages' },
+    { href: '/admin/books', label: 'Listings', icon: 'listings' },
+    { href: '/admin/shipments', label: 'Shipments', icon: 'shipments' },
+  ],
+  [
+    { href: '/admin/preorders', label: 'Pre-orders', icon: 'preorders' },
+    { href: '/admin/sales', label: 'Sales', icon: 'sales' },
+    { href: '/admin/shelves', label: 'Shelves', icon: 'shelves' },
+    { href: '/admin/front-page', label: 'Front page', icon: 'front' },
+    { href: '/admin/requests', label: 'Requests', icon: 'requests', count: 'requests' },
+    { href: '/admin/reviews', label: 'Reviews', icon: 'reviews', count: 'reviews' },
+  ],
+  [
+    { href: '/admin/invoices', label: 'Invoices', icon: 'invoices' },
+    { href: '/admin/settings', label: 'Settings', icon: 'settings' },
+  ],
 ];
+const TABS: Item[] = [GROUPS[0][0], GROUPS[0][1], GROUPS[0][2], GROUPS[0][3]];
+const MORE: Item[] = GROUPS.flat().filter((i) => !TABS.includes(i));
 
-const MORE = [
-  /* Moved here when Messages joined the bar: six tabs pushed Dashboard off
-     the left of a phone. Pre-orders are opened weekly, not hourly. */
-  { href: '/admin/preorders', label: 'Pre-orders' },
-  { href: '/admin/shelves', label: 'Shelves' },
-  /* Which rows the shop's front page shows, and in what order. */
-  { href: '/admin/front-page', label: 'Front page' },
-  { href: '/admin/sales', label: 'Sales' },
-  { href: '/admin/requests', label: 'Requests' },
-  /* Customer reviews of books, waiting to be published. */
-  { href: '/admin/reviews', label: 'Reviews' },
-  /* A month of invoices at once, for the books. Each order still has its own
-     invoice on its page; this is where they add up. */
-  { href: '/admin/invoices', label: 'Invoices' },
-  /* Plumbing, not the shop: how much of the database's daily allowance has
-     gone, and where the traffic came from. Deliberately not called Analytics -
-     `/admin/dashboard` is what happened last time two pages here sounded like
-     they showed the same numbers. */
-  { href: '/admin/health', label: 'Health' },
-  { href: '/admin/settings', label: 'Settings' },
-];
+const active = (href: string) => (href === '/admin' ? path === '/admin' : path.startsWith(href));
+const moreActive = MORE.some((i) => active(i.href));
 
-const active = (href: string) =>
-  href === '/admin' ? path === '/admin' : path.startsWith(href);
-
-/* The menu names the page you are on rather than saying "More" over the top of
-   it, so a hidden tab still tells you where you are. */
-const openHere = MORE.find((item) => active(item.href)) ?? null;
-import { maintenanceNotice } from '../lib/maintenance';
-import { unreadTotal } from '../lib/messages';
-import { pendingCount } from '../lib/reviews';
-import { shopPendingCount } from '../lib/shop-reviews';
 const closed = await maintenanceNotice();
 /* Only behind the sign-in: the login page uses this layout too. */
-const unread = admin ? await unreadTotal() : 0;
-const reviewsWaiting = admin
-  ? (await Promise.all([shopPendingCount().catch(() => 0), pendingCount().catch(() => 0)])).reduce((a, b) => a + b, 0)
-  : 0;
+const [counts, status] = admin
+  ? await Promise.all([portalCounts(), warningInput().then(systemStatus)])
+  : [{ orders: 0, messages: 0, requests: 0, reviews: 0 }, { ok: true, text: 'All systems normal', problems: [] }];
+const countFor = (i: Item) => (i.count ? counts[i.count] : 0);
+const shown = (n: number) => (n > 99 ? '99+' : String(n));
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title} - As-Subkī Books portal</title>
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/admin.webmanifest" />
+    <meta name="theme-color" content="#0e2a55" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="As-Subkī portal" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script is:inline nonce={Astro.locals.cspNonce}>
       try {
         if (sessionStorage.getItem('asb-internal-navigation') === '1') {
@@ -93,190 +97,195 @@ const reviewsWaiting = admin
     <script is:inline nonce={Astro.locals.cspNonce}>
       document.documentElement.classList.add('js');
     </script>
-    {/* The shop has had one of these for a long time; the portal, which is
-        mostly long forms behind a two-row header, needs it more. */}
     <a href="#main" class="skip">Skip to main content</a>
     <div id="pageTransition" class="page-transition is-loading" aria-hidden="true">
       <div class="page-transition-mark"><Rosette size={34} />As-Subkī Books</div>
     </div>
-    <header class="bg-[var(--color-navy-deep)] text-white">
-      <div class="mx-auto max-w-[var(--width-portal)] px-5 md:px-8">
-        <div class="flex items-center gap-3 py-3">
+
+    <div class="md:flex md:items-stretch min-h-screen">
+      {/* Desktop: the sidebar. */}
+      <aside class="portal-sidebar hidden md:flex md:flex-col md:w-[216px] md:shrink-0 md:sticky md:top-0 md:h-screen md:overflow-y-auto bg-[var(--color-navy-deep)] text-white px-3 py-5 gap-4">
+        <a href="/admin" class="flex items-center gap-2.5 px-2.5 pb-1 text-white no-underline">
           <span class="text-[var(--color-wash)]"><Rosette size={24} /></span>
-          <span class="font-[family-name:var(--font-display)] text-[16px] font-semibold">
-            Shop portal
-          </span>
-          <span class="ml-auto text-[13px] text-[var(--color-wash)]/70 truncate max-w-[45%] max-[359px]:hidden">
-            {admin?.via === 'password' ? 'Owner workspace' : admin?.email}
-          </span>
-          <a href="/" class="shrink-0 py-1 text-[13px] text-[var(--color-wash)] hover:text-white underline underline-offset-2 transition-colors">
-            View shop
-          </a>
-        </div>
-        {/*
-          * Two parts: a strip of tabs that scrolls, and "More" pinned beside it.
-          *
-          * The tabs used to sit in a plain row with nothing to contain them.
-          * On a phone they need about 540px and the row has 350, so they spilled
-          * out and stretched the whole page: the browser widened the viewport to
-          * fit, the portal slid sideways, and the navy header stopped short of
-          * the white page beside it. The strip now scrolls on its own and the
-          * page stays the width of the phone.
-          *
-          * "More" is outside the strip on purpose. A scroll container clips
-          * whatever hangs out of it, so a menu opened from inside the strip
-          * would be cut off at its bottom edge - which is the whole menu.
-          */}
-        <nav class="flex items-end -mb-px -mx-5 md:mx-0" aria-label="Portal">
-          <div
-            data-portal-tabs
-            class="scroll-hint flex items-end gap-1 min-w-0 flex-1 md:flex-initial overflow-x-auto overscroll-x-contain pl-5 md:pl-0"
+          <span class="font-[family-name:var(--font-display)] text-[16.5px] font-semibold">As-Subkī Books</span>
+        </a>
+        {admin && (
+          <button
+            type="button"
+            data-search-open
+            aria-label="Search orders, books and customers"
+            class="flex items-center gap-2.5 h-10 px-3 rounded-[var(--radius-field)] border border-white/20 bg-white/5 text-[13.5px] text-[var(--color-wash-soft)] hover:bg-white/10 transition-colors"
           >
-            {
-              NAV.map((item) => (
-                <a
-                  href={item.href}
-                  aria-current={active(item.href) ? 'page' : undefined}
-                  class:list={[
-                    'shrink-0 px-3.5 py-2.5 text-[14.5px] whitespace-nowrap border-b-2 transition-colors duration-200',
-                    active(item.href)
-                      ? 'border-[var(--color-wash)] text-white font-medium'
-                      : 'border-transparent text-[var(--color-wash)]/70 hover:text-white hover:border-[var(--color-wash)]/35',
-                  ]}
-                >
-                  {item.label}
-                  {item.href === '/admin/messages' && unread > 0 && (
-                    <span class="ml-1.5 inline-grid place-items-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[var(--color-brass-on-navy)] text-[var(--color-navy-deep)] text-[11.5px] font-semibold tabular-nums align-[1px]">
-                      {unread > 99 ? '99+' : unread}
-                      <span class="sr-only"> unread</span>
-                    </span>
-                  )}
-                </a>
-              ))
-            }
-          </div>
-
-
-          {/*
-            * A disclosure, not a scripted menu: it opens with the keyboard,
-            * works with scripting off, and closes itself when the link inside
-            * it loads the next page.
-            */}
-          <details class="portal-more group relative shrink-0 pr-5 md:pr-0" name="portal-more" data-menu>
-            <summary
-              class:list={[
-                'cursor-pointer list-none select-none px-3.5 py-2.5 text-[14.5px] whitespace-nowrap border-b-2 transition-colors duration-200 [&::-webkit-details-marker]:hidden',
-                openHere
-                  ? 'border-[var(--color-wash)] text-white font-medium'
-                  : 'border-transparent text-[var(--color-wash)]/70 hover:text-white hover:border-[var(--color-wash)]/35 group-open:text-white',
-              ]}
-            >
-              {openHere ? openHere.label : 'More'}
-              <span aria-hidden="true" class="ml-1 inline-block text-[11px] transition-transform duration-200 group-open:rotate-180">&#9662;</span>
-              <span class="sr-only">{openHere ? ' - more portal pages' : 'portal pages'}</span>
-            </summary>
-            {/* Hung from the right edge rather than the left. "More" is the last
-                thing on the bar, so a menu opening rightwards from it ran off
-                the side of a phone and widened the page by itself. */}
-            <div class="portal-menu absolute right-5 md:right-0 top-full z-30 mt-1 min-w-[11rem] rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white py-1 shadow-lg">
-              {MORE.map((item) => (
-                <a
-                  href={item.href}
-                  aria-current={active(item.href) ? 'page' : undefined}
-                  class:list={[
-                    'block px-4 py-2.5 md:py-2 text-[14.5px] whitespace-nowrap transition-colors',
-                    active(item.href)
-                      ? 'font-medium text-[var(--color-navy)] bg-[var(--color-paper)]'
-                      : 'text-[var(--color-ink)] hover:bg-[var(--color-paper)] hover:text-[var(--color-navy)]',
-                  ]}
-                >
-                  {item.label}
-                  {item.href === '/admin/reviews' && reviewsWaiting > 0 && (
-                    <span class="ml-1.5 inline-grid place-items-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[var(--color-brass)] text-white text-[11.5px] font-semibold tabular-nums">
-                      {reviewsWaiting}<span class="sr-only"> waiting</span>
-                    </span>
-                  )}
-                </a>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={ICON.search} /></svg>
+            <span class="flex-1 text-left">Search</span>
+            <kbd class="font-[inherit] text-[11.5px] px-1.5 rounded border border-white/25">⌘K</kbd>
+          </button>
+        )}
+        <nav aria-label="Portal" class="flex flex-col gap-3.5">
+          {GROUPS.map((group, gi) => (
+            <ul class:list={['flex flex-col gap-px list-none m-0 p-0', gi > 0 && 'pt-3.5 border-t border-white/10']}>
+              {group.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    aria-current={active(item.href) ? 'page' : undefined}
+                    class:list={[
+                      'flex items-center gap-3 px-3 py-2 rounded-[var(--radius-field)] text-[14px] no-underline transition-colors',
+                      active(item.href) ? 'bg-white/12 text-white font-medium' : 'text-[var(--color-wash)] hover:bg-white/6 hover:text-white',
+                    ]}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICON[item.icon]} /></svg>
+                    <span class="flex-1">{item.label}</span>
+                    {countFor(item) > 0 && (
+                      <span class="text-[12px] font-semibold tabular-nums text-[var(--color-brass-on-navy)]">
+                        {shown(countFor(item))}<span class="sr-only"> {item.count === 'messages' ? 'unread' : 'waiting'}</span>
+                      </span>
+                    )}
+                  </a>
+                </li>
               ))}
-            </div>
-          </details>
+            </ul>
+          ))}
         </nav>
-
-        {/*
-          * Brings the open tab into view.
-          *
-          * Every tab is a page load, and a fresh page starts scrolled to the
-          * left - so choosing Shipments or Pre-orders on a phone left the tab
-          * you had just chosen off the edge, and you had to scroll the bar to
-          * find where you were.
-          *
-          * After the nav rather than inside it, and that placement is the fix
-          * for the first attempt: run straight after the strip, it measured
-          * the strip before "More" had been read, when the strip still had the
-          * whole width to itself - so it centred against a box 100px wider than
-          * the one that was left once "More" arrived, and the tab ended up
-          * clipped behind it. Measured with getBoundingClientRect against the
-          * strip's own visible box, so nothing depends on which ancestor is
-          * positioned; and again once the fonts are in, because the portal's
-          * typeface is wider than the fallback it is measured in first.
-          */}
-        <script is:inline nonce={Astro.locals.cspNonce}>
-          (() => {
-            const strip = document.querySelector('[data-portal-tabs]');
-            const here = strip?.querySelector('[aria-current="page"]');
-            if (!strip || !here) return;
-            const centre = () => {
-              if (strip.scrollWidth <= strip.clientWidth) return;
-              const box = strip.getBoundingClientRect();
-              const tab = here.getBoundingClientRect();
-              strip.scrollLeft += (tab.left + tab.width / 2) - (box.left + box.width / 2);
-            };
-            centre();
-            document.fonts?.ready.then(centre);
-          })();
-        </script>
-      </div>
-    </header>
-
-    {
-      closed && (
-        <p class="bg-[var(--color-outstock)] text-white text-[13.5px] px-5 md:px-8 py-2 text-center">
-          The shop is closed to customers.{' '}
-          <a href="/admin/settings?s=maintenance" class="underline underline-offset-2">Open it again</a>
-        </p>
-      )
-    }
-    <main id="main" class="page-enter mx-auto max-w-[var(--width-portal)] px-5 md:px-8 py-8">
-      {
-        back && (
-          <a
-            href={back.href}
-            class="group inline-flex items-center gap-1.5 mb-4 py-1 text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2"
-          >
-            <span aria-hidden="true" class="transition-transform duration-200 group-hover:-translate-x-0.5">←</span>
-            {back.label}
+        <div class="mt-auto flex flex-col gap-1 pt-2">
+          {admin && (
+            <a href="/admin/settings?s=health" data-system-status class="flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-field)] text-[13px] text-[var(--color-wash)] hover:text-white no-underline">
+              <span class:list={['w-2 h-2 rounded-full shrink-0', status.ok ? 'bg-[#6fcf97]' : 'bg-[#f28b6b]']} aria-hidden="true"></span>
+              {status.text}
+            </a>
+          )}
+          <a href="/" class="flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-field)] text-[13px] text-[var(--color-wash)] hover:text-white no-underline">
+            View the shop <span aria-hidden="true">↗</span>
           </a>
-        )
-      }
-      {
-        showHeading && (
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-6">
-            <h1 class="font-[family-name:var(--font-display)] text-[30px] md:text-[34px] font-semibold">
-              {title}
-            </h1>
-            {sub && <p class="text-[15px] text-[var(--color-ink-faint)]">{sub}</p>}
-          </div>
-        )
-      }
+          {admin && <p class="px-3 text-[11.5px] text-[var(--color-wash)]/70 truncate">{admin.email}</p>}
+        </div>
+      </aside>
 
-      <slot />
-    </main>
+      <div class="flex-1 min-w-0 flex flex-col">
+        {/* Phone: a slim bar with the shop name, the status and search. */}
+        <header class="md:hidden sticky top-0 z-20 bg-[var(--color-navy-deep)] text-white">
+          <div class="flex items-center gap-2.5 px-4 py-2">
+            <span class="text-[var(--color-wash)]"><Rosette size={22} /></span>
+            <a href="/admin" class="font-[family-name:var(--font-display)] text-[16px] font-semibold text-white no-underline">As-Subkī Books</a>
+            {admin && (
+              <a href="/admin/settings?s=health" class="ml-auto inline-flex items-center gap-1.5 text-[12px] text-[var(--color-wash-soft)] no-underline">
+                <span class:list={['w-[7px] h-[7px] rounded-full', status.ok ? 'bg-[#6fcf97]' : 'bg-[#f28b6b]']} aria-hidden="true"></span>
+                {status.ok ? 'All normal' : status.problems.length === 1 ? '1 problem' : `${status.problems.length} problems`}
+              </a>
+            )}
+            {admin && (
+              <button type="button" data-search-open aria-label="Search orders, books and customers" class="grid place-items-center w-11 h-11 rounded-[var(--radius-field)] bg-white/10 text-white">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d={ICON.search} /></svg>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {
+          closed && (
+            <p class="bg-[var(--color-outstock)] text-white text-[13.5px] px-5 md:px-8 py-2 text-center">
+              The shop is closed to customers.{' '}
+              <a href="/admin/settings?s=maintenance" class="underline underline-offset-2 text-white">Open it again</a>
+            </p>
+          )
+        }
+        <main id="main" class="page-enter w-full mx-auto max-w-[var(--width-portal)] px-4 md:px-8 pt-6 md:pt-8 pb-28 md:pb-12">
+          {
+            back && (
+              <a
+                href={back.href}
+                class="group inline-flex items-center gap-1.5 mb-4 py-1 text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2"
+              >
+                <span aria-hidden="true" class="transition-transform duration-200 group-hover:-translate-x-0.5">←</span>
+                {back.label}
+              </a>
+            )
+          }
+          {
+            showHeading && (
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-6">
+                <h1 class="font-[family-name:var(--font-display)] text-[28px] md:text-[32px] font-semibold">
+                  {title}
+                </h1>
+                {sub && <p class="text-[15px] text-[var(--color-ink-soft)]">{sub}</p>}
+              </div>
+            )
+          }
+
+          <slot />
+        </main>
+      </div>
+    </div>
+
+    {/* Phone: the four pages used most, and everything else under More. */}
+    {admin && (
+      <nav aria-label="Portal shortcuts" class="portal-tabbar md:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[var(--color-rule-soft)]">
+        <ul class="grid grid-cols-5 list-none m-0 px-1 pt-1.5">
+          {TABS.map((item) => (
+            <li>
+              <a
+                href={item.href}
+                aria-current={active(item.href) ? 'page' : undefined}
+                class:list={[
+                  'relative flex flex-col items-center gap-0.5 min-h-12 py-1 text-[11.5px] no-underline',
+                  active(item.href) ? 'text-[var(--color-navy)] font-semibold' : 'text-[var(--color-ink-soft)]',
+                ]}
+              >
+                <span class="relative grid place-items-center">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICON[item.icon]} /></svg>
+                  {countFor(item) > 0 && (
+                    <span class="absolute -top-1.5 -right-3 min-w-[18px] px-1 rounded-full bg-[var(--color-navy)] text-white text-[11px] font-semibold leading-[18px] text-center tabular-nums">
+                      {shown(countFor(item))}<span class="sr-only"> {item.count === 'messages' ? 'unread' : 'waiting'}</span>
+                    </span>
+                  )}
+                </span>
+                {item.label === 'Dashboard' ? 'Home' : item.label}
+              </a>
+            </li>
+          ))}
+          <li>
+            <details class="portal-more" data-menu>
+              <summary
+                class:list={[
+                  'flex flex-col items-center gap-0.5 min-h-12 py-1 text-[11.5px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden',
+                  moreActive ? 'text-[var(--color-navy)] font-semibold' : 'text-[var(--color-ink-soft)]',
+                ]}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d={ICON.more} /></svg>
+                More
+              </summary>
+              <div class="portal-menu fixed inset-x-3 bottom-[76px] z-40 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white shadow-xl p-2 grid grid-cols-2 gap-1">
+                {MORE.map((item) => (
+                  <a
+                    href={item.href}
+                    aria-current={active(item.href) ? 'page' : undefined}
+                    class:list={[
+                      'flex items-center gap-2.5 min-h-11 px-3 rounded-[var(--radius-field)] text-[14.5px] no-underline',
+                      active(item.href) ? 'bg-[var(--color-paper)] text-[var(--color-navy)] font-medium' : 'text-[var(--color-ink)]',
+                    ]}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICON[item.icon]} /></svg>
+                    <span class="flex-1">{item.label}</span>
+                    {countFor(item) > 0 && <span class="text-[12px] font-semibold tabular-nums text-[var(--color-navy)]">{shown(countFor(item))}</span>}
+                  </a>
+                ))}
+                <a href="/" class="flex items-center gap-2.5 min-h-11 px-3 rounded-[var(--radius-field)] text-[14.5px] text-[var(--color-ink)] no-underline">View the shop ↗</a>
+              </div>
+            </details>
+          </li>
+        </ul>
+      </nav>
+    )}
+
+    {admin && <SearchDialog />}
+
     <script>
       import '../scripts/reveal.ts';
       import '../scripts/page-transition.ts';
       import '../scripts/form-controls.ts';
       import '../scripts/scroll-hint.ts';
       import '../scripts/menus.ts';
+      import '../scripts/admin-search.ts';
     </script>
 
     <style>
@@ -292,15 +301,17 @@ const reviewsWaiting = admin
       .skip:focus {
         left: 0;
       }
-      /* The menu drops in rather than appearing, from the corner it hangs off. */
+      .portal-tabbar {
+        padding-bottom: env(safe-area-inset-bottom);
+      }
       .portal-more[open] .portal-menu {
         animation: portal-menu-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-        transform-origin: top right;
+        transform-origin: bottom right;
       }
       @keyframes portal-menu-in {
         from {
           opacity: 0;
-          transform: translateY(-4px) scale(0.98);
+          transform: translateY(6px) scale(0.98);
         }
       }
       @media (prefers-reduced-motion: reduce) {
