@@ -1296,8 +1296,9 @@ async function tellOwner(input: {
 
   // The owner's phone too, when it has notifications on. Never instead of
   // Telegram or email: a push service taking a message says nothing about
-  // whether a phone showed it.
-  await pushToOwner('message', {
+  // whether a phone showed it. Started now and awaited at the end, so a slow
+  // push service never holds up Telegram. pushToOwner never throws.
+  const phone = pushToOwner('message', {
     title: `Message from ${input.name}`,
     body: `“${line.slice(0, 120)}”`,
     url: `/admin/orders/${input.ref}#thread`,
@@ -1364,6 +1365,7 @@ async function tellOwner(input: {
   }
   // Surfaced rather than swallowed: `notifyNewMessage` records it against
   // `settings.last_notify_error`, which is what the dashboard reads.
+  await phone;
   if (!reached) throw new Error(`no channel reached the owner about ${input.ref}`);
 }
 

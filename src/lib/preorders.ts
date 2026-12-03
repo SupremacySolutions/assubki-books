@@ -404,10 +404,20 @@ export async function prunePreorderInterest(
 ): Promise<number> {
   const done = await db
     .prepare(
+      /*
+       * A pre-order added to a shipment is closed at once, but its list is
+       * still needed to say the book has arrived: those names are kept while
+       * the title is on a shipment that has not come in, and their ninety
+       * days run from the arrival email instead.
+       */
       `DELETE FROM preorder_interest WHERE preorder_id IN (
-         SELECT id FROM preorders
-          WHERE status = 'closed' AND closed_at IS NOT NULL
-            AND closed_at < unixepoch() - ?1 * 86400)`,
+         SELECT p.id FROM preorders p
+          WHERE p.status = 'closed' AND p.closed_at IS NOT NULL
+            AND COALESCE(p.arrival_mailed_at, p.closed_at) < unixepoch() - ?1 * 86400
+            AND NOT (p.shipment_title_id IS NOT NULL AND p.arrival_mailed_at IS NULL
+                     AND EXISTS (SELECT 1 FROM books b JOIN shipments s ON s.id = b.shipment_id
+                                  WHERE b.id = p.shipment_title_id AND b.deleted_at IS NULL
+                                    AND s.status IN ('draft', 'open'))))`,
     )
     .bind(days)
     .run();

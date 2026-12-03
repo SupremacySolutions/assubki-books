@@ -357,9 +357,9 @@ export async function queueArrivalMail(db: D1Database, bookIds: number[]): Promi
           AND EXISTS (SELECT 1 FROM preorder_interest WHERE preorder_id = preorders.id)
         RETURNING id, title,
           (SELECT s.id FROM books b JOIN shipments s ON s.id = b.shipment_id
-            WHERE b.id = preorders.shipment_title_id) AS shipment_id,
+            WHERE b.id = preorders.shipment_title_id AND b.deleted_at IS NULL) AS shipment_id,
           (SELECT s.slug FROM books b JOIN shipments s ON s.id = b.shipment_id
-            WHERE b.id = preorders.shipment_title_id) AS shipment_slug`,
+            WHERE b.id = preorders.shipment_title_id AND b.deleted_at IS NULL) AS shipment_slug`,
     )
     .bind(JSON.stringify(bookIds))
     .all<{ id: number; title: string; shipment_id: number | null; shipment_slug: string | null }>();

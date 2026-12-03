@@ -83,21 +83,33 @@ export async function ownerDevices(): Promise<OwnerDevice[]> {
   return results;
 }
 
-/** At least one device that is taking messages - the condition for muting Telegram. */
+/**
+ * At least one device that has actually received something and has not failed
+ * since - the condition for muting Telegram. A device that was only ever
+ * subscribed proves nothing: with the keys missing, nothing reaches it.
+ */
 export async function ownerPushHealthy(): Promise<boolean> {
   try {
-    const row = await cfg().DB.prepare('SELECT 1 AS ok FROM owner_push_subscriptions WHERE failures = 0 LIMIT 1').first();
+    const c = cfg();
+    if (c.PUSH_DRY_RUN !== '1' && (!c.VAPID_PUBLIC_KEY || !c.VAPID_PRIVATE_KEY)) return false;
+    const row = await c.DB.prepare(
+      'SELECT 1 AS ok FROM owner_push_subscriptions WHERE failures = 0 AND last_ok_at IS NOT NULL LIMIT 1',
+    ).first();
     return Boolean(row);
   } catch {
     return false;
   }
 }
 
-/** Whether a Telegram alert of this kind should be skipped because the phone has it. */
-export async function telegramMutedFor(kind: OwnerKind): Promise<boolean> {
+/**
+ * Whether a Telegram alert of this kind should be skipped because the phone
+ * has it - only when the phone will get it now. During quiet hours the push is
+ * held for the morning, so Telegram still carries it.
+ */
+export async function telegramMutedFor(kind: OwnerKind, now = new Date()): Promise<boolean> {
   try {
     const prefs = await ownerPrefs();
-    return prefs.muteTelegram && prefs.kinds[kind] && (await ownerPushHealthy());
+    return prefs.muteTelegram && shouldSendNow(kind, prefs, now) === 'send' && (await ownerPushHealthy());
   } catch {
     return false;
   }
@@ -161,9 +173,19 @@ export async function pushToOwner(kind: OwnerKind, msg: OwnerMessage, now = new 
     const decision = shouldSendNow(kind, await ownerPrefs(), now);
     if (decision === 'skip') return 0;
     if (decision === 'hold') {
-      const held = JSON.parse((await setting('owner_push_held')) ?? '[]') as (OwnerMessage & { kind: OwnerKind })[];
-      held.push({ kind, ...msg });
-      await putSetting('owner_push_held', JSON.stringify(held.slice(-MAX_HELD)));
+      /*
+       * Appended in one statement, so two arrivals at once cannot each read
+       * the same list and drop the other's entry. Past MAX_HELD the oldest
+       * goes.
+       */
+      await cfg().DB.prepare(
+        `INSERT INTO settings (key, value, updated_at) VALUES ('owner_push_held', json_array(json(?1)), unixepoch())
+         ON CONFLICT(key) DO UPDATE SET
+           value = CASE WHEN json_array_length(json_insert(COALESCE(json(settings.value), '[]'), '$[#]', json(?1))) > ?2
+                        THEN json_remove(json_insert(COALESCE(json(settings.value), '[]'), '$[#]', json(?1)), '$[0]')
+                        ELSE json_insert(COALESCE(json(settings.value), '[]'), '$[#]', json(?1)) END,
+           updated_at = unixepoch()`,
+      ).bind(JSON.stringify({ kind, ...msg }), MAX_HELD).run();
       return 0;
     }
     return await deliverToOwner(kind, msg);
@@ -175,11 +197,22 @@ export async function pushToOwner(kind: OwnerKind, msg: OwnerMessage, now = new 
 
 /** Sends what quiet hours held, once they are over. Called by the sweeper. */
 export async function flushHeldOwnerPushes(now = new Date()): Promise<number> {
-  const raw = await setting('owner_push_held');
-  if (!raw || raw === '[]') return 0;
+  const peek = await setting('owner_push_held');
+  if (!peek || peek === '[]') return 0;
   if (inQuietHours(await ownerPrefs(), now)) return 0;
-  const held = JSON.parse(raw) as (OwnerMessage & { kind: OwnerKind })[];
-  await putSetting('owner_push_held', '[]');
+  /*
+   * Read and empty in one batch - a D1 batch is one transaction - so nothing
+   * held between the two is wiped without being sent.
+   */
+  const db = cfg().DB;
+  const [read] = await db.batch<{ value: string }>([
+    db.prepare(`SELECT value FROM settings WHERE key = 'owner_push_held'`),
+    db.prepare(`UPDATE settings SET value = '[]', updated_at = unixepoch() WHERE key = 'owner_push_held'`),
+  ]);
+  const raw = read.results[0]?.value ?? '[]';
+  let held: (OwnerMessage & { kind: OwnerKind })[] = [];
+  try { held = JSON.parse(raw); } catch { held = []; }
+  if (!held.length) return 0;
   if (held.length > 3) {
     return deliverToOwner('summary', {
       title: `${held.length} things came in overnight`,
@@ -197,10 +230,23 @@ export async function flushHeldOwnerPushes(now = new Date()): Promise<number> {
  * time the sweeper notices it again.
  */
 export async function pushCustomerProblem(text: string, href: string): Promise<number> {
-  const key = text.slice(0, 120);
-  const last = JSON.parse((await setting('owner_push_last_problem').catch(() => null)) ?? '{}') as { key?: string; at?: number };
-  if (last.key === key && last.at && Date.now() - last.at < 24 * 3600_000) return 0;
-  await putSetting('owner_push_last_problem', JSON.stringify({ key, at: Date.now() }));
+  /*
+   * One record per problem, so several at once are each told once a day. The
+   * key leaves out numbers, so "3 notices stuck" becoming "4" is the same
+   * problem, not a new one.
+   */
+  const key = `${href}|${text.replace(/\d+/g, '#').slice(0, 120)}`;
+  const day = 24 * 3600_000;
+  let sent: Record<string, number> = {};
+  try {
+    const parsed = JSON.parse((await setting('owner_push_problems').catch(() => null)) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sent = parsed;
+  } catch { sent = {}; }
+  const now = Date.now();
+  if (sent[key] && now - sent[key] < day) return 0;
+  for (const [k, at] of Object.entries(sent)) if (now - at >= day) delete sent[k];
+  sent[key] = now;
+  await putSetting('owner_push_problems', JSON.stringify(sent));
   return pushToOwner('customer_problem', { title: 'Something customers would notice', body: text, url: href });
 }
 

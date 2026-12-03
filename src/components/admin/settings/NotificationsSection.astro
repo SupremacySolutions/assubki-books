@@ -50,7 +50,7 @@ const since = (unix: number) =>
   new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(new Date(unix * 1000));
 ---
 
-<section data-owner-push data-key={key} class="flex flex-col gap-5" aria-labelledby="push-title">
+<section data-owner-push data-key={key} data-endpoints={JSON.stringify(devices.map((d) => d.endpoint))} class="flex flex-col gap-5" aria-labelledby="push-title">
   <div>
     <h2 id="push-title" class="font-[family-name:var(--font-display)] text-[22px] font-semibold">Phone notifications</h2>
     <p class="mt-1 text-[14px] text-[#4a5568] leading-relaxed">Only what needs you. Figures and stats stay on the dashboard.</p>

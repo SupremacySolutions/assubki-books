@@ -401,8 +401,8 @@ async function read(days: number): Promise<Dashboard> {
          (SELECT COUNT(*) FROM shop_reviews WHERE status = 'pending') +
          (SELECT COUNT(*) FROM reviews r WHERE r.status = 'pending'
             AND NOT EXISTS (SELECT 1 FROM shop_reviews s WHERE s.order_id = r.order_id)) AS n,
-         MIN((SELECT MIN(created_at) FROM shop_reviews WHERE status = 'pending'),
-             COALESCE((SELECT MIN(created_at) FROM reviews WHERE status = 'pending'), 9e18)) AS oldest`,
+         NULLIF(MIN(COALESCE((SELECT MIN(created_at) FROM shop_reviews WHERE status = 'pending'), 9e18),
+                    COALESCE((SELECT MIN(created_at) FROM reviews WHERE status = 'pending'), 9e18)), 9e18) AS oldest`,
     ),
     env.DB.prepare(
       `SELECT id, title FROM books WHERE ${LIVE_NOT_DELETED()} AND (stock - reserved) <= 0

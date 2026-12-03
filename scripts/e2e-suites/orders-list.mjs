@@ -135,4 +135,7 @@ export default async function () {
     && logs().split('\n').some((line) => line.includes('[telegram] DRY RUN') && line.includes('431902')
       && line.includes('A gentle reminder about your order')),
     'after 24 hours a connected customer gets the reminder on Telegram');
+
+  /* Off the shop front, so later suites that read "Arriving soon" start empty. */
+  await db(`UPDATE books SET status = 'draft' WHERE id IN (${reserveBook.id}, ${olderBook.id})`);
 }

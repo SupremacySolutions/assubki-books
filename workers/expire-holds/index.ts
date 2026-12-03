@@ -51,19 +51,31 @@ interface Env {
  * point rather than a cost.
  */
 async function portalPasses(env: Env): Promise<void> {
+  /*
+   * Once a day, the three days Google has most likely finished: three, four
+   * and five days ago. A day Google had not finalised on its first pull comes
+   * back empty, and is asked for again on the next two days rather than being
+   * marked done with nothing in it. Rows are upserted, so asking twice is
+   * harmless.
+   */
   const gsc = await stage('search console', async () => {
     const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
     const done = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'gsc_pulled_day'`).first<{ value: string }>();
     if (done?.value === day) return null;
-    const stored = await pullSearchConsole(env.DB, env, day);
-    if (stored === null) return null;
+    let stored = 0;
+    for (const back of [3, 4, 5]) {
+      const d = new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+      const n = await pullSearchConsole(env.DB, env, d);
+      if (n === null) return null;
+      stored += n;
+    }
     await env.DB.prepare(
       `INSERT INTO settings (key, value, updated_at) VALUES ('gsc_pulled_day', ?, unixepoch())
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
     ).bind(day).run();
     return { day, stored };
   });
-  if (gsc) console.log(`pulled ${gsc.stored} Google search(es) for ${gsc.day}`);
+  if (gsc) console.log(`pulled ${gsc.stored} Google search row(s) for the three days up to ${gsc.day}`);
 
   // Sales with their own start and end dates.
   const sales = await stage('sale dates', () => runSaleSchedule(env.DB));

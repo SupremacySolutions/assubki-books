@@ -1399,6 +1399,11 @@ async function listings() {
     // An order already placed must go on reading correctly. A book cannot be
     // deleted while it holds copies, so these cannot be about a live promise.
     ['src/pages/api/admin/orders/', 'a placed order still names what was bought'],
+    ['src/pages/admin/orders/[ref].astro', 'reads the books of one placed order, which it still names'],
+    ['src/pages/admin/shipments/', 'shipment-scoped'],
+    // A pre-order becomes a shipment title: shipment-scoped, and the slug it
+    // numbers must not clash with one in the bin either.
+    ['src/lib/preorders.ts', 'only touches books to make or check a shipment title'],
   ];
   const STRINGS = /`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g;
   const unguarded = [];

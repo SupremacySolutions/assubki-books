@@ -379,7 +379,8 @@ export const POST: APIRoute = async ({ request }) => {
     );
 
     // The owner's phone too, so a payment can be marked and packed the same day.
-    await pushToOwner('payment_proof', {
+    // Runs alongside the steps below rather than before them; never throws.
+    const phone = pushToOwner('payment_proof', {
       title: `Payment screenshot from ${bound.customer_name}`,
       body: `${bound.ref} · ${price(due)} · mark it paid`,
       url: `/admin/orders/${bound.ref}`,
@@ -419,6 +420,7 @@ export const POST: APIRoute = async ({ request }) => {
         esc('Sorry, that did not get through. Please try sending it again shortly.'),
       );
     }
+    await phone;
     return new Response('ok');
   }
 

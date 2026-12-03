@@ -15,6 +15,12 @@ const keyBytes = (base64url: string): Uint8Array<ArrayBuffer> => {
   return out;
 };
 
+function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  return x.length === b.length && x.every((v, i) => v === b[i]);
+}
+
 const label = (): string => {
   const ua = navigator.userAgent;
   const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad'
@@ -42,8 +48,17 @@ async function turnOn(key: string): Promise<'on' | 'denied' | 'unsupported' | 'f
   if (permission !== 'granted') return 'denied';
   try {
     const reg = await navigator.serviceWorker.register('/sw.js');
-    const sub = (await reg.pushManager.getSubscription()) ??
-      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }));
+    const serverKey = keyBytes(key);
+    /*
+     * A subscription made with another key - before the key changed - can
+     * never be delivered to, so it is replaced rather than reused.
+     */
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub.options.applicationServerKey, serverKey)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
     const res = await post({ action: 'on', subscription: sub.toJSON(), label: label() });
     return res.ok ? 'on' : 'failed';
   } catch {
@@ -97,7 +112,10 @@ if (panel) {
       return;
     }
     const sub = await current();
-    const on = Boolean(sub && Notification.permission === 'granted');
+    /* On only if the shop has this device's subscription, not merely if the browser has one. */
+    let known: string[] = [];
+    try { known = JSON.parse(panel.dataset.endpoints ?? '[]'); } catch { known = []; }
+    const on = Boolean(sub && Notification.permission === 'granted' && known.includes(sub.endpoint));
     say(on ? `On for this ${label()}.` : Notification.permission === 'denied' ? 'Blocked in this browser’s settings.' : 'Off for this device.');
     onBtn?.toggleAttribute('hidden', on);
     offBtn?.toggleAttribute('hidden', !on);
@@ -112,10 +130,11 @@ if (panel) {
   });
   offBtn?.addEventListener('click', async () => {
     const sub = await current();
-    if (sub) {
-      await post({ action: 'off', endpoint: sub.endpoint }).catch(() => {});
-      await sub.unsubscribe().catch(() => {});
-    }
+    /*
+     * Forgotten by the shop, but the browser's subscription is left alone: the
+     * same one may be carrying this device's customer order updates.
+     */
+    if (sub) await post({ action: 'off', endpoint: sub.endpoint }).catch(() => {});
     location.reload();
   });
   testBtn?.addEventListener('click', async () => {
