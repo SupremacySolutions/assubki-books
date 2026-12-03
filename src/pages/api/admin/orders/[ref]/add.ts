@@ -12,7 +12,7 @@ import {
 } from '../../../../../lib/amend';
 import { sellable } from '../../../../../lib/availability';
 import { salePrice } from '../../../../../lib/sales';
-import { offersForLine, marginalSaving } from '../../../../../lib/multibuy';
+import { offersForLine, additionSavings } from '../../../../../lib/multibuy';
 import { notifyBooksAdded } from '../../../../../lib/notify';
 import { forgetDashboard } from '../../../../../lib/dashboard';
 import { postMessage } from '../../../../../lib/messages';
@@ -90,10 +90,10 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
    */
   await expireStaleHolds();
 
-  const [items, priced] = await Promise.all([
-    getOrderItems(order.id),
-    sellable([...wanted.keys()]),
-  ]);
+  const items = await getOrderItems(order.id);
+  // The order's own books too: whether a new copy completes a multi-buy
+  // depends on which listing the copies already on the order belong to.
+  const priced = await sellable([...new Set([...wanted.keys(), ...items.flatMap((i) => (i.book_id == null ? [] : [i.book_id]))])]);
 
   const lines: AmendableLine[] = items.map((item) => ({
     id: item.id,
@@ -123,16 +123,12 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
 
     const unit = salePrice(book.price_pence, book.sale_percent);
     const adding = Math.min(qty, verdict.free);
-    // Copies of this book the order already holds, which is what decides the
-    // multi-buy rate the new ones earn. The existing lines keep their quote.
-    const holdingNow = lines
-      .filter((line) => line.bookId === book.id)
-      .reduce((n, line) => n + line.qty, 0);
     candidates.push({
       bookId: book.id,
       title: book.title,
       pricePence: unit,
-      multibuyPence: marginalSaving(holdingNow, adding, unit, offersForLine(book).offers),
+      // Filled in below, once every addition is known: see `additionSavings`.
+      multibuyPence: 0,
       // What it was reduced from and which sale did it, recorded because this
       // is the only moment both are true - the reasoning in `createCheckout`.
       fullPricePence: book.price_pence,
@@ -141,6 +137,32 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
       fromIncoming: verdict.fromIncoming,
     });
   }
+
+  /*
+   * Multi-buy for the new copies, counted the way checkout counts them.
+   *
+   * By listing, not by book: the colours of one Mushaf at one price are one
+   * pile of copies for "20 for £130", so ten more across four colours on an
+   * order of ten completes the twenty. Counting each colour alone - which this
+   * did - left every line short of the bundle and the customer paying £10 too
+   * much (ASB-BLTR, December 2026). The copies already on the order keep their
+   * quote; only the new ones earn the better rate.
+   */
+  // A line whose book has since been deleted counts on its own.
+  const groupOf = (bookId: number | null, unitPence: number): string => {
+    if (bookId == null) return `gone:${unitPence}`;
+    const info = priced.get(bookId);
+    const group = info ? offersForLine(info).group : null;
+    return `${group === null ? `b${bookId}` : `g${group}`}:${unitPence}`;
+  };
+  const savings = additionSavings(
+    lines.map((line) => ({ group: groupOf(line.bookId, line.pricePence), qty: line.qty })),
+    candidates.map((c) => {
+      const info = priced.get(c.bookId)!;
+      return { group: groupOf(c.bookId, c.pricePence), qty: c.qty, unitPence: c.pricePence, offers: offersForLine(info).offers };
+    }),
+  );
+  candidates.forEach((c, i) => (c.multibuyPence = savings[i]));
 
   const plan = planAddition(lines, candidates, order.discount_pence ?? 0);
   if (plan.unchanged) return back('?e=gone');

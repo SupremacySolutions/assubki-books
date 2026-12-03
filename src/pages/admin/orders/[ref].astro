@@ -25,6 +25,7 @@ import { orderProgressCancelled, progress, stepLabel } from '../../../lib/order-
 import { customerOrderCount } from '../../../lib/customer-history';
 import CustomerCard from '../../../components/admin/CustomerCard.astro';
 import OrderNextStep from '../../../components/admin/OrderNextStep.astro';
+import PostingFields from '../../../components/admin/PostingFields.astro';
 import Thread from '../../../components/Thread.astro';
 import OrderFlag from '../../../components/OrderFlag.astro';
 import PoundInput from '../../../components/PoundInput.astro';
@@ -1112,7 +1113,9 @@ const [strip, ...demotedFlags] = flags;
           </form>
         </details>
       )}
-      {postageStep && (
+      {/* Only when the posting action is not the card's own button - the
+          card carries the fields itself otherwise (see OrderNextStep). */}
+      {postageStep && postageStep !== primaryStep && !answeringCancel && (
         <details
           id="posting-options"
           class="scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4 lg:px-5"
@@ -1121,36 +1124,7 @@ const [strip, ...demotedFlags] = flags;
           <p class="mb-3 text-[13px] text-[#626a79]">
             Captured when you press “{postageStep.label}”.
           </p>
-          <div class="grid gap-3 pb-4 sm:grid-cols-2">
-            <div>
-              <label for="tracking" class="block text-[12.5px] text-[#626a79] mb-1">
-                Tracking number (optional)
-              </label>
-              <input id="tracking" name="tracking" maxlength="80" form={`step-${postageStep.action}`}
-                placeholder="e.g. AB123456789GB" class="field !py-2 !text-[14px] w-full" />
-            </div>
-            <div>
-              <label for="postage_provider" class="block text-[12.5px] text-[#626a79] mb-1">
-                Carrier
-              </label>
-              {/* A placeholder, so a carrier is a choice. Without one, Royal
-                  Mail was submitted on every posting whether anyone meant it. */}
-              <select id="postage_provider" name="postage_provider" form={`step-${postageStep.action}`}
-                class="field !py-2 !text-[14px] w-full">
-                <option value="">Not recorded</option>
-                {POSTAGE_PROVIDERS.map((p) => (
-                  <option value={p}>{p}</option>
-                ))}
-              </select>
-            </div>
-            <div class="sm:col-span-2">
-              <label for="postage_service" class="block text-[12.5px] text-[#626a79] mb-1">
-                Service (optional)
-              </label>
-              <input id="postage_service" name="postage_service" maxlength="60" form={`step-${postageStep.action}`}
-                placeholder="e.g. Tracked 48" class="field !py-2 !text-[14px] w-full sm:!w-64" />
-            </div>
-          </div>
+          <div class="pb-4"><PostingFields form={`step-${postageStep.action}`} /></div>
         </details>
       )}
 
@@ -1368,8 +1342,10 @@ const [strip, ...demotedFlags] = flags;
       action={primaryAction}
       settings={canConfirm
         ? { label: isCollection ? 'Payment details' : 'Payment and postage', target: 'confirm-options' }
-        : primaryStep?.needsPostage ? { label: 'Tracking details', target: 'posting-options' } : undefined}
+        : undefined}
+      fieldsLabel={primaryStep?.needsPostage ? 'Tracking and carrier' : undefined}
     >
+      {primaryStep?.needsPostage && <PostingFields slot="fields" form={`step-${primaryStep.action}`} />}
       {canConfirm && <p>They pay <strong data-next-total class="text-[var(--color-ink)]">{price(order.subtotal_pence + suggestedPostage)}</strong>{!isCollection && <span data-next-postage> · {price(suggestedPostage)} postage</span>}</p>}
       {answeringCancel && <p>Use Change this order if you agree to cancel.</p>}
       {primaryStep?.hint && <p>{primaryStep.hint}</p>}

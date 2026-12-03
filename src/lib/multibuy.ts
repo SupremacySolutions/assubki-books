@@ -242,6 +242,34 @@ export function marginalSaving(
   return Math.max(0, unitPence * added - extra);
 }
 
+/**
+ * What multi-buy takes off each line being added to an existing order.
+ *
+ * Copies already on the order keep their quote; the new ones earn whatever
+ * the offer gives at the larger count. Counted per `group` - the caller's key
+ * for "the same listing at the same price", so the colours of one Mushaf count
+ * together exactly as they do at checkout (`groupSavings`), and a plain book
+ * is a group of its own. Additions in the same submission count in order, so
+ * the copy that completes a bundle carries its saving.
+ *
+ * Adding ten to an order of ten, across four colours of a "20 for £130"
+ * Mushaf at £7, takes £10 off - it used to take nothing, because each colour
+ * was counted alone and none of them reached twenty.
+ */
+export function additionSavings(
+  held: { group: string; qty: number }[],
+  adding: { group: string; qty: number; unitPence: number; offers: Offer[] }[],
+): number[] {
+  const running = new Map<string, number>();
+  for (const h of held) running.set(h.group, (running.get(h.group) ?? 0) + Math.max(0, Math.floor(h.qty)));
+  return adding.map((a) => {
+    const have = running.get(a.group) ?? 0;
+    const n = Math.max(0, Math.floor(a.qty));
+    running.set(a.group, have + n);
+    return marginalSaving(have, n, a.unitPence, a.offers);
+  });
+}
+
 /** A line's total, as charged. */
 export function lineTotal(line: { pricePence: number; qty: number; multibuyPence?: number | null }): number {
   return line.pricePence * line.qty - (line.multibuyPence ?? 0);

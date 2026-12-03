@@ -239,8 +239,16 @@ export default async function () {
     const confirmed = primary(await html(orderPath));
     t.ok(confirmed.includes('Payment received and posted') && !confirmed.includes('Payment received, not posted yet'),
       'a confirmed delivery promotes just one status action');
+    t.ok(confirmed.includes('name="tracking"') && confirmed.includes('form="step-dispatched"'),
+      'the tracking fields sit in the Next step card with the button that sends them');
     await admin(`${api}/status`, { status: 'paid' });
-    t.ok(primary(await html(orderPath)).includes('Mark as posted'), 'a paid delivery promotes posting');
+    const paidPage = await html(orderPath);
+    const paid = primary(paidPage);
+    t.ok(paid.includes('Mark as posted'), 'a paid delivery promotes posting');
+    t.ok(paid.indexOf('name="postage_provider"') > -1 && paid.indexOf('name="postage_provider"') < paid.indexOf('Mark as posted'),
+      'with the carrier above "Mark as posted"');
+    t.ok((paidPage.match(/name="tracking"/g) ?? []).length === 1 && !paidPage.includes('id="posting-options"'),
+      'and nowhere else on the page');
     await admin(`${api}/status`, { status: 'dispatched' });
     t.ok(primary(await html(orderPath)).includes('Confirm delivered'), 'a posted delivery promotes delivery confirmation');
   } finally {

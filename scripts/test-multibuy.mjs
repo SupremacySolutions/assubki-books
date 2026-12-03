@@ -18,6 +18,7 @@ import {
   validateOffers,
   groupSavings,
   offersForLine,
+  additionSavings,
 } from '../src/lib/multibuy.ts';
 
 let passed = 0;
@@ -173,5 +174,34 @@ test("a choice takes its listing's offers only at the listing's price", () => {
     { offers, group: null },
   );
 });
+
+
+// Adding to an order that already exists (the portal's Add books).
+{
+  const mushaf = [{ kind: 'bundle', qty: 20, pence: 13000 }];
+  const g = 'g823:700';
+  test('ten more across four colours completes "20 for £130" on an order of ten (ASB-BLTR)', () => {
+    const held = [{ group: g, qty: 2 }, { group: g, qty: 2 }, { group: g, qty: 3 }, { group: g, qty: 3 }];
+    const add = [3, 3, 2, 2].map((qty) => ({ group: g, qty, unitPence: 700, offers: mushaf }));
+    const s = additionSavings(held, add);
+    assert.equal(s.reduce((a, b) => a + b, 0), 1000);
+    assert.deepEqual(s, [0, 0, 0, 1000]);
+  });
+  test('colours added alone to an order of other books earn nothing they did not reach', () => {
+    const s = additionSavings([{ group: 'b5:900', qty: 30 }], [{ group: g, qty: 5, unitPence: 700, offers: mushaf }]);
+    assert.deepEqual(s, [0]);
+  });
+  test('a plain book is a group of its own, as before', () => {
+    const offers = [{ kind: 'from', qty: 10, pence: 250 }];
+    // 8 held at £3, add 4: the new 4 at £2.50 and the 8 keep their quote.
+    const s = additionSavings([{ group: 'b1:300', qty: 8 }], [{ group: 'b1:300', qty: 4, unitPence: 300, offers }]);
+    assert.equal(s[0], 600);
+    assert.equal(s[0], lineCost(8, 300, offers) + 4 * 300 - lineCost(12, 300, offers));
+  });
+  test('the same colour at a different price is not pooled', () => {
+    const s = additionSavings([{ group: 'g823:700', qty: 18 }], [{ group: 'g823:630', qty: 2, unitPence: 630, offers: mushaf }]);
+    assert.deepEqual(s, [0]);
+  });
+}
 
 console.log(`\n${passed} multi-buy checks passed`);

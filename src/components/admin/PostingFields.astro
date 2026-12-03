@@ -1,0 +1,44 @@
+---
+import { POSTAGE_PROVIDERS } from '../../lib/order-status';
+/**
+ * Tracking number, carrier and service for the action that posts an order.
+ *
+ * The inputs belong to that action's form by `form=`, so they can sit wherever
+ * the button is - inside the Next step card, right above it.
+ */
+interface Props {
+  form: string;
+}
+const { form } = Astro.props;
+---
+
+<div class="grid gap-3 sm:grid-cols-2">
+  <div>
+    <label for="tracking" class="block text-[12.5px] text-[#626a79] mb-1">
+      Tracking number (optional)
+    </label>
+    <input id="tracking" name="tracking" maxlength="80" form={form}
+      placeholder="e.g. AB123456789GB" class="field !py-2 !text-[14px] w-full" />
+  </div>
+  <div>
+    <label for="postage_provider" class="block text-[12.5px] text-[#626a79] mb-1">
+      Carrier
+    </label>
+    {/* A placeholder, so a carrier is a choice. Without one, Royal
+        Mail was submitted on every posting whether anyone meant it. */}
+    <select id="postage_provider" name="postage_provider" form={form}
+      class="field !py-2 !text-[14px] w-full">
+      <option value="">Not recorded</option>
+      {POSTAGE_PROVIDERS.map((p) => (
+        <option value={p}>{p}</option>
+      ))}
+    </select>
+  </div>
+  <div class="sm:col-span-2">
+    <label for="postage_service" class="block text-[12.5px] text-[#626a79] mb-1">
+      Service (optional)
+    </label>
+    <input id="postage_service" name="postage_service" maxlength="60" form={form}
+      placeholder="e.g. Tracked 48" class="field !py-2 !text-[14px] w-full sm:!w-64" />
+  </div>
+</div>
