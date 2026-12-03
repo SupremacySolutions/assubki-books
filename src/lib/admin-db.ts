@@ -4,7 +4,8 @@
  */
 
 import { env } from 'cloudflare:workers';
-import { clipToBytes, LIKE_BYTES } from './like';
+import { clipToBytes, LIKE_BYTES, likeNeedle } from './like';
+import { NEEDS_BUCKETS, ORDER_STATUS_BUCKETS, type Bucket } from './order-buckets';
 import { REPOST_AFTER_SECONDS } from './telegram';
 import type { BookLanguage } from './db';
 
@@ -116,50 +117,119 @@ export interface AdminOrderItem {
   shipment_id: number | null;
 }
 
-/**
- * The owner's order list, in two halves.
- *
- * Reservations are kept apart from the shop's ordinary orders because they are
- * worked through differently: nothing to pack until a box lands, a deadline
- * that only starts then, and a whole shipment's worth arriving at once. Mixing
- * them into one queue would bury today's parcels under next month's promises.
- *
- * `shipment_id` is what tells them apart - one indexed column rather than a
- * second table, so the order page, the thread, confirming and taking payment
- * are all the same code they have always been.
- */
-export async function listOrders(
-  status?: string | null,
-  kind: 'shop' | 'reservation' = 'shop',
-): Promise<AdminOrderRow[]> {
-  const clauses = [kind === 'reservation' ? 'o.shipment_id IS NOT NULL' : 'o.shipment_id IS NULL'];
-  if (status) clauses.push('o.status = ?');
-  const stmt = env.DB.prepare(
-    `SELECT o.*, (SELECT COALESCE(SUM(qty),0) FROM order_items WHERE order_id = o.id) AS item_count,
-            /*
-             * Everything this order asked for is now on the shelf.
-             *
-             * The same condition arrival.ts uses to release an order: nothing
-             * left on order from a delivery. A shipment can land in several
-             * boxes, so one customer's order can be complete while the shipment
-             * is still coming - and until this column existed, the only way to
-             * know which was to open each one.
-             *
-             * Read off the rows already being counted above, so it costs the
-             * same scan rather than a query per order.
-             */
-            CASE WHEN o.shipment_id IS NOT NULL
-                  AND o.status IN ('requested','awaiting_payment')
-                  AND NOT EXISTS (SELECT 1 FROM order_items
-                                   WHERE order_id = o.id AND from_incoming = 1)
-                 THEN 1 ELSE 0 END AS ready_to_send
-       FROM orders o WHERE ${clauses.join(' AND ')}
+interface OrderListFilters {
+  status?: string | null;
+  bucket?: Bucket | null;
+  q?: string | null;
+  kind?: 'shop' | 'without-reservations' | 'reservation' | 'all';
+}
+
+const hasIncoming = 'EXISTS (SELECT 1 FROM order_items WHERE order_id = o.id AND from_incoming = 1)';
+const isReservation = `(o.shipment_id IS NOT NULL OR ${hasIncoming})`;
+const orderBucket = `CASE
+  WHEN o.status IN ('requested', 'awaiting_payment') AND ${hasIncoming} THEN 'reserved'
+  ${Object.entries(ORDER_STATUS_BUCKETS).map(([status, bucket]) => `WHEN o.status = '${status}' THEN '${bucket}'`).join(' ')}
+  ELSE 'done'
+END`;
+
+function orderListWhere({ kind = 'all', q }: OrderListFilters) {
+  const clauses: string[] = [];
+  const binds: string[] = [];
+  // Old status URLs used the shipment column. The switch also covers older
+  // incoming claims whose orders were never attached to a shipment.
+  if (kind === 'shop') clauses.push('o.shipment_id IS NULL');
+  if (kind === 'without-reservations') clauses.push(`NOT ${isReservation}`);
+  if (kind === 'reservation') clauses.push(isReservation);
+
+  const needle = likeNeedle(q ?? '');
+  if (needle) {
+    const fields = ['o.customer_name', 'o.ref', 'o.phone', 'o.email'];
+    const matches = fields.map((field) => `${field} LIKE ? ESCAPE '\\'`);
+    binds.push(...fields.map(() => needle));
+    const digits = q?.replace(/[+\s().-]/g, '') ?? '';
+    if (/^\d+$/.test(digits)) {
+      const phone = ['+', ' ', '(', ')', '.', '-'].reduce(
+        (sql, char) => `REPLACE(${sql}, '${char}', '')`, 'o.phone',
+      );
+      matches.push(`${phone} LIKE ? ESCAPE '\\'`);
+      binds.push(likeNeedle(digits) ?? needle);
+    }
+    matches.push(`EXISTS (SELECT 1 FROM order_items oi LEFT JOIN books b ON b.id = oi.book_id
+      WHERE oi.order_id = o.id AND (oi.title_snapshot LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\'
+        OR b.title_ar LIKE ? ESCAPE '\\' OR b.title_ur LIKE ? ESCAPE '\\'))`);
+    binds.push(needle, needle, needle, needle);
+    clauses.push(`(${matches.join(' OR ')})`);
+  }
+  return { clauses, binds };
+}
+
+export async function listOrders(filters: OrderListFilters = {}) {
+  const { clauses, binds } = orderListWhere(filters);
+  if (filters.status) {
+    clauses.push('o.status = ?');
+    binds.push(filters.status);
+  }
+  if (filters.bucket === 'needs') {
+    clauses.push(`${orderBucket} IN (${NEEDS_BUCKETS.map(() => '?').join(', ')})`);
+    binds.push(...NEEDS_BUCKETS);
+  } else if (filters.bucket) {
+    clauses.push(`${orderBucket} = ?`);
+    binds.push(filters.bucket);
+  }
+
+  const { results } = await env.DB.prepare(
+    `SELECT o.*, (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = o.id) AS item_count,
+            ${hasIncoming} AS waiting_for_stock,
+            CASE WHEN o.shipment_id IS NOT NULL AND o.status IN ('requested', 'awaiting_payment')
+                  AND NOT ${hasIncoming} THEN 1 ELSE 0 END AS ready_to_send
+       FROM orders o ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
       ORDER BY CASE o.status WHEN 'requested' THEN 0 WHEN 'awaiting_payment' THEN 1
-                             WHEN 'paid' THEN 2 ELSE 3 END, o.created_at DESC
+                             WHEN 'paid' THEN 2 ELSE 3 END,
+               CASE WHEN o.status IN ('requested', 'awaiting_payment')
+                          AND (o.lapsed_at IS NOT NULL OR o.pay_by <= unixepoch()
+                               OR (o.status = 'requested' AND o.pay_by IS NULL AND o.expires_at <= unixepoch()))
+                    THEN 0 ELSE 1 END, o.created_at DESC, o.id DESC
       LIMIT 200`,
-  );
-  const { results } = await (status ? stmt.bind(status) : stmt).all<AdminOrderRow>();
+  ).bind(...binds).all<AdminOrderRow & { waiting_for_stock: number }>();
   return results;
+}
+
+export async function orderBucketCounts(filters: Pick<OrderListFilters, 'kind' | 'q'>) {
+  const { clauses, binds } = orderListWhere(filters);
+  const { results } = await env.DB.prepare(
+    `SELECT ${orderBucket} AS bucket, COUNT(*) AS n
+       FROM orders o ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
+      GROUP BY bucket`,
+  ).bind(...binds).all<{ bucket: Exclude<Bucket, 'needs'>; n: number }>();
+  const counts: Partial<Record<Bucket, number>> = {};
+  for (const { bucket, n } of results) counts[bucket] = n;
+  counts.needs = NEEDS_BUCKETS.reduce((sum, bucket) => sum + (counts[bucket] ?? 0), 0);
+  return counts;
+}
+
+export async function packingSlipOrders(refs: string[]) {
+  type SlipOrder = Pick<AdminOrderRow, 'ref' | 'customer_name' | 'fulfilment' | 'address' | 'notes'>;
+  type SlipItem = Pick<AdminOrderItem, 'title_snapshot' | 'qty'>;
+  const slips = [];
+  // D1 permits up to 100 parameters per statement.
+  for (let i = 0; i < refs.length; i += 75) {
+    const batch = refs.slice(i, i + 75);
+    const inList = batch.map(() => '?').join(', ');
+    const [orders, items] = await env.DB.batch([
+      env.DB.prepare(`SELECT ref, customer_name, fulfilment, address, notes
+        FROM orders WHERE ref IN (${inList})`).bind(...batch),
+      env.DB.prepare(`SELECT o.ref, oi.title_snapshot, oi.qty
+        FROM orders o JOIN order_items oi ON oi.order_id = o.id
+        WHERE o.ref IN (${inList}) ORDER BY oi.id`).bind(...batch),
+    ]);
+    const byRef = new Map((orders.results as SlipOrder[]).map((order) => [order.ref, { order, items: [] as SlipItem[] }]));
+    for (const item of items.results as (SlipItem & { ref: string })[]) byRef.get(item.ref)?.items.push(item);
+    for (const ref of batch) {
+      const slip = byRef.get(ref);
+      if (slip) slips.push(slip);
+    }
+  }
+  return slips;
 }
 
 /** How many reservation orders are waiting, for the tab to show. */

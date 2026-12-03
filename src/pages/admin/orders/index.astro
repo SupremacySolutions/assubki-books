@@ -1,339 +1,459 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
-import { portalLabel } from '../../../lib/order-status';
-import { listOrders, orderCounts, reservationCount } from '../../../lib/admin-db';
+import { lastPostagePence, listOrders, orderBucketCounts, orderCounts } from '../../../lib/admin-db';
+import { ATTENTION_WORD } from '../../../lib/attention';
 import { price } from '../../../lib/format';
+import { ORDER_BUCKET_LABELS, bucketOf, orderTiming, rowAction, type Bucket } from '../../../lib/order-buckets';
+import { portalLabel } from '../../../lib/order-status';
 
-const status = Astro.url.searchParams.get('status');
-/*
- * Two queues, not one.
- *
- * A reservation is worked through differently - nothing to pack until a box
- * lands, a deadline that only starts then, and a shipment's worth arriving at
- * once - so mixing them in would bury today's parcels under next month's
- * promises. Same page, same rows, same everything downstream; one column
- * decides which half is being looked at.
- */
-const kind = Astro.url.searchParams.get('kind') === 'reservations' ? 'reservation' : 'shop';
-const [orders, counts, reservations] = await Promise.all([
-  listOrders(status, kind),
-  orderCounts(kind),
-  reservationCount(),
+const params = Astro.url.searchParams;
+const status = params.get('status');
+const requestedBucket = params.get('bucket');
+const selected = requestedBucket && Object.hasOwn(ORDER_BUCKET_LABELS, requestedBucket)
+  ? requestedBucket as Bucket
+  : null;
+const q = (params.get('q') ?? '').trim().slice(0, 200);
+const reservationsOnly = params.get('kind') === 'reservations';
+const include = params.getAll('include').at(-1);
+const kind = include === 'off' ? 'without-reservations'
+  : reservationsOnly ? 'reservation'
+  : status && !selected && include !== 'on' ? 'shop' : 'all';
+const includesReservations = kind === 'all' || kind === 'reservation';
+const bucket = selected ?? (status || reservationsOnly || q ? null : 'needs');
+
+const [orders, counts, shopCounts, reservationCounts, postageDefault] = await Promise.all([
+  listOrders({ status, bucket, kind, q }),
+  orderBucketCounts({ kind, q }),
+  orderCounts(),
+  orderCounts('reservation'),
+  lastPostagePence(),
 ]);
-const keep = (extra: Record<string, string | null>) => {
-  const q = new URLSearchParams();
-  if (kind === 'reservation') q.set('kind', 'reservations');
-  for (const [k, v] of Object.entries(extra)) v === null ? q.delete(k) : q.set(k, v);
-  const s = q.toString();
-  return s ? `?${s}` : '';
+const clearable = (shopCounts.cancelled ?? 0) + (shopCounts.expired ?? 0)
+  + (reservationCounts.cancelled ?? 0) + (reservationCounts.expired ?? 0);
+
+const filterHref = (key: Bucket) => {
+  const next = new URLSearchParams({ bucket: key });
+  if (q) next.set('q', q);
+  if (kind === 'reservation') next.set('kind', 'reservations');
+  if (!includesReservations) next.set('include', 'off');
+  return `/admin/orders?${next}`;
 };
-const cleared = Astro.url.searchParams.get('cleared');
-const deleted = Astro.url.searchParams.get('deleted');
-const clearable = (counts.cancelled ?? 0) + (counts.expired ?? 0);
-
-const TABS = [
-  { key: null, label: 'All' },
-  { key: 'requested', label: 'Needs reply' },
-  { key: 'awaiting_payment', label: 'Awaiting payment' },
-  { key: 'paid', label: 'Paid' },
-  { key: 'dispatched', label: 'Posted' },
-  { key: 'completed', label: 'Completed' },
-  { key: 'expired', label: 'Lapsed' },
-  { key: 'cancelled', label: 'Cancelled' },
-];
-
-const TONE: Record<string, string> = {
-  requested: 'bg-[var(--color-navy)]/10 text-[var(--color-navy)]',
-  awaiting_payment: 'bg-[var(--color-brass)]/15 text-[var(--color-brass)]',
-  paid: 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]',
-  dispatched: 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]',
-  completed: 'bg-[var(--color-rule)] text-[var(--color-ink-soft)]',
-  expired: 'bg-[var(--color-rule)] text-[var(--color-ink-faint)]',
-  cancelled: 'bg-[var(--color-rule)] text-[var(--color-ink-faint)]',
-};
-
-/*
- * Two lists, not one.
- *
- * An order that needs doing and an order that is finished are different kinds
- * of thing, and mixing them meant the four that mattered sat in a run of
- * eighteen that did not. The queue carries a spine coloured by how pressing it
- * is; everything settled drops to a compact row below.
- */
-const OPEN = ['requested', 'awaiting_payment', 'paid', 'dispatched'];
-/* Lapsed holds first. They are the only rows where nothing happens until the
-   owner acts, and they are holding stock while they wait. */
-/* Lapsed whether or not the sweep has stamped it yet - a hold whose time is up
-   read "hold expires in 0h" for days when the cron worker had not run. */
-const holdOver = (o: (typeof orders)[number]) =>
-  ['requested', 'awaiting_payment'].includes(o.status) &&
-  (o.lapsed_at !== null ||
-    (o.status === 'requested' && !o.pay_by && o.expires_at !== null && Date.now() >= o.expires_at * 1000));
-const queue = orders
-  .filter((o) => OPEN.includes(o.status))
-  .sort((a, b) => Number(holdOver(b)) - Number(holdOver(a)));
-/* "Waiting 1607h" had to be divided in the head. */
-const waitedLabel = (h: number) =>
-  h < 1 ? 'Just in' : h < 48 ? `Waiting ${h}h` : `Waiting ${Math.floor(h / 24)} days`;
-const settled = orders.filter((o) => !OPEN.includes(o.status));
-
-/** Waiting on the owner is the urgent one; the rest are waiting on someone else. */
-/** A customer waiting on an answer outranks whatever the status would say. */
-const spineFor = (o: (typeof orders)[number]) =>
-  o.cancel_requested_at ? 'bg-[var(--color-brass)]' : SPINE[o.status];
-
-const SPINE: Record<string, string> = {
-  requested: 'bg-[var(--color-outstock)]',
-  awaiting_payment: 'bg-[var(--color-brass)]',
-  paid: 'bg-[var(--color-navy)]',
-  dispatched: 'bg-[var(--color-navy)]',
-};
-
-const hours = (from: number) => Math.max(0, Math.floor((Date.now() / 1000 - from) / 3600));
-const until = (at: number | null) =>
-  at ? Math.max(0, Math.floor((at - Date.now() / 1000) / 3600)) : null;
-
-/*
- * The line under the name. Only facts that tell two orders apart earn a place:
- * the postcode says where it is going, "group order" says why it is large, and
- * a note attached says there is something to read before replying.
- */
-function facts(o: (typeof orders)[number]): string[] {
-  const bits = [`${o.item_count} ${o.item_count === 1 ? 'book' : 'books'}`, o.fulfilment];
-  const postcode = o.address?.trim().split('\n').pop()?.trim();
-  if (o.fulfilment !== 'collection' && postcode) bits.push(postcode);
-  if (o.cash_payment) bits.push('cash in person');
-  else if (o.payment_preference === 'transfer') bits.push('bank transfer preferred');
-  if (o.notes?.trim()) bits.push('note attached');
-  // The one fact that changes what the owner should do next.
-  if (o.cancel_requested_at) bits.push('asked to cancel');
-  return bits;
-}
-
+const now = Math.floor(Date.now() / 1000);
+const cleared = params.get('cleared');
+const deleted = params.get('deleted');
+const posted = params.get('posted');
+const skipped = params.get('skipped');
 ---
 
-<Admin title="Orders" sub={`${orders.length} shown${counts.requested ? ` · ${counts.requested} need a reply` : ''}`}>
-  {
-    cleared && (
-      <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[var(--radius-field)] text-[14.5px] text-[var(--color-instock)]">
-        Cleared {cleared} {cleared === '1' ? 'order' : 'orders'}.
-      </p>
-    )
-  }
+<Admin title="Orders" showHeading={false}>
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <h1 class="font-[family-name:var(--font-display)] text-[28px] md:text-[32px] font-semibold">Orders</h1>
+    <form method="get" action="/admin/orders" role="search" class="flex w-full sm:w-auto sm:flex-1 sm:max-w-[27rem] gap-2">
+      {selected && <input type="hidden" name="bucket" value={selected} />}
+      {status && <input type="hidden" name="status" value={status} />}
+      {reservationsOnly && <input type="hidden" name="kind" value="reservations" />}
+      {include && <input type="hidden" name="include" value={include} />}
+      <label class="relative flex-1 min-w-0">
+        <span class="sr-only">Search orders</span>
+        <svg class="pointer-events-none absolute left-3 top-3.5 secondary" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <input class="field w-full min-h-11 !pl-10" type="search" name="q" value={q}
+          placeholder="Name, order number, phone or book" maxlength="200" />
+      </label>
+      <button class="btn btn-ghost min-h-11" type="submit">Search</button>
+    </form>
+  </div>
 
-  {
-    deleted && (
-      <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[var(--radius-field)] text-[14.5px] text-[var(--color-instock)]">
-        Deleted order {deleted}.
-      </p>
-    )
-  }
-
-  <nav class="flex flex-wrap gap-1.5 mb-4" aria-label="Which orders">
-    <a
-      href="/admin/orders"
-      class:list={[
-        'px-3.5 py-2 sm:py-1.5 rounded-[var(--radius-pill)] text-[13.5px] border transition-colors duration-200',
-        kind === 'shop'
-          ? 'bg-[var(--color-ink)] text-white border-[var(--color-ink)]'
-          : 'bg-white border-[var(--color-rule-soft)] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)]',
-      ]}
-    >Shop orders</a>
-    <a
-      href="/admin/orders?kind=reservations"
-      class:list={[
-        'px-3.5 py-2 sm:py-1.5 rounded-[var(--radius-pill)] text-[13.5px] border transition-colors duration-200',
-        kind === 'reservation'
-          ? 'bg-[var(--color-ink)] text-white border-[var(--color-ink)]'
-          : 'bg-white border-[var(--color-rule-soft)] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)]',
-      ]}
-    >Reservations{reservations ? ` (${reservations})` : ''}</a>
-  </nav>
-
-  <nav class="flex flex-wrap gap-1.5 mb-5" aria-label="Filter by status">
-    {
-      TABS.map((tab) => (
-        <a
-          href={`/admin/orders${keep({ status: tab.key })}`}
-          class:list={[
-            'px-3.5 py-2 sm:py-1.5 rounded-[var(--radius-pill)] text-[13.5px] border transition-colors duration-200',
-            status === tab.key || (!status && !tab.key)
-              ? 'bg-[var(--color-navy)] text-white border-[var(--color-navy)]'
-              : 'bg-white border-[var(--color-rule-soft)] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)]',
-          ]}
-        >
-          {tab.label}
-          {tab.key && counts[tab.key] ? ` (${counts[tab.key]})` : ''}
+  <div class="flex flex-col items-start xl:flex-row xl:items-center gap-x-4 gap-y-1 mb-3">
+    <nav class="flex gap-2 w-full min-w-0 overflow-x-auto py-1 xl:w-auto xl:flex-wrap" aria-label="Order status">
+      {Object.entries(ORDER_BUCKET_LABELS).map(([key, label]) => (
+        <a class="bucket-link" href={filterHref(key as Bucket)} aria-current={bucket === key ? 'page' : undefined}
+          data-bucket={key} data-count={counts[key as Bucket] ?? 0}>
+          <span class="bucket-dot" aria-hidden="true"></span>{label}
+          <span class="tabular-nums">{counts[key as Bucket] ?? 0}</span>
         </a>
-      ))
-    }
-  </nav>
+      ))}
+    </nav>
 
-  {
-    clearable > 0 && (
-      <form
-        method="post"
-        action="/api/admin/orders/clear"
-        class="mt-8 flex flex-wrap items-center gap-3 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]"
-        data-confirm="Delete every cancelled and lapsed order? Orders that were quoted or paid are kept."
-      >
-        <p class="text-[14px] text-[var(--color-ink-soft)] flex-1 min-w-[220px]">
-          {clearable} {clearable === 1 ? 'order' : 'orders'} came to nothing - cancelled or lapsed.
-          Clearing them tidies this list; anything quoted or paid is kept.
-        </p>
-        <button type="submit" class="btn btn-ghost !py-1.5">Clear them</button>
-      </form>
-    )
-  }
+    <form method="get" action="/admin/orders" class="shrink-0 xl:ml-auto" id="reservation-filter">
+      {selected && <input type="hidden" name="bucket" value={selected} />}
+      {status && <input type="hidden" name="status" value={status} />}
+      {q && <input type="hidden" name="q" value={q} />}
+      <input type="hidden" name="include" value="off" />
+      <label class="secondary inline-flex items-center gap-2 min-h-11 cursor-pointer text-sm">
+        <input type="checkbox" role="switch" name="include" value="on" checked={includesReservations} />
+        Include reservations
+      </label>
+      <noscript><button class="btn btn-ghost min-h-11" type="submit">Apply</button></noscript>
+    </form>
+  </div>
 
-  {
-    orders.length === 0 ? (
-      <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
-        No orders with that status.
-      </p>
-    ) : (
-      <>
-      {queue.length > 0 && (
-        <ul class="space-y-2.5">
-          {queue.map((o) => {
-            const waited = hours(o.created_at);
-            const isLapsed = holdOver(o);
-            const left = o.status === 'requested' && !isLapsed ? until(o.expires_at) : null;
-            return (
-              <li class="lift bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden hover:border-[var(--color-navy)]">
-                {/* The whole bar is the link. It used to be a card with one
-                    small button in the corner, so the obvious thing to click
-                    did nothing - and the settled list below was already a
-                    single anchor, so the page taught two different rules. */}
-                <a href={`/admin/orders/${o.ref}`} class="group flex hover:bg-[var(--color-paper)] transition-colors">
-                  <span class:list={['w-1.5 shrink-0', spineFor(o)]} aria-hidden="true" />
-                  {/*
-                    * Two rows on a phone - who and how much, then how long and
-                    * what to do - and one row from md up. On a phone the flex row
-                    * wrapped wherever it ran out, which left the price floating
-                    * mid-card and the action on a line of its own. The grid
-                    * placements are ignored once the container is flex again.
-                    */}
-                  <div class="flex-1 min-w-0 grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 p-4 md:flex md:flex-wrap md:gap-x-5">
-                    <div class="min-w-0 flex-1 basis-[15rem]">
-                      <p class="text-[15.5px] font-medium break-words">
-                        {o.customer_name}
-                        <span class="ml-2 text-[13px] font-normal tracking-wide text-[var(--color-ink-faint)]">
-                          {o.ref}
-                        </span>
-                        {/* Read straight off `orders.unread_for_owner`. Counting
-                            the messages per row would be a query per order,
-                            which is the shape that once ate the read budget. */}
-                        {(o.unread_for_owner ?? 0) > 0 && (
-                          <span class="ml-2 inline-flex items-center gap-1 align-middle rounded-[var(--radius-pill)] bg-[var(--color-navy)] px-2 py-0.5 text-[11.5px] font-semibold text-white tabular-nums">
-                            {o.unread_for_owner}
-                            <span class="sr-only">
-                              unread {o.unread_for_owner === 1 ? 'message' : 'messages'}
-                            </span>
-                            <span aria-hidden="true" class="font-normal">new</span>
-                          </span>
-                        )}
-                        {/* Every book on this one has landed, so it can go out
-                            today even though its shipment is still arriving. */}
-                        {o.ready_to_send === 1 && (
-                          <span class="ml-2 inline-flex items-center align-middle rounded-[var(--radius-pill)] bg-[var(--color-instock)] px-2 py-0.5 text-[11.5px] font-semibold text-white">
-                            ready to send
-                          </span>
-                        )}
-                      </p>
-                      <p class="mt-0.5 text-[13.5px] text-[var(--color-ink-faint)] break-words">
-                        {facts(o).join(' · ')}
-                      </p>
-                    </div>
+  {(cleared || deleted || posted || skipped) && (
+    <p class="mb-4 rounded-[var(--radius-field)] bg-[#e2efe6] text-[#24563a] px-4 py-3" role="status">
+      {cleared && `Cleared ${cleared} ${cleared === '1' ? 'order' : 'orders'}.`}
+      {deleted && `Deleted order ${deleted}.`}
+      {posted && `Marked ${posted} ${posted === '1' ? 'order' : 'orders'} as posted.`}
+      {skipped && Number(skipped) > 0 && ` ${skipped} skipped.`}
+    </p>
+  )}
 
-                    <div class="row-start-2 col-start-1 md:text-right shrink-0">
-                      <p class="eyebrow !text-[10px]">{waitedLabel(waited)}</p>
-                      {left !== null && (
-                        <p class:list={[
-                          'text-[13px] tabular-nums',
-                          left <= 6 ? 'text-[var(--color-outstock)] font-medium' : 'text-[var(--color-ink-faint)]',
-                        ]}>
-                          hold expires in {left}h
-                        </p>
-                      )}
-                      {/* The hold is gone rather than going, and the order is
-                          still holding its copies until somebody says otherwise. */}
-                      {isLapsed && (
-                        <p class="text-[13px] font-medium text-[var(--color-outstock)]">
-                          {o.pay_by ? 'week to reply ran out' : 'hold ran out'}
-                        </p>
-                      )}
-                    </div>
+  <div id="order-tools" class="mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 rounded-[var(--radius-field)] bg-[var(--color-navy-deep)] text-white text-sm" hidden>
+    <strong id="order-ticked" aria-live="polite"></strong>
+    <button id="order-post" class="bulk-control bg-white text-[var(--color-navy-deep)] font-semibold" type="button">Mark posted</button>
+    <a id="order-slips" class="bulk-control border border-white/50" href="/admin/orders/slips">Print packing slips</a>
+    <button id="order-clear" class="bulk-control ml-auto text-[#dce4ef]" type="button">Clear</button>
+    <p id="order-error" class="w-full" role="alert" hidden></p>
+  </div>
 
-                    <span class="row-start-1 col-start-2 price text-[16px] shrink-0 md:w-[5.5rem] text-right">
-                      {price(o.total_pence ?? o.subtotal_pence)}
-                    </span>
+  {orders.length ? (
+    <table class="orders-table" role="table" aria-label="Orders">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">
+            <label class="tickbox"><input type="checkbox" id="order-select-all" aria-label="Tick all on this page" /></label>
+          </th>
+          <th role="columnheader" scope="col">Customer</th>
+          <th role="columnheader" scope="col">Books</th>
+          <th role="columnheader" scope="col">Status</th>
+          <th role="columnheader" scope="col">Waiting</th>
+          <th role="columnheader" scope="col" class="text-right">Total</th>
+          <th role="columnheader" scope="col" class="text-right">Next step</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {orders.map((o) => {
+          const ref = encodeURIComponent(o.ref);
+          const href = `/admin/orders/${ref}`;
+          const state = { ...o, reservation: Boolean(o.waiting_for_stock) };
+          const group = bucketOf(state);
+          const action = rowAction(state);
+          const timing = orderTiming(group, o, now);
+          const collecting = o.fulfilment === 'collection';
+          const fulfilment = collecting ? 'collect' : 'post';
+          const postcode = !collecting && o.address?.trim().split('\n').pop()?.trim();
+          const facts = [
+            o.telegram_chat_id && 'Telegram',
+            o.unread_for_owner > 0 && `${o.unread_for_owner} new ${o.unread_for_owner === 1 ? 'message' : 'messages'}`,
+            o.cash_payment ? 'cash' : o.payment_preference === 'transfer' && 'bank transfer preferred',
+            o.notes?.trim() && 'note attached',
+            o.cancel_requested_at && 'asked to cancel',
+            o.ready_to_send === 1 && 'ready to send',
+          ].filter(Boolean);
+          const actionLabel = action.label === 'Mark paid' && o.cash_payment ? 'Set aside' : action.label;
+          const actionStatus = group === 'payment' ? 'paid' : collecting ? 'completed' : 'dispatched';
+          const classes = `order-action ${action.endpoint === 'confirm' ? 'order-action-primary' : ''}`;
 
-                    {/* Text, not a button: the bar is already the control, and a
-                        button inside a link is not a button anyone can use. */}
-                    <span
-                      class:list={[
-                        'row-start-2 col-start-2 shrink-0 text-[14px] font-medium md:w-[4.5rem] text-right transition-transform duration-200 group-hover:translate-x-0.5',
-                        o.status === 'requested' ? 'text-[var(--color-navy)]' : 'text-[var(--color-ink-faint)]',
-                      ]}
-                    >
-                      {o.status === 'requested' ? 'Confirm →' : 'Open →'}
-                    </span>
-                  </div>
+          return (
+            <tr role="row" class="order-row" data-ref={o.ref} data-attention={timing.tone}>
+              <td role="cell" class="check-cell">
+                <label class="tickbox">
+                  <input type="checkbox" class="order-tick" value={o.ref} data-postable={action.label === 'Mark posted' ? 'yes' : 'no'}
+                    aria-label={`Tick order ${o.ref}`} />
+                </label>
+              </td>
+              <td role="cell" class="customer-cell">
+                <a class="customer-link" href={href}>
+                  <strong class="font-semibold break-words">{o.customer_name}</strong>
+                  <span class="secondary text-xs break-words">{[o.ref, ...facts].join(' · ')}</span>
                 </a>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              </td>
+              <td role="cell" class="book-cell secondary">
+                {o.item_count} {o.item_count === 1 ? 'book' : 'books'} · {fulfilment}{postcode && ` · ${postcode}`}
+              </td>
+              <td role="cell" class="status-cell">
+                <span class:list={['status-chip', `status-${group}`]}>
+                  {group === 'done' ? portalLabel(o.status, o.fulfilment, Boolean(o.cash_payment)) : ORDER_BUCKET_LABELS[group]}
+                </span>
+              </td>
+              <td role="cell" class="waiting-cell secondary">
+                <span class={`attention-${timing.tone}`}>{ATTENTION_WORD[timing.tone]}</span>
+                {timing.label && <> <span>{timing.label}</span></>}
+              </td>
+              <td role="cell" class="total-cell tabular-nums">{price(o.total_pence ?? o.subtotal_pence)}</td>
+              <td role="cell" class="action-cell">
+                {action.endpoint === 'confirm' && !collecting ? (
+                  <>
+                    <button class={classes} type="button" data-confirm-order aria-expanded="false"
+                      aria-controls={`confirm-${ref}`} hidden>Confirm</button>
+                    <form id={`confirm-${ref}`} class="mt-2 grid gap-2 text-left"
+                      method="post" action={`/api/admin/orders/${ref}/confirm`}>
+                      <label class="grid gap-1 text-xs">
+                        Postage (£)
+                        <input class="field min-h-11 w-full" name="postage" type="number" min="0" step="0.01" required
+                          value={((o.postage_pence ?? postageDefault) / 100).toFixed(2)} />
+                      </label>
+                      {o.payment_message && <input type="hidden" name="payment_message" value={o.payment_message} />}
+                      <button class={classes} type="submit">Send confirmation</button>
+                      <a class="inline-flex items-center min-h-11 text-xs underline" href={href}>Edit payment details</a>
+                    </form>
+                  </>
+                ) : action.endpoint ? (
+                  <form method="post" action={`/api/admin/orders/${ref}/${action.endpoint}`}>
+                    {action.endpoint === 'status' && <input type="hidden" name="status" value={actionStatus} />}
+                    {action.endpoint === 'confirm' && o.payment_message && <input type="hidden" name="payment_message" value={o.payment_message} />}
+                    {actionStatus === 'dispatched' && <>
+                      {o.tracking_number && <input type="hidden" name="tracking" value={o.tracking_number} />}
+                      {o.postage_provider && <input type="hidden" name="postage_provider" value={o.postage_provider} />}
+                      {o.postage_service && <input type="hidden" name="postage_service" value={o.postage_service} />}
+                    </>}
+                    <button class={classes} type="submit">{actionLabel}</button>
+                  </form>
+                ) : <a class={classes} href={href}>{action.label}</a>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  ) : (
+    <p class="secondary p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
+      {q ? 'No orders match that search.' : 'No orders in this view.'}
+    </p>
+  )}
 
-      {settled.length > 0 && (
-        <section class:list={[queue.length > 0 && 'mt-10']}>
-          <h2 class="font-[family-name:var(--font-display)] text-[20px] font-semibold mb-3">
-            Settled and closed
-          </h2>
-          <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)] overflow-hidden">
-            {settled.map((o) => (
-              <li>
-                <a href={`/admin/orders/${o.ref}`} class="flex items-center gap-3 sm:gap-4 px-4 py-3 hover:bg-[var(--color-paper)] transition-colors">
-                  <div class="min-w-0 flex-1">
-                    <p class="text-[14.5px] font-medium break-words">
-                      {o.customer_name}
-                      <span class="ml-2 text-[12.5px] font-normal tracking-wide text-[var(--color-ink-faint)]">
-                        {o.ref}
-                      </span>
-                      {(o.unread_for_owner ?? 0) > 0 && (
-                        <span class="ml-2 inline-flex items-center gap-1 align-middle rounded-[var(--radius-pill)] bg-[var(--color-navy)] px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
-                          {o.unread_for_owner}
-                          <span class="sr-only">
-                            unread {o.unread_for_owner === 1 ? 'message' : 'messages'}
-                          </span>
-                          <span aria-hidden="true" class="font-normal">new</span>
-                        </span>
-                      )}
-                    </p>
-                    <p class="text-[13px] text-[var(--color-ink-faint)] break-words">
-                      {o.item_count} {o.item_count === 1 ? 'book' : 'books'} · {o.fulfilment} ·{' '}
-                      {new Date(o.created_at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                    </p>
-                  </div>
-                  {/* Stacked under the price on a phone: side by side, the chip and
-                      price left ~130px for the name and cut the ref to "A...". */}
-                  <div class="shrink-0 flex flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:gap-4">
-                    <span class:list={['px-2.5 py-1 rounded-[var(--radius-pill)] text-[12px] font-medium whitespace-nowrap', TONE[o.status]]}>
-                      {portalLabel(o.status, o.fulfilment, Boolean(o.cash_payment))}
-                    </span>
-                    <span class="price text-[14.5px] sm:w-[4.5rem] text-right">
-                      {price(o.total_pence ?? o.subtotal_pence)}
-                    </span>
-                  </div>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      </>
-    )
-  }
+  {clearable > 0 && (
+    <form method="post" action="/api/admin/orders/clear"
+      class="secondary mt-6 flex flex-wrap items-center gap-3 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]"
+      data-confirm="Delete every cancelled and lapsed order?">
+      <p class="flex-1 min-w-52 text-sm">{clearable} cancelled or lapsed {clearable === 1 ? 'order' : 'orders'}.</p>
+      <button type="submit" class="btn btn-ghost min-h-11">Clear them</button>
+    </form>
+  )}
 </Admin>
+
+<style>
+  .secondary { color: #626a79; }
+  .bucket-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 44px;
+    padding: 0 .85rem;
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: .875rem;
+    border: 1px solid var(--color-rule-soft);
+    border-radius: var(--radius-pill);
+    background: white;
+  }
+  .bucket-link[aria-current] {
+    color: white;
+    background: var(--color-navy);
+    border-color: var(--color-navy);
+  }
+  .bucket-dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa1ad; }
+  [data-bucket="needs"] .bucket-dot, [data-bucket="confirm"] .bucket-dot,
+  [data-bucket="payment"] .bucket-dot, [data-bucket="post"] .bucket-dot { background: #d9a23a; }
+  [data-bucket="reserved"] .bucket-dot { background: #7194c4; }
+  [data-bucket="onway"] .bucket-dot { background: #2f6b46; }
+  .bucket-link[aria-current] .bucket-dot { outline: 1px solid white; }
+  .bulk-control {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 .75rem;
+    border-radius: var(--radius-field);
+  }
+  .bulk-control:disabled { opacity: .55; cursor: default; }
+  [hidden] { display: none !important; }
+  input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--color-navy); }
+  .tickbox { display: inline-grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+  .order-row:has(.order-tick:checked) { background-color: #f4f6fb; }
+  .orders-table { width: 100%; font-size: .875rem; }
+  thead { color: #626a79; background: var(--color-paper); font-size: .75rem; }
+  th, td { padding: .65rem .5rem; text-align: left; }
+  th { font-weight: 500; }
+  th.text-right, .total-cell, .action-cell { text-align: right; }
+  .customer-link { display: flex; flex-direction: column; justify-content: center; min-height: 44px; }
+  .customer-link:hover strong { text-decoration: underline; }
+  .status-chip {
+    display: inline-block;
+    padding: .2rem .55rem;
+    border-radius: var(--radius-pill);
+    font-size: .75rem;
+    font-weight: 600;
+    background: #eeede9;
+    color: #626a79;
+  }
+  .status-confirm, .status-payment, .status-post,
+  .attention-waiting { background: #f6ecd2; color: #6b4f0e; }
+  .status-reserved { background: #dde3ee; color: var(--color-navy-deep); }
+  .status-onway { background: #e2efe6; color: #24563a; }
+  .attention-waiting, .attention-overdue, .attention-clear {
+    display: inline-block;
+    padding: .08rem .38rem;
+    margin: .12rem 0;
+    border-radius: var(--radius-pill);
+    font-size: .72rem;
+    font-weight: 600;
+  }
+  .attention-overdue { background: #b42318; color: white; }
+  .attention-clear { background: #e2efe6; color: #24563a; }
+  [data-attention="overdue"] .status-chip { background: #fbe4dd; color: #9a1c12; }
+  [data-attention="overdue"] .waiting-cell { color: #9a1c12; }
+  .order-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 108px;
+    padding: 0 .65rem;
+    border: 1px solid var(--color-navy);
+    border-radius: var(--radius-field);
+    color: var(--color-navy);
+    background: white;
+    font-weight: 600;
+    font-size: .81rem;
+    cursor: pointer;
+  }
+  .order-action-primary { color: white; background: var(--color-navy); }
+  .order-action:hover { box-shadow: 0 0 0 1px var(--color-navy); }
+
+  @media (min-width: 80rem) {
+    .bucket-link { gap: .375rem; padding-inline: .6rem; }
+  }
+
+  @media (min-width: 72rem) {
+    .orders-table {
+      border: 1px solid var(--color-rule-soft);
+      border-radius: var(--radius-panel);
+      border-collapse: separate;
+      border-spacing: 0;
+      overflow: hidden;
+      background: white;
+    }
+    th:first-child, .check-cell { width: 3.25rem; padding: 0 0 0 .5rem; }
+    th:last-child, .action-cell { padding-right: 1rem; }
+    .order-row td { border-top: 1px solid var(--color-rule-soft); }
+    .order-row[data-attention] .check-cell { box-shadow: inset 3px 0 var(--edge); }
+    .action-cell { width: 9.25rem; }
+  }
+  .order-row[data-attention="waiting"] { --edge: #d9a23a; }
+  .order-row[data-attention="overdue"] { --edge: #b42318; }
+  .order-row[data-attention="clear"] { --edge: #2f6b46; }
+
+  @media (max-width: 71.999rem) {
+    .orders-table, tbody { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    thead .tickbox { display: none; }
+    .order-row {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: .35rem;
+      padding: .55rem .75rem .55rem .48rem;
+      margin-bottom: .5rem;
+      background: white;
+      border: 1px solid var(--color-rule-soft);
+      border-radius: var(--radius-panel);
+      box-shadow: inset 4px 0 var(--edge);
+    }
+    .order-row[data-attention="overdue"] { background: #fdf3ef; }
+    .order-row:has(.order-tick:checked) { background: #f4f6fb; }
+    .order-row td { padding: 0; }
+    .check-cell { grid-area: 1 / 1 / 3 / 2; }
+    .customer-cell { grid-area: 1 / 2 / 2 / 3; min-width: 0; }
+    .total-cell { grid-area: 1 / 3 / 2 / 4; align-self: start; padding-top: .35rem !important; }
+    .book-cell { grid-area: 2 / 2 / 3 / 3; }
+    .waiting-cell { grid-area: 2 / 3 / 3 / 4; text-align: right; }
+    .status-cell { grid-area: 3 / 2 / 4 / 3; margin-top: .4rem; }
+    .action-cell { grid-area: 3 / 3 / 4 / 4; align-self: start; margin-top: .4rem; }
+    .book-cell, .waiting-cell { font-size: .78rem; }
+    .order-action { min-width: 110px; }
+    .order-row .order-action-primary { width: 100%; }
+  }
+</style>
+
+<script>
+  import { POST_BATCH_LIMIT } from '../../../lib/order-buckets';
+
+  const filter = document.querySelector<HTMLFormElement>('#reservation-filter');
+  filter?.querySelector('[role="switch"]')?.addEventListener('change', () => filter.requestSubmit());
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-confirm-order]')) {
+    const form = document.getElementById(button.getAttribute('aria-controls') ?? '');
+    if (!form) continue;
+    form.hidden = true;
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      form.hidden = !form.hidden;
+      button.setAttribute('aria-expanded', String(!form.hidden));
+      if (!form.hidden) form.querySelector('input')?.focus();
+    });
+  }
+
+  const ticks = [...document.querySelectorAll<HTMLInputElement>('.order-tick')];
+  const all = document.querySelector<HTMLInputElement>('#order-select-all');
+  const tools = document.querySelector<HTMLElement>('#order-tools');
+  const counter = document.querySelector<HTMLElement>('#order-ticked');
+  const slips = document.querySelector<HTMLAnchorElement>('#order-slips');
+  const post = document.querySelector<HTMLButtonElement>('#order-post');
+  const clear = document.querySelector<HTMLButtonElement>('#order-clear');
+  const error = document.querySelector<HTMLElement>('#order-error');
+
+  if (all && tools && counter && slips && post && clear && error) {
+    const selected = () => ticks.filter((box) => box.checked);
+    const refresh = () => {
+      const rows = selected();
+      const count = rows.length;
+      const postable = rows.filter((box) => box.dataset.postable === 'yes').length;
+      tools.hidden = count === 0;
+      counter.textContent = `${count} ticked${postable ? ` · ${postable} to post` : ''}`;
+      post.disabled = postable === 0;
+      all.checked = count === ticks.length;
+      all.indeterminate = count > 0 && !all.checked;
+      slips.href = `/admin/orders/slips?${new URLSearchParams({ refs: rows.map((box) => box.value).join(',') })}`;
+    };
+
+    for (const box of ticks) box.addEventListener('change', refresh);
+    all.addEventListener('change', () => {
+      for (const box of ticks) box.checked = all.checked;
+      refresh();
+    });
+    clear.addEventListener('click', () => {
+      for (const box of ticks) box.checked = false;
+      error.hidden = true;
+      refresh();
+      ticks[0]?.focus();
+    });
+    post.addEventListener('click', async () => {
+      if (post.disabled) return;
+      post.disabled = true;
+      clear.disabled = true;
+      all.disabled = true;
+      for (const box of ticks) box.disabled = true;
+      error.hidden = true;
+      const refs = selected().map((box) => box.value);
+      let done = 0;
+      let skipped = 0;
+      try {
+        for (let i = 0; i < refs.length; i += POST_BATCH_LIMIT) {
+          const response = await fetch('/api/admin/orders/bulk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'posted', refs: refs.slice(i, i + POST_BATCH_LIMIT) }),
+          });
+          if (!response.ok) throw new Error('Bulk posting failed');
+          const result = await response.json() as { done: string[]; skipped: string[] };
+          done += result.done.length;
+          skipped += result.skipped.length;
+        }
+        const next = new URL(window.location.href);
+        next.searchParams.delete('cleared');
+        next.searchParams.delete('deleted');
+        next.searchParams.set('posted', String(done));
+        next.searchParams.set('skipped', String(skipped));
+        window.location.assign(next);
+      } catch {
+        error.textContent = 'Some orders could not be updated. You can try again.';
+        error.hidden = false;
+        all.disabled = false;
+        clear.disabled = false;
+        for (const box of ticks) box.disabled = false;
+        refresh();
+      }
+    });
+    refresh();
+    window.addEventListener('pageshow', refresh);
+  }
+</script>

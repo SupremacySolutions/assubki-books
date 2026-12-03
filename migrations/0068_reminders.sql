@@ -1,0 +1,1 @@
+ALTER TABLE orders ADD COLUMN reminded_at INTEGER;

@@ -5027,7 +5027,7 @@ async function messages() {
   t.ok(counters.customer === 0, 'and the customer is not told about their own message');
 
   const list = await html('/admin/orders');
-  t.ok(list.includes(order.ref) && /unread\s+message/.test(list), 'the orders list carries an unread badge');
+  t.ok(list.includes(order.ref) && /\b1 new message\b/.test(visibleText(list)), 'the order row shows its new message');
 
   // The dashboard is the page the owner opens every day, so it says so too -
   // and its tile goes straight to the newest conversation, not to a list.
@@ -7153,11 +7153,10 @@ async function shipments() {
     'and has a product page of its own at last');
   created.books.push(spareBook);
 
-  // The owner's two queues.
-  const shopQueue = await html('/admin/orders');
+  const shopQueue = await html('/admin/orders?include=off');
   const resQueue = await html('/admin/orders?kind=reservations');
-  t.ok(!shopQueue.includes(first.ref), 'a reservation is not in the shop order queue');
-  t.ok(resQueue.includes(first.ref), 'it is in the reservations queue');
+  t.ok(!shopQueue.includes(first.ref), 'the orders list hides reservations when the switch is off');
+  t.ok(resQueue.includes(first.ref), 'the reservations link still shows it');
 
   /*
    * Orders first. `orders.shipment_id` is a plain reference with no delete
