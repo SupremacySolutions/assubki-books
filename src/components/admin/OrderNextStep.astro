@@ -1,0 +1,43 @@
+---
+interface Props {
+  heading: string;
+  action?: { label: string; form: string };
+  settings?: { label: string; target: string };
+}
+const { heading, action, settings } = Astro.props;
+---
+
+<section
+  data-next-step
+  aria-labelledby="next-step-heading"
+  class:list={['next-step min-w-0 rounded-[var(--radius-panel)] border bg-white p-4 lg:p-5', action ? 'border-2 border-[var(--color-navy)]' : 'border-[var(--color-rule-soft)]']}
+>
+  <p class="text-xs font-semibold text-[var(--color-navy)]">Next step</p>
+  <h2 id="next-step-heading" class="mt-1 font-[family-name:var(--font-display)] text-lg font-semibold lg:text-[22px]">{heading}</h2>
+  <div class="text-sm text-[#626a79]"><slot /></div>
+  {action && (
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="submit" form={action.form} class="btn btn-primary min-h-11 grow sm:grow-0">{action.label}</button>
+      {settings && (
+        <a href={`#${settings.target}`} data-next-options={settings.target} class="btn btn-ghost min-h-11">
+          {settings.label}
+        </a>
+      )}
+    </div>
+  )}
+</section>
+
+<style>
+  @media (max-width: 767px) {
+    .next-step:has(button) {
+      position: sticky;
+      bottom: 0;
+      z-index: 20;
+      margin-inline: -1rem;
+      padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+      border-width: 1px 0 0;
+      border-radius: 0;
+      box-shadow: 0 -8px 20px rgb(16 24 40 / 8%);
+    }
+  }
+</style>
