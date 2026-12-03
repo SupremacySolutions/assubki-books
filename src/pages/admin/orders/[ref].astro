@@ -1335,6 +1335,12 @@ const [strip, ...demotedFlags] = flags;
       </CustomerCard>
       <div class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4">
         <h2 class="conversation-heading mb-3 font-[family-name:var(--font-display)] text-lg font-semibold">Conversation</h2>
+        {Astro.url.searchParams.get('noreply') === '1' && (
+          <p class="mb-3 text-sm text-[var(--color-instock)]" role="status">Taken off your list. It comes back if they write again.</p>
+        )}
+        {Astro.url.searchParams.get('stale') === '1' && (
+          <p class="mb-3 text-sm text-[#6b4f0e]" role="status">They have written again since. Read the newest message first.</p>
+        )}
       <Thread
         messages={messages}
         side="owner"
@@ -1352,6 +1358,7 @@ const [strip, ...demotedFlags] = flags;
         error={threadError}
         readCursor={order.read_cursor_customer ?? 0}
         note={conversationNote}
+        dismiss={theirTurn ? { action: `/api/admin/orders/${order.ref}/no-reply`, hidden: { from: 'order' } } : null}
       />
       </div>
     </div>

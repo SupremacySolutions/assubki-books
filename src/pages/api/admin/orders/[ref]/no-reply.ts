@@ -17,6 +17,13 @@ export const POST: APIRoute = async ({ params, request }) => {
   if (!order) return new Response('No such order', { status: 404 });
 
   const dismissed = await markNoReplyNeeded(order.id, through);
+  /* From the order page, back to the order. */
+  if (form.get('from') === 'order') {
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/admin/orders/${order.ref}${dismissed ? '?noreply=1' : '?stale=1'}#thread` },
+    });
+  }
   const view = form.get('view');
   const query = buildQuery({
     view: view === 'open' || view === 'all' ? view : null,

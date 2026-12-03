@@ -24,7 +24,8 @@ function* walk(dir) {
 }
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.split('=')[1];
-const wanted = (n) => !only || n.toLowerCase().includes(only.toLowerCase());
+// Several suites at once: --only=orders-list,portal-layout
+const wanted = (n) => !only || only.toLowerCase().split(',').some((part) => part && n.toLowerCase().includes(part));
 const money = (p) => `£${(p / 100).toFixed(2)}`;
 
 // ---------------------------------------------------------------------------

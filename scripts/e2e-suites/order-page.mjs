@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  suite, db, one, admin, adminCookie, get, html, makeBook, placeOrder, SITE, ORIGIN,
+  suite, db, one, admin, adminCookie, get, html, visibleText, makeBook, placeOrder, SITE, ORIGIN,
 } from '../lib/e2e-helpers.mjs';
 import { managed } from '../lib/managed-process.mjs';
 
@@ -172,8 +172,12 @@ export default async function () {
       'opening a conversation keeps the list alongside the selected order');
     t.ok(inboxPage.includes('Is this the hardback edition?') && inboxPage.includes(`data-quick-reply="${savedReply}"`),
       'the conversation shows the customer message and the saved reply');
-    t.ok(inboxPage.includes('No reply needed — take it off my list') && inboxPage.includes(`action="${api}/no-reply"`),
-      'the owner can dismiss the conversation from the open pane');
+    t.ok(/data-message-id="\d+"[\s\S]*?<\/li>\s*<li[^>]*data-dismiss-last[\s\S]*?No reply needed/.test(inboxPage)
+      && inboxPage.includes(`action="${api}/no-reply"`),
+      'the owner can dismiss the conversation from right under its last message');
+    const orderThread = await html(orderPath);
+    t.ok(orderThread.includes('data-dismiss-last') && orderThread.includes('name="from" value="order"'),
+      'and from the order page as well');
 
     if (process.env.ASSUBKI_E2E_CHROME) {
       await checkBrowser(t, process.env.ASSUBKI_E2E_CHROME, orderPath, inboxPath, savedReply);
@@ -219,6 +223,17 @@ export default async function () {
     const delayed = await admin(`${api}/no-reply`, { through: current.last_message_id });
     t.ok(delayed.location.includes('stale=1') && !(await last()).owner_dismissed_at,
       'replaying the old dismissal leaves the returned conversation in the queue');
+
+    /* From the order page: back to the order, off the list, and the button gone. */
+    const fromOrder = await admin(`${api}/no-reply`, { through: (await last()).last_message_id, from: 'order' });
+    const orderAfter = await html(fromOrder.location);
+    t.ok(fromOrder.status === 303 && fromOrder.location.startsWith(`/admin/orders/${order.ref}?noreply=1`)
+      && (await last()).owner_dismissed_at > 0, 'dismissing on the order page takes it off the list and stays on the order');
+    t.ok(visibleText(orderAfter).includes('Taken off your list') && !orderAfter.includes('data-dismiss-last'),
+      'saying so, with the button gone');
+    await write(order, 'Actually, one last thing.');
+    t.ok((await html(orderPath)).includes('data-dismiss-last') && !(await last()).owner_dismissed_at,
+      'and a new message brings it back');
 
     await admin(`${api}/confirm`, { postage: '3.95' });
     const confirmed = primary(await html(orderPath));

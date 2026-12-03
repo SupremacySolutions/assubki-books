@@ -176,17 +176,10 @@ const stale = params.get('stale') === '1';
               channelNote={replyChannelNote(order.telegram_chat_id, order.email)}
               readCursor={order.read_cursor_customer}
               note={conversationNote}
+              dismiss={mayDismiss ? { action: `${api}/no-reply`, hidden: { view, ...(q ? { q } : {}) } } : null}
             />
 
             {stale && <p class="mt-3 text-sm text-[#6b4f0e]" role="status">The conversation has changed. Review the latest message before taking it off your list.</p>}
-            {mayDismiss && (
-              <form method="post" action={`${api}/no-reply`} class="mt-2">
-                <input type="hidden" name="through" value={lastMessage?.id} />
-                <input type="hidden" name="view" value={view} />
-                {q && <input type="hidden" name="q" value={q} />}
-                <button type="submit" class="min-h-11 cursor-pointer text-left text-sm text-[var(--color-ink-soft)] underline underline-offset-2 hover:text-[var(--color-navy)]">No reply needed — take it off my list</button>
-              </form>
-            )}
           </div>
         </>
       ) : (

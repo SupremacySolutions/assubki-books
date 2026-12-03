@@ -54,7 +54,7 @@ export default async function () {
   t.ok(Boolean(olderReservation.ref), 'created a reservation without a shipment');
 
   const search = encodeURIComponent(contact.email);
-  const needs = await html(`/admin/orders?bucket=needs&q=${search}`);
+  const needs = await html(`/admin/orders?bucket=needs&include=on&q=${search}`);
   t.ok([requested, awaiting, paidA, paidB, collecting].every(({ ref }) => row(needs, ref))
     && [complete, onway, reserved, olderReservation].every(({ ref }) => !row(needs, ref)),
     'Needs you shows only orders to confirm, awaiting payment or ready to go');
@@ -79,11 +79,16 @@ export default async function () {
   t.ok(!row(phoneMiss, paidA.ref), 'a different phone number does not match');
   t.ok(!row(await html('/admin/orders?q=fixture%2050%25_'), paidA.ref), 'search treats percent and underscore as literal characters');
 
-  const including = await html(`/admin/orders?q=${search}`);
+  const including = await html(`/admin/orders?include=on&q=${search}`);
+  const byDefault = await html(`/admin/orders?q=${search}`);
   const excluding = await html(`/admin/orders?include=off&q=${search}`);
   t.ok([reserved, olderReservation].every(({ ref }) => row(including, ref) && !row(excluding, ref))
     && count(excluding, 'reserved') === 0,
     'Include reservations off removes reservations from both rows and counts');
+  t.ok([reserved, olderReservation].every(({ ref }) => !row(byDefault, ref))
+    && /name="include" value="on"(?![^>]*checked)/.test(byDefault)
+    && /name="include" value="on"[^>]*checked/.test(including),
+    'the list starts with reservations left out and the box unticked; ticking it brings them in');
   const legacyReserved = await html(`/admin/orders?kind=reservations&q=${search}`);
   t.ok(row(legacyReserved, reserved.ref) && !row(legacyReserved, requested.ref), 'the old reservations address still works');
   const legacyPaid = await html(`/admin/orders?status=paid&q=${search}`);

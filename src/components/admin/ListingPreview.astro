@@ -41,7 +41,7 @@ const items = [
 ] as const;
 ---
 
-<aside class="listing-preview grid gap-3 grid-cols-2 xl:grid-cols-1 items-start min-w-0" aria-label="Shop preview and readiness">
+<aside class="listing-preview grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 items-start min-w-0" aria-label="Shop preview and readiness">
   <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4 min-w-0">
     <h2 class="mb-3 font-semibold">In the shop</h2>
     <div data-listing-preview data-off={card.sale_percent ?? 0} data-choices={Boolean(card.choice_name && card.choice_count)}

@@ -75,6 +75,13 @@ interface Props {
   /** One line above the thread: whether they are up to date. */
   note?: string | null;
   /**
+   * Owner only: "No reply needed", shown under the customer's last message
+   * when it is the owner's turn. Posts `through` (that message's id) and any
+   * hidden fields to `action`; a newer message makes it stale, and the
+   * endpoint refuses it.
+   */
+  dismiss?: { action: string; hidden?: Record<string, string> } | null;
+  /**
    * Fill the column rather than capping at a fixed height.
    *
    * The portal now gives the conversation a pane of its own, which wants the
@@ -91,6 +98,7 @@ const {
   action,
   hidden = {},
   open,
+  dismiss = null,
   canAttach = false,
   imagesUsed = 0,
   maxImages = IMAGES_PER_ORDER,
@@ -105,6 +113,10 @@ const {
   note = null,
   fill = false,
 } = Astro.props as Props;
+
+/* The message "No reply needed" sits under: the last one, and only if it is theirs. */
+const lastMessage = messages.at(-1);
+const dismissible = side === 'owner' && dismiss && lastMessage?.sender === 'customer' ? lastMessage : null;
 
 /*
  * The list's classes, in one place.
@@ -297,6 +309,23 @@ const ours = (m: Message) => m.sender === side;
                 </p>
               </div>
             </li>
+            {dismissible && m.id === dismissible.id && dismiss && (
+              <li class="flex justify-start -mt-1.5" data-dismiss-last>
+                <form method="post" action={dismiss.action}>
+                  <input type="hidden" name="through" value={m.id} />
+                  {Object.entries(dismiss.hidden ?? {}).map(([name, value]) => (
+                    <input type="hidden" name={name} value={value} />
+                  ))}
+                  <button
+                    type="submit"
+                    class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-2 text-[13px] text-[var(--color-ink-soft)] hover:text-[var(--color-navy)] hover:bg-[var(--color-paper)]"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    No reply needed
+                  </button>
+                </form>
+              </li>
+            )}
             </>
           ))}
         </ol>

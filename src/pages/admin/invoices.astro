@@ -98,7 +98,7 @@ const isCurrent = month === currentMonth();
     </p>
   ) : (
     <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-x-auto relative" tabindex="0" role="region" aria-label="Invoices">
-      <table class="w-full min-w-[34rem] text-[14px] border-collapse">
+      <table class="w-full min-w-[36rem] text-[14px] border-collapse">
         <thead>
           <tr class="text-left border-b border-[var(--color-rule)] text-[#626a79]">
             <th class="px-4 py-2.5 font-medium">Invoice</th>
@@ -114,7 +114,7 @@ const isCurrent = month === currentMonth();
             return (
               <tr class="border-b border-[var(--color-rule-soft)] last:border-0">
                 <td class="px-4 py-2.5">
-                  <a href={`/admin/orders/${r.ref}/invoice`} class="inline-flex min-h-11 items-center text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums">{r.ref}</a>
+                  <a href={`/admin/orders/${r.ref}/invoice`} class="inline-flex min-h-11 items-center whitespace-nowrap text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums">{r.ref}</a>
                 </td>
                 <td class="px-4 py-2.5 whitespace-nowrap">{invoiceDate(r.confirmed_at)}</td>
                 <td class="px-4 py-2.5">{r.customer_name}</td>

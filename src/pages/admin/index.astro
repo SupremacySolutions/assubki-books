@@ -374,14 +374,16 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
           {d.bestSellers.length > 0 ? (
             <div class="overflow-x-auto">
               <table class="w-full border-collapse text-[13.5px]">
-                <thead><tr class="text-left text-[12px] text-[var(--color-ink-soft)]"><th class="font-medium pb-1.5">Book</th>{traffic && <th class="font-medium pb-1.5 text-right">Views</th>}<th class="font-medium pb-1.5 text-right">Sold</th><th class="font-medium pb-1.5 text-right">Left</th></tr></thead>
+                {/* Each figure gets its own fixed, padded column, so on a phone
+                    the numbers and their headings cannot run into each other. */}
+                <thead><tr class="text-left text-[12px] text-[var(--color-ink-soft)]"><th class="font-medium pb-1.5 pr-2">Book</th>{traffic && <th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3.5rem]">Views</th>}<th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3rem]">Sold</th><th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3rem]">Left</th></tr></thead>
                 <tbody>
                   {d.bestSellers.map((b) => (
                     <tr class="border-t border-[var(--color-rule-faint)]">
-                      <td class="py-2 pr-2">{b.bookId ? <a href={`/admin/books/${b.bookId}`}>{b.title}</a> : b.title}</td>
-                      {traffic && <td class="text-right text-[var(--color-ink-soft)] tabular-nums">{b.bookId ? views[b.bookId] ?? 0 : '–'}</td>}
-                      <td class="text-right font-semibold tabular-nums">{b.qty}</td>
-                      <td class:list={['text-right tabular-nums pl-2', b.left !== null && b.left <= 2 ? 'text-[var(--color-outstock)] font-semibold' : 'text-[var(--color-ink-soft)]']}>{b.left ?? '–'}</td>
+                      <td class="py-2 pr-2 break-words [overflow-wrap:anywhere]">{b.bookId ? <a href={`/admin/books/${b.bookId}`}>{b.title}</a> : b.title}</td>
+                      {traffic && <td class="py-2 pl-3 text-right text-[var(--color-ink-soft)] tabular-nums whitespace-nowrap">{b.bookId ? views[b.bookId] ?? 0 : '–'}</td>}
+                      <td class="py-2 pl-3 text-right font-semibold tabular-nums whitespace-nowrap">{b.qty}</td>
+                      <td class:list={['py-2 pl-3 text-right tabular-nums whitespace-nowrap', b.left !== null && b.left <= 2 ? 'text-[var(--color-outstock)] font-semibold' : 'text-[var(--color-ink-soft)]']}>{b.left ?? '–'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -444,7 +446,7 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
               <li class="min-w-0 border-t border-[var(--color-rule-faint)] pt-2">
                 {group.map((b) => (
                   <p class="flex items-baseline justify-between gap-3">
-                    <a href={`/admin/books/${b.id}`} class="min-w-0 truncate">{b.title}{b.native && <span class="ar ml-1.5 text-[var(--color-ink-soft)]" lang="ar">{b.native}</span>}</a>
+                    <a href={`/admin/books/${b.id}`} class="min-w-0 break-words [overflow-wrap:anywhere]">{b.title}{b.native && <span class="ar block w-fit max-w-full text-[var(--color-ink-soft)]" lang="ar">{b.native}</span>}</a>
                     <span class="shrink-0 truncate max-w-[45%] text-[12px] text-[var(--color-ink-soft)]">{[b.publisher, (b.volumes ?? 1) > 1 ? `${b.volumes} vols` : null].filter(Boolean).join(' · ') || 'no publisher'}</span>
                   </p>
                 ))}

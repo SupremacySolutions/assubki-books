@@ -15,9 +15,14 @@ const selected = requestedBucket && Object.hasOwn(ORDER_BUCKET_LABELS, requested
 const q = (params.get('q') ?? '').trim().slice(0, 200);
 const reservationsOnly = params.get('kind') === 'reservations';
 const include = params.getAll('include').at(-1);
-const kind = include === 'off' ? 'without-reservations'
-  : reservationsOnly ? 'reservation'
-  : status && !selected && include !== 'on' ? 'shop' : 'all';
+/*
+ * Reservations are left out unless asked for: the box starts unticked, and
+ * ticking it (include=on) brings them in. "Reservations only" still shows
+ * nothing else.
+ */
+const kind = reservationsOnly ? 'reservation'
+  : include === 'on' ? 'all'
+  : status && !selected ? 'shop' : 'without-reservations';
 const includesReservations = kind === 'all' || kind === 'reservation';
 const bucket = selected ?? (status || reservationsOnly || q ? null : 'needs');
 
@@ -35,7 +40,7 @@ const filterHref = (key: Bucket) => {
   const next = new URLSearchParams({ bucket: key });
   if (q) next.set('q', q);
   if (kind === 'reservation') next.set('kind', 'reservations');
-  if (!includesReservations) next.set('include', 'off');
+  if (kind === 'all') next.set('include', 'on');
   return `/admin/orders?${next}`;
 };
 const now = Math.floor(Date.now() / 1000);
