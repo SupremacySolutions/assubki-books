@@ -9113,6 +9113,35 @@ async function reviews() {
   t.ok(!all.includes('noindex') && (await html('/sitemap.xml')).includes('/reviews</loc>'), 'the reviews page is open to search engines and in the sitemap');
   t.ok(!all.includes('"aggregateRating"'), 'without claiming shop stars, which Google does not allow for a shop\'s own reviews');
 
+  // Where a review was written from, in its corner, and a way to read it in another language.
+  const oSa = await placeOrder((await makeBook({ stock: '2', price: '3.00' })).id, 'delivery');
+  await db(`UPDATE orders SET address_country = 'SA' WHERE ref = '${oSa.ref}'`);
+  await admin(`/api/admin/orders/${oSa.ref}/confirm`, { postage: '3.95' });
+  for (const st of ['paid', 'dispatched', 'completed']) await admin(`/api/admin/orders/${oSa.ref}/status`, { status: st, tracking: 'AB123456789GB' });
+  await fetch(`${SITE}/api/orders/shop-review`, {
+    method: 'POST', redirect: 'manual', headers: { ...ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ ref: oSa.ref, t: oSa.token, rating: '5', name: 'Aisha K.', anonymous: '0', body: 'Arrived well packed in Jeddah.' }).toString(),
+  });
+  const sa = await one(`SELECT s.id, s.country FROM shop_reviews s JOIN orders o ON o.id = s.order_id WHERE o.ref = '${oSa.ref}'`);
+  t.ok(sa.country === 'SA', 'a review keeps the country its order went to', JSON.stringify(sa));
+  t.ok((await one(`SELECT s.country FROM shop_reviews s JOIN orders o ON o.id = s.order_id WHERE o.ref = '${o2.ref}'`)).country === 'GB',
+    'and a collection counts as the UK');
+  t.ok((await one(`SELECT country FROM reviews WHERE book_id = ${book.id}`)).country === null,
+    'the book star given with an anonymous review carries no country');
+  await db(`UPDATE shop_reviews SET country = 'MY' WHERE id = ${id}`);
+  await admin('/api/admin/reviews/update', { kind: 'shop', id: String(sa.id), action: 'publish' });
+  const placed = await html('/reviews');
+  const shownCountries = [...placed.matchAll(/data-review-country><span aria-hidden="true">[^<]*<\/span>([^<]+)</g)].map((m) => m[1]);
+  t.ok(shownCountries.includes('Saudi Arabia') && !shownCountries.includes('Malaysia'),
+    'the reviews page shows a named review\'s country, and never an anonymous one\'s', shownCountries.join(', '));
+  t.ok(placed.includes('translate.google.com/?sl=auto') && placed.includes(encodeURIComponent('Arrived well packed in Jeddah.'))
+    && /data-review-text[^>]*>Arrived well packed in Jeddah\.</.test(placed),
+    'with a Translate link carrying the review\'s words');
+  t.ok(/data-review-country><span aria-hidden="true">[^<]*<\/span>Malaysia</.test(await html('/admin/reviews')), 'the owner still sees where an anonymous review came from');
+  t.ok(/with the country your order went to/.test(visibleText(await html('/privacy'))), 'and the privacy page says so');
+  await db(`UPDATE shop_reviews SET country = NULL WHERE id = ${id}`);
+  await admin('/api/admin/reviews/update', { kind: 'shop', id: String(sa.id), action: 'hide' });
+
   const bookPage = await html(`/book/${slug}`);
   const ld = [...bookPage.matchAll(/<script[^>]*application\/ld\+json[^>]*>(.*?)<\/script>/gs)].map((m) => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
   const product = ld.flat().find((x) => x && x.aggregateRating);

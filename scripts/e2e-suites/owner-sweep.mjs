@@ -10,7 +10,7 @@ export const name = 'owner-sweep';
  * disposable route run-e2e adds, against the same local database.
  */
 export default async function ownerSweepSuite() {
-  const t = suite('38. Owner notifications from the sweep');
+  const t = suite('42. Owner notifications from the sweep');
   const token = await (await fetch(`${SITE}/e2e-owner`)).text();
   const sweep = async (now) => {
     const res = await fetch(`${SITE}/e2e-owner-sweep${now ? `?now=${encodeURIComponent(now)}` : ''}`, {
@@ -27,7 +27,7 @@ export default async function ownerSweepSuite() {
             VALUES ('https://fcm.googleapis.com/fcm/send/e2e-owner-sweep',
                     'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
                     'BTBZMqHH6r4Tts7J_aSIgg', 'e2e phone')`);
-  await db(`DELETE FROM settings WHERE key IN ('owner_push_prefs', 'owner_push_held', 'summary_sent_on', 'owner_push_last_problem')`);
+  await db(`DELETE FROM settings WHERE key IN ('owner_push_prefs', 'owner_push_held', 'summary_sent_on', 'owner_push_problems')`);
 
   t.ok((await fetch(`${SITE}/e2e-owner-sweep`, { method: 'POST', headers: ORIGIN })).status === 403,
     'the test route refuses anyone without the run token');
@@ -65,5 +65,5 @@ export default async function ownerSweepSuite() {
   t.ok((await sweep('2026-12-04T09:00:00Z')).summary === false, 'and is sent once a day, not every sweep');
 
   await db(`DELETE FROM owner_push_subscriptions WHERE label = 'e2e phone'`);
-  await db(`DELETE FROM settings WHERE key IN ('owner_push_held', 'summary_sent_on', 'owner_push_last_problem')`);
+  await db(`DELETE FROM settings WHERE key IN ('owner_push_held', 'summary_sent_on', 'owner_push_problems')`);
 }

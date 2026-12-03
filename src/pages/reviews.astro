@@ -13,6 +13,8 @@
  * and claiming them is against its rules. Book pages carry the book stars.
  */
 import Base from '../layouts/Base.astro';
+import ReviewCountry from '../components/ReviewCountry.astro';
+import ReviewTranslate from '../components/ReviewTranslate.astro';
 import Stars from '../components/Stars.astro';
 import { SITE } from '../lib/format';
 import {
@@ -124,17 +126,20 @@ const chip = 'inline-flex items-center gap-1.5 min-h-[38px] rounded-full border 
     ) : (
       <ul class="mt-5 grid gap-3">
         {shown.map((r) => (
-          <li class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-            <div class="flex items-center justify-between gap-3">
+          <li class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]" data-review>
+            <div class="flex items-start justify-between gap-3">
               <span class="flex items-center gap-2"><Stars rating={r.rating} size={15} /><span class="text-[13px] text-[var(--color-ink-faint)]">{RATING_WORDS[r.rating]}</span></span>
-              <span class="text-[12.5px] text-[var(--color-ink-faint)]">{month(r.published_at ?? r.created_at)}</span>
+              <span class="flex flex-col items-end gap-0.5 text-right">
+                {!r.anonymous && <ReviewCountry code={r.country} />}
+                <span class="text-[12.5px] text-[var(--color-ink-faint)]">{month(r.published_at ?? r.created_at)}</span>
+              </span>
             </div>
             {tagsOf(r).length > 0 && (
               <div class="mt-2 flex flex-wrap gap-1.5">
                 {tagsOf(r).map((t) => <span class="px-2.5 py-0.5 rounded-full bg-[var(--color-wash-soft)] text-[var(--color-navy)] text-[12.5px]">{tagLabel(t)}</span>)}
               </div>
             )}
-            {r.body && <p class="mt-2.5 text-[15px] text-[var(--color-ink)] leading-relaxed whitespace-pre-line">{r.body}</p>}
+            {r.body && <p class="mt-2.5 text-[15px] text-[var(--color-ink)] leading-relaxed whitespace-pre-line" data-review-text>{r.body}</p>}
             <p class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--color-ink-soft)]">
               {!r.anonymous && <b class="font-semibold text-[var(--color-ink)]">{shownName(r)}</b>}
               <span class="inline-flex items-center gap-1 text-[var(--color-instock)]">
@@ -142,6 +147,7 @@ const chip = 'inline-flex items-center gap-1.5 min-h-[38px] rounded-full border 
                 Verified customer
               </span>
               {r.books > 0 && <span class="text-[var(--color-ink-faint)]">· {r.books} {r.books === 1 ? 'book' : 'books'}</span>}
+              {r.body && <ReviewTranslate text={r.body} class="ml-auto -my-2" />}
             </p>
             {r.reply && (
               <div class="mt-3 ml-3 pl-3 border-l-2 border-[var(--color-wash)]">

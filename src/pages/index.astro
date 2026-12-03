@@ -19,6 +19,8 @@ import { classmark } from '../lib/classmarks';
 import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY , jsonForScript } from '../lib/format';
 import { publishedShopReviews, shopSummary, shownName } from '../lib/shop-reviews';
 import Stars from '../components/Stars.astro';
+import ReviewCountry from '../components/ReviewCountry.astro';
+import ReviewTranslate from '../components/ReviewTranslate.astro';
 
 /*
  * What goes under the hero, in the order the owner set on the portal's Front
@@ -326,10 +328,11 @@ const drifting = pretty.slice(0, 14);
       </p>
       <ul class="mt-4 -mx-5 px-5 scroll-px-5 md:mx-0 md:px-0 md:scroll-px-0 flex gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory pb-2">
         {quotes.map((q) => (
-          <li class="snap-start shrink-0 w-[78%] max-w-[300px] md:w-[300px] p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-col">
-            <Stars rating={q.rating} size={13} />
-            <p class="mt-2 flex-1 text-[14.5px] text-[var(--color-ink)] leading-relaxed line-clamp-4">“{q.body}”</p>
+          <li class="snap-start shrink-0 w-[78%] max-w-[300px] md:w-[300px] p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-col" data-review>
+            <span class="flex items-center justify-between gap-2"><Stars rating={q.rating} size={13} />{!q.anonymous && <ReviewCountry code={q.country} />}</span>
+            <p class="mt-2 flex-1 text-[14.5px] text-[var(--color-ink)] leading-relaxed line-clamp-4 before:content-['“'] after:content-['”']" data-review-text>{q.body}</p>
             <p class="mt-3 text-[13px] text-[var(--color-ink-soft)]">{!q.anonymous && <><b class="font-semibold text-[var(--color-ink)]">{shownName(q)}</b> · </>}<span class="text-[var(--color-instock)]">Verified customer</span></p>
+            {q.body && <ReviewTranslate text={q.body} class="self-start -mb-2" />}
           </li>
         ))}
       </ul>

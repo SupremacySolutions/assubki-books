@@ -1,0 +1,13 @@
+---
+/** The country a review was written from, as a flag and a name. Empty when unknown. */
+import { countryLabel } from '../lib/country';
+
+interface Props { code: string | null | undefined; class?: string }
+const { code, class: extra } = Astro.props;
+const label = countryLabel(code);
+---
+{label && (
+  <span class:list={['inline-flex items-center gap-1 text-[12.5px] text-[var(--color-ink-faint)] whitespace-nowrap', extra]} data-review-country>
+    <span aria-hidden="true">{label.flag}</span>{label.name}
+  </span>
+)}

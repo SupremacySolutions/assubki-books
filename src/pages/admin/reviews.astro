@@ -1,6 +1,8 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import Stars from '../../components/Stars.astro';
+import ReviewCountry from '../../components/ReviewCountry.astro';
+import ReviewTranslate from '../../components/ReviewTranslate.astro';
 import { forgetCatalogueVersion } from '../../lib/read-cache';
 import { readForm } from '../../lib/request-body';
 import { INVITE_BATCH, INVITE_TRIES, REPLY_MAX, adminReviews, cleanText, inviteStats } from '../../lib/reviews';
@@ -157,7 +159,7 @@ const doneSaid: Record<string, string> = {
   ) : (
     <ul class="grid gap-3">
       {reviews.map((r) => (
-        <li id={`s${r.id}`} data-low={r.rating <= 3 ? '' : undefined} class:list={[
+        <li id={`s${r.id}`} data-review data-low={r.rating <= 3 ? '' : undefined} class:list={[
           'scroll-mt-24 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4',
           r.status === 'pending' && 'border-l-4 border-l-[#d9a23a]',
         ]}>
@@ -173,6 +175,7 @@ const doneSaid: Record<string, string> = {
             <Stars rating={r.rating} />
             <span class="text-[13.5px] text-[var(--color-ink-soft)]">{RATING_WORDS[r.rating]}</span>
             {r.order_ref && <a href={`/admin/orders/${r.order_ref}`} class="inline-flex min-h-11 items-center text-[14px] font-medium text-[var(--color-navy)] hover:underline underline-offset-2">{r.order_ref}</a>}
+            <ReviewCountry code={r.country} class="ml-auto" />
           </div>
           {tagsOf(r).length > 0 && (
             <div class="mt-2 flex flex-wrap gap-1.5">
@@ -180,7 +183,7 @@ const doneSaid: Record<string, string> = {
             </div>
           )}
           {r.body
-            ? <p class="mt-2 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line max-w-3xl">{r.body}</p>
+            ? <><p class="mt-2 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed whitespace-pre-line max-w-3xl" data-review-text>{r.body}</p><ReviewTranslate text={r.body} class="-mb-2" /></>
             : <p class="mt-2 text-[13.5px] italic text-[#626a79]">No comment.</p>}
           <p class="mt-1.5 text-[13px] text-[#626a79]">
             {r.anonymous ? <>Posted anonymously{r.customer_name ? <> · from {r.customer_name}</> : ''}</> : <>As {r.author_name}{r.customer_name && r.customer_name !== r.author_name ? <> ({r.customer_name})</> : ''}</>}
@@ -242,12 +245,14 @@ const doneSaid: Record<string, string> = {
       <p class="mb-3 text-[14px] text-[var(--color-ink-soft)] max-w-2xl leading-relaxed">Star ratings of single books. Ones given with an order review are published and hidden with it; these are here to check or remove one on its own.</p>
       <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
         {bookReviews.map((r) => (
-          <li id={`r${r.id}`} class="p-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <li id={`r${r.id}`} class="p-4 flex flex-wrap items-center gap-x-3 gap-y-2" data-review>
             <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#626a79]">{r.status === 'pending' ? 'Waiting' : r.status === 'published' ? 'Published' : 'Hidden'}</span>
             <Stars rating={r.rating} />
             <a href={`/book/${r.slug}#reviews`} class="inline-flex min-h-11 items-center text-[14.5px] font-medium text-[var(--color-navy)] hover:underline underline-offset-2">{r.title}</a>
             <span class="text-[13px] text-[#626a79]">{r.author_name} · {when(r.created_at)}{r.order_ref && ` · ${r.order_ref}`}</span>
-            {r.body && <p class="basis-full text-[14px] text-[var(--color-ink-soft)] whitespace-pre-line">{r.body}</p>}
+            <ReviewCountry code={r.country} />
+            {r.body && <p class="basis-full text-[14px] text-[var(--color-ink-soft)] whitespace-pre-line" data-review-text>{r.body}</p>}
+            {r.body && <ReviewTranslate text={r.body} class="basis-full -my-2" />}
             <span class="ml-auto flex flex-wrap gap-2">
               {(['publish', 'hide', 'delete'] as const).filter((a) => !(a === 'publish' && r.status === 'published') && !(a === 'hide' && r.status === 'hidden')).map((a) => (
                 <form method="post" action="/api/admin/reviews/update" data-confirm={a === 'delete' ? 'Delete this book review for good?' : undefined}>

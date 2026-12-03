@@ -132,6 +132,7 @@ const star = 'M12 2.6l2.85 6.03 6.6.8-4.88 4.53 1.27 6.54L12 17.2l-5.84 3.3 1.27
             <span class="sr-only">Name to show</span>
             <input name="name" value={name} maxlength={NAME_MAX} class="field" autocomplete="off" />
           </label>
+          <p class="sr-named mt-2 text-[13px] text-[var(--color-ink-faint)]">Shown with the country your order went to, or the UK for a collection.</p>
           <p class="sr-anon mt-2 text-[13px] text-[var(--color-ink-faint)]">Shown as “{ANONYMOUS_NAME}”. Only the shop sees who wrote it.</p>
         </fieldset>
 
@@ -279,6 +280,7 @@ const star = 'M12 2.6l2.85 6.03 6.6.8-4.88 4.53 1.27 6.54L12 17.2l-5.84 3.3 1.27
   }
   .sr-seg input:focus-visible + span { outline: 2px solid var(--color-navy); outline-offset: 2px; }
   .sr-form:has(input[name='anonymous'][value='1']:checked) .sr-name,
+  .sr-form:has(input[name='anonymous'][value='1']:checked) .sr-named,
   .sr-form:has(input[name='anonymous'][value='0']:checked) .sr-anon { display: none; }
 
   .sr-chip {
