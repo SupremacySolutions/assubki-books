@@ -1,154 +1,244 @@
 ---
+import { env } from 'cloudflare:workers';
 import Admin from '../../../layouts/Admin.astro';
 import { listShipments } from '../../../lib/shipments';
 import { whenText } from '../../../lib/incoming';
+import { readForm } from '../../../lib/request-body';
+import { STUCK_AFTER, stuckNotices } from '../../../lib/shipment-notify';
+import { shipmentStage, stageAction, type Stage } from '../../../lib/shipment-stage';
+
+if (Astro.request.method === 'POST') {
+  if (Astro.request.headers.get('origin') !== Astro.url.origin) {
+    return new Response('Not authorised.', { status: 403 });
+  }
+  const form = await readForm(Astro.request);
+  const id = Number(form?.get('retry'));
+  if (!Number.isSafeInteger(id) || id < 1) return new Response('Bad shipment', { status: 400 });
+
+  // Keep the sweeper's existing delivery limits and leases. Bring failed
+  // notices forward to its next run, leaving sends already in progress alone.
+  const result = await env.DB.prepare(
+    `UPDATE shipment_notices
+        SET next_attempt_at = unixepoch()
+      WHERE shipment_id = ? AND sent_at IS NULL AND attempts >= ?
+        AND lease_until <= unixepoch() AND next_attempt_at > unixepoch()
+        AND EXISTS (SELECT 1 FROM orders o
+                     WHERE o.id = order_id AND o.status IN ('requested','awaiting_payment'))
+        AND NOT EXISTS (SELECT 1 FROM order_items oi
+                         WHERE oi.order_id = shipment_notices.order_id AND oi.from_incoming = 1)`,
+  ).bind(id, STUCK_AFTER).run();
+  return Astro.redirect(`/admin/shipments?retry=${result.meta.changes ? 'queued' : 'unchanged'}`, 303);
+}
 
 const shipments = await listShipments();
+const stages: { id: Stage; label: string }[] = [
+  { id: 'draft', label: 'Being written' },
+  { id: 'open', label: 'Open for reservations' },
+  { id: 'arrived', label: 'Arrived' },
+  { id: 'spares_listed', label: 'Spare copies on sale' },
+];
 
-const LABEL: Record<string, { text: string; chip: string; edge: string }> = {
-  draft: {
-    text: 'Being written',
-    chip: 'bg-[var(--color-paper)] text-[var(--color-ink-faint)]',
-    edge: 'border-l-[var(--color-rule)]',
-  },
-  open: {
-    text: 'Open for reservations',
-    chip: 'bg-[var(--color-instock)]/10 text-[var(--color-instock)]',
-    edge: 'border-l-[var(--color-instock)]',
-  },
-  arrived: {
-    text: 'Arrived',
-    chip: 'bg-[var(--color-navy)]/10 text-[var(--color-navy)]',
-    edge: 'border-l-[var(--color-navy)]',
-  },
-  closed: {
-    text: 'Hidden from customers',
-    chip: 'bg-[var(--color-paper)] text-[var(--color-ink-faint)]',
-    edge: 'border-l-transparent',
-  },
-};
+const [receipts, reservations, allocated, notices] = await env.DB.batch([
+  // Once a spare title leaves the shipment, the receipts still link it to the box.
+  env.DB.prepare(
+    `SELECT d.shipment_id AS id, SUM(di.qty) AS copies,
+            COUNT(DISTINCT CASE WHEN di.qty > 0 THEN di.book_id END) AS titles,
+            MAX(b.shipment_id IS NULL AND b.status = 'live' AND b.deleted_at IS NULL) AS listed,
+            MAX(b.shipment_id IS NULL AND b.status = 'draft' AND b.deleted_at IS NULL) AS awaitingListing
+       FROM deliveries d JOIN delivery_items di ON di.delivery_id = d.id
+       JOIN books b ON b.id = di.book_id
+      WHERE d.applied_at IS NOT NULL AND d.shipment_id IS NOT NULL
+      GROUP BY d.shipment_id`,
+  ),
+  env.DB.prepare(
+    `SELECT b.shipment_id AS id,
+            COUNT(DISTINCT CASE WHEN oi.from_incoming = 1 AND o.created_at >= unixepoch() - 7 * 86400
+                                THEN o.id END) AS thisWeek
+       FROM books b JOIN order_items oi ON oi.book_id = b.id
+       JOIN orders o ON o.id = oi.order_id
+      WHERE b.shipment_id IS NOT NULL AND o.status NOT IN ('cancelled','expired')
+      GROUP BY b.shipment_id`,
+  ),
+  env.DB.prepare(
+    `SELECT d.shipment_id AS id, SUM(a.qty) AS reserved
+       FROM deliveries d JOIN delivery_allocations a ON a.delivery_id = d.id
+      WHERE d.applied_at IS NOT NULL AND d.shipment_id IS NOT NULL
+      GROUP BY d.shipment_id`,
+  ),
+  env.DB.prepare(
+    `SELECT n.shipment_id AS id, COUNT(*) AS total, COUNT(n.sent_at) AS told
+       FROM shipment_notices n JOIN orders o ON o.id = n.order_id
+      WHERE n.shipment_id IS NOT NULL AND (n.sent_at IS NOT NULL OR (
+        o.status IN ('requested','awaiting_payment') AND NOT EXISTS (
+          SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.from_incoming = 1
+        )
+      ))
+      GROUP BY n.shipment_id`,
+  ),
+]);
+const receiptById = new Map((receipts.results as {
+  id: number; copies: number; titles: number; listed: number; awaitingListing: number;
+}[]).map((r) => [r.id, r]));
+const reservationById = new Map((reservations.results as { id: number; thisWeek: number }[]).map((r) => [r.id, r]));
+const allocatedById = new Map((allocated.results as { id: number; reserved: number }[]).map((r) => [r.id, r.reserved]));
+const noticeById = new Map((notices.results as { id: number; total: number; told: number }[]).map((r) => [r.id, r]));
 
-/*
- * What each shipment is waiting for, said on the card.
- *
- * The list used to print the same four counts for every row whatever state it
- * was in, so the one that needed the owner today looked exactly like the one
- * that was finished in June. Each card now leads with its own answer, and a
- * draft with holes in it says so in the colour that means "you".
- *
- * A stuck notice belongs here rather than only inside the shipment: it is a
- * customer holding copies the shop cannot reach, and nobody opens a shipment
- * page for weeks at a time.
- */
-const cards = shipments.map((s) => {
+const cards = await Promise.all(shipments.map(async (s) => {
+  const receipt = receiptById.get(s.id);
+  const reservation = reservationById.get(s.id);
+  const notice = noticeById.get(s.id);
+  const problem = s.stuck > 0 ? await stuckNotices(env.DB, s.id) : null;
+  const needsRetry = Boolean(problem?.orders);
+  const stage = shipmentStage({
+    status: s.status === 'closed' ? 'arrived' : s.status,
+    spareCopies: s.spare,
+    sparesListed: Boolean(receipt?.listed && !receipt.awaitingListing),
+  });
+  const finished = !needsRetry && (s.status === 'closed' || (
+    s.status === 'arrived' && !s.copies && !s.spare && !receipt?.awaitingListing && notice?.told === notice?.total
+  ));
+  const action = stageAction(stage, needsRetry);
+  const href = `/admin/shipments/${s.id}`;
   const when = whenText(s.incoming_vague, s.incoming_month);
   const arrivedOn = s.arrived_at
-    ? new Date(s.arrived_at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
+    ? new Date(s.arrived_at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })
     : null;
+  const titleCount = Math.max(s.items, receipt?.titles ?? 0);
+  const facts = [`${titleCount} ${titleCount === 1 ? 'title' : 'titles'}`];
+  let stats: { label: string; value: number | string }[];
+  let next = href;
+  let label: string = action.label;
 
-  const facts: string[] = [`${s.items} ${s.items === 1 ? 'title' : 'titles'}`];
-  let call: { text: string; urgent: boolean } | null = null;
-  let edge = LABEL[s.status]?.edge ?? '';
-
-  if (s.status === 'draft') {
-    if (s.holes > 0) {
-      facts.push(
-        `${s.holes} still ${s.holes === 1 ? 'needs' : 'need'} a price or a count`,
-        'cannot open until they are filled in',
-      );
-      call = { text: 'Needs you →', urgent: true };
-      edge = 'border-l-[var(--color-outstock)]';
-    } else if (s.items > 0) {
-      facts.push('ready to open for reservations');
-      call = { text: 'Open →', urgent: false };
-    } else {
-      facts.push('nothing on it yet');
-    }
-  } else if (s.status === 'open') {
+  if (stage === 'draft') {
+    facts.unshift('Being written');
+    stats = [
+      { label: 'Titles', value: s.items },
+      { label: 'Need a price or count', value: s.holes },
+      { label: 'Ready to open', value: s.items - s.holes },
+    ];
+  } else if (stage === 'open') {
+    if (when) facts.unshift(`Expected ${when}`);
     facts.push(`${s.copies} ${s.copies === 1 ? 'copy' : 'copies'}`);
-    if (s.claimed > 0)
-      facts.push(
-        `${s.claimed} reserved by ${s.orders_waiting} ${s.orders_waiting === 1 ? 'order' : 'orders'}`,
-      );
-    if (when) facts.push(`expected ${when}`);
-    call = { text: 'Open →', urgent: false };
-  } else if (s.status === 'arrived') {
-    if (s.stuck > 0) {
-      facts.push(
-        `${s.stuck} ${s.stuck === 1 ? 'customer' : 'customers'} not yet reachable, their copies stay reserved`,
-      );
-      edge = 'border-l-[var(--color-outstock)]';
-      call = { text: 'Needs you →', urgent: true };
-    }
-    if (s.copies > 0)
-      facts.push(`${s.copies} ${s.copies === 1 ? 'copy' : 'copies'} still to come`);
-    if (s.spare > 0) facts.push(`${s.spare} spare ${s.spare === 1 ? 'copy' : 'copies'} not listed`);
-    if (!call) call = { text: 'Open →', urgent: false };
+    stats = [
+      { label: 'Reserved copies', value: s.claimed },
+      { label: 'Customers waiting', value: s.orders_waiting },
+      { label: 'Not reserved yet', value: Math.max(0, s.copies - s.claimed) },
+      { label: 'Reservations this week', value: `+${reservation?.thisWeek ?? 0}` },
+    ];
+    if (s.copies > 0) next = `${href}/receive`;
+    else if (!needsRetry) label = 'Open';
   } else {
-    facts.push('everything kept in Listings and the reservations queue');
+    if (arrivedOn) facts.unshift(`Arrived ${arrivedOn}`);
+    if (receipt) facts.push(`${receipt.copies} ${receipt.copies === 1 ? 'copy received' : 'copies received'}`);
+    stats = [
+      { label: 'Reserved copies', value: allocatedById.get(s.id) ?? 0 },
+      { label: 'Customers told', value: notice ? `${notice.told} of ${notice.total}` : '0' },
+      { label: 'Spare copies to list', value: s.spare },
+      { label: 'Still to come', value: s.copies },
+    ];
+    if (s.copies > 0 && s.status === 'arrived') {
+      next = `${href}/receive`;
+      if (!needsRetry) label = 'Record the delivery';
+    } else if (s.spare > 0) {
+      next = `${href}?filter=unclaimed`;
+    } else if (!needsRetry) {
+      label = receipt?.awaitingListing ? 'Finish the listings' : 'Open';
+      if (receipt?.awaitingListing) next = '/admin/books?filter=draft';
+    }
   }
 
-  return {
-    ...s,
-    when,
-    arrivedOn,
-    facts,
-    call,
-    edge,
-    claimedPct: s.copies > 0 ? Math.round((s.claimed / s.copies) * 100) : 0,
-  };
-});
+  return { ...s, stage, finished, problem, needsRetry, action, href, next, label, facts, stats };
+}));
+const active = cards.filter((s) => !s.finished).sort((a, b) => Number(b.needsRetry) - Number(a.needsRetry));
+const earlier = cards.filter((s) => s.finished);
+const retry = Astro.url.searchParams.get('retry');
 ---
 
-<Admin title="Shipments" sub="A box of books, from the supplier's list to the shelf">
-  <a href="/admin/shipments/new" class="btn btn-primary !py-2.5">Paste a new shipment</a>
+<Admin title="Shipments" showHeading={false}>
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="font-[family-name:var(--font-display)] text-[28px] font-semibold md:text-[32px]">Shipments</h1>
+    <a href="/admin/shipments/new" class="btn btn-primary min-h-11">+ Paste a new shipment</a>
+  </div>
 
-  {cards.length === 0 ? (
-    <p class="mt-6 text-[15px] text-[var(--color-ink-soft)] leading-relaxed max-w-[46rem]">
-      Nothing here yet. Paste the list your supplier sends and it will be read into rows you can
-      check over before anybody sees them.
+  {retry && (
+    <p role="status" class="mb-4 rounded-[var(--radius-field)] bg-[#e2efe6] p-3 text-sm text-[#24563a]">
+      {retry === 'queued' ? 'The emails are queued for the next retry.' : 'The email queue is already up to date.'}
     </p>
-  ) : (
-    <ul class="mt-6 grid gap-2.5">
-      {cards.map((s) => (
-        <li>
-          <a
-            href={`/admin/shipments/${s.id}`}
-            class:list={[
-              'block bg-white border border-[var(--color-rule-soft)] border-l-[3px] rounded-[10px] px-4 py-3.5 hover:border-[var(--color-navy)] transition-colors',
-              s.edge,
-              s.status === 'closed' ? 'opacity-70' : '',
-            ]}
-          >
-            <div class="flex flex-wrap items-baseline gap-2.5">
-              <span class="text-[16px] font-medium">{s.title}</span>
-              <span class:list={['text-[12px] font-medium px-2.5 py-1 rounded-[var(--radius-pill)]', LABEL[s.status]?.chip]}>
-                {s.status === 'arrived' && s.arrivedOn
-                  ? `Arrived ${s.arrivedOn}`
-                  : (LABEL[s.status]?.text ?? s.status)}
-              </span>
-              {s.call && (
-                <span
-                  class:list={[
-                    'ml-auto text-[13.5px] font-medium',
-                    s.call.urgent ? 'text-[var(--color-outstock)]' : 'text-[var(--color-navy)]',
-                  ]}
-                >
-                  {s.call.text}
-                </span>
-              )}
+  )}
+
+  {cards.length === 0 && (
+    <p class="text-[15px] text-[#626a79]">Nothing here yet. Paste your supplier’s list to start a shipment.</p>
+  )}
+
+  <div class="grid gap-4">
+    {active.map((s) => {
+      const current = stages.findIndex((stage) => stage.id === s.stage);
+      return (
+        <section data-shipment={s.id} class:list={[
+          'min-w-0 space-y-4 rounded-[var(--radius-panel)] border border-l-4 bg-white p-4 sm:p-5',
+          s.needsRetry ? 'border-[#e7b9a3] border-l-[#b42318]' :
+            s.stage === 'draft' ? 'border-[var(--color-rule-soft)] border-l-[#d9a23a]' :
+            s.stage === 'spares_listed' ? 'border-[var(--color-rule-soft)] border-l-[#2f6b46]' :
+            'border-[var(--color-rule-soft)] border-l-[var(--color-navy)]',
+        ]}>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="break-words font-[family-name:var(--font-display)] text-xl font-semibold">
+                <a href={s.href} class="inline-flex min-h-11 items-center hover:underline">{s.title}</a>
+              </h2>
+              <p class="mt-1 text-sm text-[#626a79]">{s.facts.join(' · ')}</p>
             </div>
-            <p class="mt-1.5 text-[13.5px] text-[var(--color-ink-soft)]">{s.facts.join(' · ')}</p>
-            {/* While anything is still coming, not only before the first box:
-                a part-arrived shipment still has copies being claimed. */}
-            {s.copies > 0 && (
-              <span class="mt-2.5 block h-1.5 rounded-[var(--radius-pill)] bg-[var(--color-rule-faint)] overflow-hidden">
-                <span class="block h-full bg-[var(--color-brass)]" style={`width:${s.claimedPct}%`}></span>
-              </span>
+            {s.needsRetry ? (
+              <form method="post" action="/admin/shipments">
+                <button type="submit" name="retry" value={s.id} class="btn min-h-11 bg-[#b42318] !text-white hover:bg-[#9a1c12]">{s.label}</button>
+              </form>
+            ) : (
+              <a href={s.next} class:list={['btn min-h-11', s.action.tone === 'plain' || s.label === 'Open' ? 'btn-ghost' : 'btn-primary']}>{s.label}</a>
             )}
-          </a>
-        </li>
-      ))}
-    </ul>
+          </div>
+          <ol aria-label="Where this shipment is" class="grid grid-cols-4 gap-2">
+            {stages.map(({ label }, i) => (
+              <li aria-current={i === current ? 'step' : undefined} class="flex min-w-0 flex-col gap-1.5">
+                <span aria-hidden="true" class:list={[
+                  'h-1.5 rounded-full',
+                  i < current ? 'bg-[#2f6b46]' : i === current ? 'bg-[var(--color-navy)]' : 'bg-[var(--color-rule-soft)]',
+                ]}></span>
+                <span class:list={['text-xs leading-snug sm:text-sm', i <= current ? 'font-semibold' : 'text-[#626a79]']}>{label}</span>
+              </li>
+            ))}
+          </ol>
+          <dl class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {s.stats.map(({ label, value }) => (
+              <div class="rounded-[var(--radius-field)] bg-[var(--color-paper)] px-3 py-2">
+                <dt class="text-xs text-[#626a79]">{label}</dt>
+                <dd class="text-xl font-semibold tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {s.needsRetry && s.problem && (
+            <p class="break-words rounded-[var(--radius-field)] bg-[#fbe4dd] p-3 text-sm text-[#9a1c12]">
+              <strong>Overdue.</strong> {s.problem.orders} {s.problem.orders === 1 ? 'customer has' : 'customers have'} yet to hear that their books arrived. Their copies stay reserved.
+              {s.problem.lastError && ` Last error: ${s.problem.lastError}.`}
+            </p>
+          )}
+        </section>
+      );
+    })}
+  </div>
+
+  {earlier.length > 0 && (
+    <details class="mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4">
+      <summary class="min-h-11 cursor-pointer py-3 text-sm text-[#626a79]">Earlier shipments · {earlier.length}</summary>
+      <ul class="divide-y divide-[var(--color-rule-soft)] pb-2">
+        {earlier.map((s) => (
+          <li class="flex flex-wrap items-center justify-between gap-x-3">
+            <a href={s.href} class="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-navy)]">{s.title}</a>
+            <span class="text-sm text-[#626a79]">
+              {s.status === 'closed' ? 'Hidden from customers' : stages.find(({ id }) => id === s.stage)?.label}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )}
 </Admin>
