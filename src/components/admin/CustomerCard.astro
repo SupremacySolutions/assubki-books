@@ -1,0 +1,48 @@
+---
+import type { AdminOrderRow } from '../../lib/admin-db';
+import { orderOrdinal } from '../../lib/order-progress';
+
+interface Props {
+  order: AdminOrderRow;
+  orderCount: number;
+}
+const { order, orderCount } = Astro.props;
+const collecting = order.fulfilment === 'collection';
+const telegram = order.telegram?.trim().match(/^(?:https?:\/\/t\.me\/|@)?([a-zA-Z][a-zA-Z0-9_]{4,31})$/)?.[1];
+const contacts = [
+  { label: 'Call', text: order.phone, href: order.phone ? `tel:${order.phone}` : null },
+  { label: 'Email', text: order.email, href: `mailto:${order.email}` },
+  { label: 'Telegram', text: order.telegram, href: telegram ? `https://t.me/${telegram}` : order.telegram_chat_id ? '#thread' : null },
+];
+---
+
+<section aria-labelledby="customer-heading" class="grid gap-2 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4 text-sm">
+  <h2 id="customer-heading" class="font-[family-name:var(--font-display)] text-lg font-semibold">Customer</h2>
+  <p class="font-medium break-words">{order.customer_name}</p>
+  <div class="flex flex-wrap gap-2">
+    {contacts.map(({ label, text, href }) => href && (
+      <a href={href} class="inline-flex min-h-11 min-w-0 max-w-full items-center rounded-lg bg-[var(--color-paper)] px-3 text-[var(--color-navy)] hover:underline lg:min-h-8 lg:bg-transparent lg:px-0">
+        <span class="lg:hidden">{label}</span>
+        <span class="hidden break-all lg:inline">{text || label}</span>
+      </a>
+    ))}
+  </div>
+  {order.telegram && !telegram && <p class="break-words text-[#626a79]">{order.telegram}</p>}
+  <div class="flex flex-wrap items-center gap-2 text-xs">
+    {orderCount > 1 && <span class="rounded-full bg-[#e2efe6] px-2 py-1 font-semibold text-[#24563a]">Returning · {orderOrdinal(orderCount)} order</span>}
+    <span class="text-[#626a79]">{order.telegram_chat_id ? 'Telegram connected' : 'Telegram not connected'}</span>
+  </div>
+  <div class="border-t border-[var(--color-rule-faint)] pt-2">
+    <p class="text-xs text-[#626a79]">{collecting ? 'Collecting' : 'Send to'}</p>
+    <p class="whitespace-pre-line break-words">{collecting ? 'Collecting in person.' : order.address}</p>
+  </div>
+  {order.payment_preference && (
+    <p class="text-xs text-[#626a79]">Asked to pay by <strong class="text-[var(--color-ink)]">{order.payment_preference === 'cash' ? 'cash in person' : 'bank transfer'}</strong></p>
+  )}
+  {order.notes && (
+    <p class="whitespace-pre-line break-words border-t border-[var(--color-rule-faint)] pt-2 text-[var(--color-ink-soft)]">
+      <strong class="text-[var(--color-ink)]">Their note</strong><br />{order.notes}
+    </p>
+  )}
+  <slot />
+</section>
