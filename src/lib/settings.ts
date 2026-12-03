@@ -79,7 +79,10 @@ export type SettingKey =
   | 'home_layout'
   // The owner's saved replies for order conversations: one per paragraph,
   // an optional short label before a "|". Read by lib/messages.
-  | 'quick_replies';
+  | 'quick_replies'
+  // The account the owner last sent payment details for. The confirm step
+  // opens on it, so the usual account is the one already chosen.
+  | 'payment_last_account';
 
 export async function getSetting(key: SettingKey, fallback = ''): Promise<string> {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
@@ -172,6 +175,42 @@ export function composeMessage(chosen: { place?: string | null; payment?: string
     .join('\n\n');
 }
 
+/**
+ * Which way of paying the box opens on.
+ *
+ * Cash for a cash order. Otherwise the account the owner used last time: the
+ * first slot is not necessarily the usual one, and opening on it meant a
+ * confirmation could go out with the wrong bank details from a card that did
+ * not show which account was chosen. Before anything has been remembered, the
+ * account in the most recent confirmation is used, so the habit carries over.
+ */
+export async function openingPayment(
+  options: MessagePart[],
+  cashPayment = false,
+): Promise<MessagePart | undefined> {
+  if (cashPayment) return options.find((o) => o.slot === CASH_SLOT);
+  const accounts = options.filter((o) => o.slot !== CASH_SLOT);
+  if (accounts.length <= 1) return accounts[0];
+
+  const remembered = (await getSetting('payment_last_account')).trim();
+  const known = accounts.find((o) => o.slot === remembered);
+  if (known) return known;
+
+  const last = await env.DB.prepare(
+    `SELECT payment_message FROM orders
+      WHERE confirmed_at IS NOT NULL AND cash_payment = 0 AND payment_message IS NOT NULL
+      ORDER BY confirmed_at DESC LIMIT 1`,
+  ).first<{ payment_message: string }>();
+  const sent = last?.payment_message ?? '';
+  return accounts.find((o) => sent.includes(o.body)) ?? accounts[0];
+}
+
+/** Remember the account just used, for the next order's opening choice. */
+export async function rememberPaymentAccount(slot: string): Promise<void> {
+  if (!PAYMENT_ACCOUNTS.some((a) => a.slot === slot)) return;
+  await setSetting('payment_last_account', slot);
+}
+
 /** What the box opens on before the owner touches it. */
 export async function defaultMessage(fulfilment: string, cashPayment = false): Promise<string> {
   const [options, places] = await Promise.all([
@@ -181,9 +220,7 @@ export async function defaultMessage(fulfilment: string, cashPayment = false): P
 
   // A cash order must never open with bank details in the box - that is the
   // contradiction this whole feature exists to prevent.
-  const payment = cashPayment
-    ? options.find((o) => o.slot === CASH_SLOT)
-    : options.find((o) => o.slot !== CASH_SLOT);
+  const payment = await openingPayment(options, cashPayment);
 
   return composeMessage({ place: places[0]?.body, payment: payment?.body });
 }

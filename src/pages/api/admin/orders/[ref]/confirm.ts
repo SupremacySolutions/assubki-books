@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { getOrderByRef, getOrderItems } from '../../../../../lib/admin-db';
-import { defaultMessage } from '../../../../../lib/settings';
+import { defaultMessage, rememberPaymentAccount } from '../../../../../lib/settings';
 import { notifyOrderConfirmed } from '../../../../../lib/notify';
 import { forgetDashboard } from '../../../../../lib/dashboard';
 import { readForm } from '../../../../../lib/request-body';
@@ -103,6 +103,14 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       status: 302,
       headers: { Location: `/admin/orders/${ref}?e=nosend` },
     });
+  }
+
+  // The account picked on the order page opens the next order too. Only a
+  // bank account is remembered; cash is the order's own state, not a habit.
+  if (!cashPayment) {
+    await rememberPaymentAccount(String(form.get('payment_slot') ?? '')).catch((err) =>
+      console.error('[confirm] could not remember the account', err),
+    );
   }
 
   const via = [sent.telegram && 'telegram', sent.email && 'email'].filter(Boolean).join('+');

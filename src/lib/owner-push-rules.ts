@@ -32,7 +32,10 @@ export const DEFAULT_PREFS: OwnerPrefs = {
   kinds: { new_order: true, message: true, payment_proof: true, hold_ending: true, customer_problem: true, summary: true },
   quietFrom: '22:00',
   quietTo: '07:00',
-  muteTelegram: true,
+  // Off unless the owner chooses it. On by default, turning phone
+  // notifications on quietly stopped the Telegram new-order alert the owner
+  // relies on - nothing on the switch to the phone said Telegram would go.
+  muteTelegram: false,
   summaryReviews: true,
   summaryOutOfStock: false,
 };
