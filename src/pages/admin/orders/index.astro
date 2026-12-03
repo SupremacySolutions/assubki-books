@@ -194,7 +194,8 @@ const skipped = params.get('skipped');
                     <button class={classes} type="button" data-confirm-order aria-expanded="false"
                       aria-controls={`confirm-${ref}`} hidden>Confirm</button>
                     <form id={`confirm-${ref}`} class="mt-2 grid gap-2 text-left"
-                      method="post" action={`/api/admin/orders/${ref}/confirm`}>
+                      method="post" action={`/api/admin/orders/${ref}/confirm`}
+                      data-confirm={`Send the confirmation for ${ref} to ${o.customer_name}?\n\n${o.payment_message ? 'The message written on the order goes with it.' : o.cash_payment ? 'They pay in cash.' : quickAccount ? `They pay into ${quickAccount}.` : ''}`}>
                       <label class="grid gap-1 text-xs">
                         Postage (£)
                         <input class="field min-h-11 w-full" name="postage" type="number" min="0" step="0.01" required
@@ -212,7 +213,10 @@ const skipped = params.get('skipped');
                     </form>
                   </>
                 ) : action.endpoint ? (
-                  <form method="post" action={`/api/admin/orders/${ref}/${action.endpoint}`}>
+                  <form method="post" action={`/api/admin/orders/${ref}/${action.endpoint}`}
+                    data-confirm={action.endpoint === 'confirm'
+                      ? `Send the confirmation for ${ref} to ${o.customer_name}?`
+                      : `${actionLabel} - ${ref} for ${o.customer_name}?\n\nThe customer is told.`}>
                     {action.endpoint === 'status' && <input type="hidden" name="status" value={actionStatus} />}
                     {action.endpoint === 'confirm' && o.payment_message && <input type="hidden" name="payment_message" value={o.payment_message} />}
                     {actionStatus === 'dispatched' && <>
@@ -434,6 +438,8 @@ const skipped = params.get('skipped');
     });
     post.addEventListener('click', async () => {
       if (post.disabled) return;
+      const count = selected().length;
+      if (!confirm(`Mark ${count} ${count === 1 ? 'order' : 'orders'} as posted?\n\nEach customer is told their books are on the way.`)) return;
       post.disabled = true;
       clear.disabled = true;
       all.disabled = true;
