@@ -4399,7 +4399,9 @@ async function integrity() {
   const existingEditor = await html(`/admin/books/${cx.id}`);
   t.ok(!/id="s-photos"[^>]*border-dashed/.test(existingEditor),
     'photos are never locked on an existing listing');
-  t.ok((existingEditor.match(/href="#s-/g) ?? []).length >= 6,
+  const sectionMenu = existingEditor.match(/<nav[^>]*aria-label="Sections of this listing"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  t.ok(['book', 'price', 'photos', 'description', 'shelves', 'channel', 'sold']
+    .every((id) => sectionMenu.includes(`href="#${id}"`)),
     'and an existing listing keeps its jump nav of same-page anchors');
 
   /*
@@ -8036,8 +8038,8 @@ async function bulkEdits() {
   t.ok(page.includes('form="bulkForm"'), 'and the row checkboxes belong to it by association');
   // The toolbar cannot be inside the list: a nested form is discarded by the
   // browser and the row controls start posting the bulk action instead.
-  const listStart = page.indexOf('<ul');
-  t.ok(page.indexOf('id="bulkForm"') < listStart, 'with the form outside the list, never nested in it');
+  const listStart = page.search(/<ul[^>]*class="listing-grid\b/);
+  t.ok(listStart >= 0 && page.indexOf('id="bulkForm"') < listStart, 'with the form outside the list, never nested in it');
   t.ok(page.includes('id="bulkDelete"'), 'the toolbar offers Delete');
   t.ok(!/name="action" value="(publish|archive|stock-set|price-percent)"/.test(page),
     'and offers none of the ten actions that were taken out');
