@@ -30,10 +30,11 @@ test('front-page descriptions explain empty rows and unavailable stock', () => {
     hidingItself: true,
   });
   assert.deepEqual(describeSection('shelf:9', { total: 12, out: 2 }), {
-    now: '12 books · 2 out of stock are left out',
+    now: '12 books in stock · 2 out of stock shown after them',
     hidingItself: false,
   });
-  assert.equal(describeSection('shelf:9', { total: 0, out: 2 }).hidingItself, true);
+  assert.equal(describeSection('shelf:9', { total: 0, out: 2 }).hidingItself, false);
+  assert.equal(describeSection('shelf:9', { total: 0, out: 0 }).hidingItself, true);
   assert.equal(describeSection('new', { total: 0 }).hidingItself, true);
   assert.equal(describeSection('shelves', { total: 1 }).now, 'The index of 1 shelf');
 });

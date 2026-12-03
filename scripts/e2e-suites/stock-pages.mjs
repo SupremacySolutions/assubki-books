@@ -44,7 +44,7 @@ export default async function () {
   t.ok(added.status === 303, 'a shelf can still be added through the layout form');
   const front = await html('/admin/front-page');
   t.ok(visibleText(front).includes('Hiding itself: nothing on the way'), 'a dormant arrivals row explains why');
-  t.ok(visibleText(front).includes('1 book · 1 out of stock is left out'), 'a shelf row states its stock mix');
+  t.ok(visibleText(front).includes('1 book in stock · 1 out of stock shown after them'), 'a shelf row states its stock mix');
   t.ok(front.includes('role="switch"') && front.includes('aria-label="Show Arriving soon"')
     && front.includes('aria-label="Preview of the front page"') && front.includes('data-undo'),
   'the front page offers named switches, a preview and Undo');

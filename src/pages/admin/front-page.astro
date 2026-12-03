@@ -44,7 +44,8 @@ const layout = await Promise.all(parseLayout(raw || null, shelves).map(async (se
     ...section,
     label: shelf.name,
     ...describeSection(section.id, { total: inStock, out: total - inStock }),
-    preview: books.filter((book) => book.available > 0),
+    // The same books, in the same order, as the public row shows.
+    preview: books,
     isShelf: true,
   };
 }));

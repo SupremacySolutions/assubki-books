@@ -132,7 +132,15 @@ export function describeSection(
       ? { now: `${books} on the way`, hidingItself: false }
       : { now: 'Hiding itself: nothing on the way', hidingItself: true };
   }
-  return total > 0
-    ? { now: `${books}${out > 0 ? ` · ${out} out of stock ${out === 1 ? 'is' : 'are'} left out` : ''}`, hidingItself: false }
-    : { now: 'Hiding itself: nothing in stock on this shelf', hidingItself: true };
+  /*
+   * A shelf row on the public page lists in-stock books first and fills the
+   * rest with ones that are out of stock (listBooks' order), and only hides
+   * itself when the shelf has no books at all - so that is what this says.
+   */
+  if (total > 0) {
+    return { now: `${books} in stock${out > 0 ? ` · ${out} out of stock shown after them` : ''}`, hidingItself: false };
+  }
+  return out > 0
+    ? { now: `Nothing in stock: shows ${out} out of stock`, hidingItself: false }
+    : { now: 'Hiding itself: no books on this shelf', hidingItself: true };
 }
