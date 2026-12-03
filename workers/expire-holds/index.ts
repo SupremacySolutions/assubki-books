@@ -31,6 +31,7 @@ import { SITE } from '../../src/lib/format';
 import { syncChannelStock } from '../../src/lib/publish';
 import { pullSearchConsole } from '../../src/lib/search-console';
 import { ownerSweep } from '../../src/lib/owner-sweep';
+import { runSaleSchedule } from '../../src/lib/sale-schedule';
 
 interface Env {
   DB: D1Database;
@@ -63,6 +64,12 @@ async function portalPasses(env: Env): Promise<void> {
     return { day, stored };
   });
   if (gsc) console.log(`pulled ${gsc.stored} Google search(es) for ${gsc.day}`);
+
+  // Sales with their own start and end dates.
+  const sales = await stage('sale dates', () => runSaleSchedule(env.DB));
+  if (sales && (sales.ended || sales.started)) {
+    console.log(`sales: ${sales.ended} ended on their date, ${sales.started} started on theirs`);
+  }
 
   // The owner's phone: held notifications, holds about to run out, problems
   // customers would notice, and the eight o'clock summary.
