@@ -19,6 +19,7 @@
 
 import { lineTotal } from './multibuy';
 import { env } from 'cloudflare:workers';
+import { pushToOwner, telegramMutedFor } from './owner-push';
 import type { CreatedOrder } from './orders';
 import { price, SITE } from './format';
 import {
@@ -265,7 +266,19 @@ export async function notifyOrderPlaced(input: PlacedInput): Promise<void> {
    * Telegram answers that customer - it is the alert the owner is most likely
    * to answer, and it used to bounce back as "I could not tell which order".
    */
-  const telegramOwner = ownerChatId && botConfigured()
+  /*
+   * The owner's phone, if they turned notifications on. While it is taking
+   * them, they may ask for the Telegram new-order alert to be skipped so the
+   * same order does not arrive twice; message alerts stay on Telegram, where
+   * replying answers the customer.
+   */
+  const books = input.order.items.reduce((n, item) => n + item.qty, 0);
+  const ownerPush = pushToOwner('new_order', {
+    title: 'New order to confirm',
+    body: `${input.name} · ${books} ${books === 1 ? 'book' : 'books'} · ${price(input.order.subtotalPence)} · ${input.fulfilment === 'collection' ? 'to collect' : 'to post'}`,
+    url: `/admin/orders/${input.order.ref}`,
+  });
+  const telegramOwner = ownerChatId && botConfigured() && !(await telegramMutedFor('new_order'))
     ? sendMessageId(
         ownerChatId,
         [
@@ -286,6 +299,7 @@ export async function notifyOrderPlaced(input: PlacedInput): Promise<void> {
     deliver({ to: ownerAddress(), replyTo: input.email, ...ownerPlaced(input) }),
     telegramOwner,
     telegramCustomer,
+    ownerPush,
   ]);
   for (const r of results) {
     if (r.status === 'rejected') console.error('[notify] placed channel failed', r.reason);
@@ -1279,6 +1293,15 @@ async function tellOwner(input: {
   const ownerChatId = (await getSetting('owner_telegram_chat_id')).trim();
 
   const line = preview(input.body, input.hasImage);
+
+  // The owner's phone too, when it has notifications on. Never instead of
+  // Telegram or email: a push service taking a message says nothing about
+  // whether a phone showed it.
+  await pushToOwner('message', {
+    title: `Message from ${input.name}`,
+    body: `“${line.slice(0, 120)}”`,
+    url: `/admin/orders/${input.ref}#thread`,
+  });
 
   /*
    * Telegram, then email if it did not go.

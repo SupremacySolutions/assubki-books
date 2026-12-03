@@ -30,6 +30,7 @@ import { drainPreorderMail } from '../../src/lib/preorder-mail';
 import { SITE } from '../../src/lib/format';
 import { syncChannelStock } from '../../src/lib/publish';
 import { pullSearchConsole } from '../../src/lib/search-console';
+import { ownerSweep } from '../../src/lib/owner-sweep';
 
 interface Env {
   DB: D1Database;
@@ -44,8 +45,8 @@ interface Env {
 
 /*
  * The portal's own passes, run by the timer and by the manual trigger alike:
- * the daily Search Console pull for now, and the owner's phone notifications
- * as they arrive. Each guards itself, so running it every quarter-hour is the
+ * the daily Search Console pull and the owner's phone notifications. Each
+ * guards itself, so running it every quarter-hour is the
  * point rather than a cost.
  */
 async function portalPasses(env: Env): Promise<void> {
@@ -62,6 +63,16 @@ async function portalPasses(env: Env): Promise<void> {
     return { day, stored };
   });
   if (gsc) console.log(`pulled ${gsc.stored} Google search(es) for ${gsc.day}`);
+
+  // The owner's phone: held notifications, holds about to run out, problems
+  // customers would notice, and the eight o'clock summary.
+  const owner = await stage('owner notifications', () => ownerSweep(env.DB));
+  if (owner && (owner.flushed || owner.holdsWarned || owner.problems || owner.summary)) {
+    console.log(
+      `owner: ${owner.flushed} held sent, ${owner.holdsWarned} hold(s) warned, ` +
+        `${owner.problems} problem(s) told${owner.summary ? ', morning summary sent' : ''}`,
+    );
+  }
 }
 
 /**

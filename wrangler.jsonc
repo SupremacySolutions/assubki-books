@@ -22,7 +22,7 @@
   // key pair, which every browser is given when it subscribes; the private half
   // is set with `wrangler secret put VAPID_PRIVATE_KEY`. Changing this key
   // orphans every existing subscription, so rotate both together, deliberately.
-  "VAPID_PUBLIC_KEY": "BJ9vaC50tAy053i_QVYlAnIXZ_2Jj19V1-ayYTQJdqmoYvAvxAQV1PyrFY5hMzQiPZN6J7NONNnjB4US2zZDBCg",
+  "VAPID_PUBLIC_KEY": "BJh3mbbl3AoEddErtTV2QR7zOfzDREuKxOfvmxVsrkTmAFl28pSP-JPikQs7HaBT6s8LTIjZOolBR0mxg-wqLqE",
   "VAPID_SUBJECT": "https://assubkibooks.co.uk"
 },
 

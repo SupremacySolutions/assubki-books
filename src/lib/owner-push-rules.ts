@@ -22,6 +22,8 @@ export interface OwnerPrefs {
   quietTo: string;
   /** While a phone has notifications on, skip the same alerts on Telegram. */
   muteTelegram: boolean;
+  /** Add reviews waiting to be published to the morning summary. */
+  summaryReviews: boolean;
   /** Add "books that ran out yesterday" to the morning summary. */
   summaryOutOfStock: boolean;
 }
@@ -31,6 +33,7 @@ export const DEFAULT_PREFS: OwnerPrefs = {
   quietFrom: '22:00',
   quietTo: '07:00',
   muteTelegram: true,
+  summaryReviews: true,
   summaryOutOfStock: false,
 };
 
@@ -53,6 +56,7 @@ export function parsePrefs(raw: string | null | undefined): OwnerPrefs {
     quietFrom: typeof stored.quietFrom === 'string' && TIME.test(stored.quietFrom) ? stored.quietFrom : DEFAULT_PREFS.quietFrom,
     quietTo: typeof stored.quietTo === 'string' && TIME.test(stored.quietTo) ? stored.quietTo : DEFAULT_PREFS.quietTo,
     muteTelegram: typeof stored.muteTelegram === 'boolean' ? stored.muteTelegram : DEFAULT_PREFS.muteTelegram,
+    summaryReviews: typeof stored.summaryReviews === 'boolean' ? stored.summaryReviews : DEFAULT_PREFS.summaryReviews,
     summaryOutOfStock: typeof stored.summaryOutOfStock === 'boolean' ? stored.summaryOutOfStock : DEFAULT_PREFS.summaryOutOfStock,
   };
 }

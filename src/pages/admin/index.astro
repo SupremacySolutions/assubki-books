@@ -10,6 +10,8 @@ import { dashboardBanners } from '../../lib/warnings';
 import { trafficSummary } from '../../lib/traffic';
 import { SOURCE_LABEL } from '../../lib/traffic-source';
 import { searchConsoleSummary } from '../../lib/search-console';
+import { pushPromptDismissed } from '../../lib/owner-push';
+import { env } from 'cloudflare:workers';
 
 /*
  * The owner's dashboard: what needs them now, then how the shop is doing.
@@ -29,13 +31,16 @@ import { searchConsoleSummary } from '../../lib/search-console';
 const asked = Number(Astro.url.searchParams.get('d'));
 const days = asked === 7 || asked === 90 ? asked : 30;
 
-const [d, banners, traffic, gsc, twins] = await Promise.all([
+const [d, banners, traffic, gsc, twins, promptDismissed] = await Promise.all([
   dashboard(days),
   warningInput({ fresh: true }).then(dashboardBanners),
   trafficSummary(days),
   searchConsoleSummary(days),
   sharedTitleGroups(),
+  pushPromptDismissed().catch(() => true),
 ]);
+/* The public half of the push key, for the phone prompt below. */
+const pushKey = (env as unknown as { VAPID_PUBLIC_KEY?: string }).VAPID_PUBLIC_KEY ?? '';
 
 const boxes = needBoxes(d);
 const headline = needsHeadline(boxes);
@@ -186,6 +191,25 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
             <a href={b.href} class="font-medium text-[#7a2a0e] underline underline-offset-2">{b.action}</a>
           </div>
         ))}
+      </div>
+    )}
+
+    {/* Phone only, once. Hidden until the script has checked this browser
+        is not already taking notifications; "Not now" puts it away for good. */}
+    {!promptDismissed && pushKey && (
+      <div data-push-prompt data-key={pushKey} hidden class="md:hidden">
+        <div class="flex gap-3 items-start px-3.5 py-3 rounded-[10px] bg-[#eef1f7] border border-[#c3ccde] text-[13.5px] leading-snug">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#184485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0 mt-0.5"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0" /></svg>
+          <div class="flex-1">
+            <p class="font-semibold">Get new orders on this phone</p>
+            <p class="mt-0.5 mb-2 text-[#4a5568]" data-push-note aria-live="polite">Only orders, messages and real problems. You choose which.</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-push-on class="min-h-11 px-3.5 rounded-[8px] bg-[var(--color-navy)] text-white font-medium">Turn on</button>
+              <button type="button" data-push-dismiss class="min-h-11 px-3 text-[#4a5568]">Not now</button>
+              <a href="/admin/settings?s=notifications" class="inline-flex items-center min-h-11 px-1 text-[var(--color-navy)] underline underline-offset-2">Choose which</a>
+            </div>
+          </div>
+        </div>
       </div>
     )}
 
@@ -432,3 +456,7 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
     </section>
   </div>
 </Admin>
+
+<script>
+  import '../../scripts/owner-push.ts';
+</script>

@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { pushToOwner } from '../../../lib/owner-push';
 import { env } from 'cloudflare:workers';
 import {
   sendMessage,
@@ -376,6 +377,13 @@ export const POST: APIRoute = async ({ request }) => {
         .filter(Boolean)
         .join('\n'),
     );
+
+    // The owner's phone too, so a payment can be marked and packed the same day.
+    await pushToOwner('payment_proof', {
+      title: `Payment screenshot from ${bound.customer_name}`,
+      body: `${bound.ref} · ${price(due)} · mark it paid`,
+      url: `/admin/orders/${bound.ref}`,
+    });
 
     if (passed !== null) {
       // So the owner can answer the screenshot itself - "received, thank you"

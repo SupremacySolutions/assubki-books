@@ -39,3 +39,8 @@ test('the London date turns at London midnight', () => {
   assert.equal(londonDate(new Date('2026-07-01T23:30:00Z')), '2026-07-02');
   assert.equal(londonDate(new Date('2026-12-01T23:30:00Z')), '2026-12-01');
 });
+test('reviews are in the morning summary unless switched off', () => {
+  assert.equal(parsePrefs(null).summaryReviews, true);
+  assert.equal(parsePrefs('{"summaryReviews":false}').summaryReviews, false);
+  assert.equal(parsePrefs('{"summaryReviews":"no"}').summaryReviews, true);
+});
