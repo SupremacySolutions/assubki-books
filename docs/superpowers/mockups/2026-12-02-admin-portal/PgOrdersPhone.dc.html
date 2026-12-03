@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orders — phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 1300px; box-sizing: border-box; position: relative; overflow: hidden; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; display: flex; flex-direction: column">
+  <header style="background: #0e2a55; color: #ffffff; padding: 12px 16px; display: flex; align-items: center; gap: 10px">
+    <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 20px; font-weight: 600">Orders</h1>
+    <button type="button" aria-label="Search orders" style="margin-left: auto; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: rgba(255,255,255,0.1); color: #ffffff">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    </button>
+  </header>
+
+  <div role="tablist" aria-label="Order status" style="display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; background: #ffffff; border-bottom: 1px solid #e6e2d9">
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="6">
+      <a href="#" role="tab" aria-selected="{{ c.selected }}" style="{{ c.style }}"><span style="{{ c.dot }}"></span>{{ c.label }} {{ c.n }}</a>
+    </sc-for>
+  </div>
+
+  <ul style="list-style: none; margin: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1">
+    <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+      <li style="{{ r.card }}">
+        <a href="PgOrderPhone.dc.html" style="display: flex; flex-direction: column; gap: 4px; color: #101828; text-decoration: none">
+          <span style="display: flex; justify-content: space-between; gap: 10px; font-size: 15px"><strong style="font-weight: 600">{{ r.name }}</strong><span style="font-variant-numeric: tabular-nums">{{ r.total }}</span></span>
+          <span style="display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: #4a5568"><span>{{ r.books }}</span><span style="{{ r.waitStyle }}">{{ r.wait }}</span></span>
+        </a>
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px">
+          <span style="{{ r.pill }}">{{ r.status }}</span>
+          <button type="button" style="margin-left: auto; height: 44px; min-width: 120px; padding: 0 14px; border-radius: 10px; border: 0; background: #184485; color: #ffffff; font-size: 14px; font-weight: 500">{{ r.action }}</button>
+        </div>
+      </li>
+    </sc-for>
+  </ul>
+
+  <nav aria-label="Portal" style="position: sticky; bottom: 0; background: #ffffff; border-top: 1px solid #e6e2d9; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px 18px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="5">
+      <a href="#" style="{{ t.style }}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ t.icon }}"></path></svg>
+        <span>{{ t.label }}</span>
+      </a>
+    </sc-for>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var tone = {
+      red: { dot: '#b42318', pill: 'background: #fbe4dd; color: #9a1c12', card: 'box-shadow: inset 4px 0 0 #b42318; border: 1px solid #e7b9a3; background: #fdf3ef' },
+      amber: { dot: '#d9a23a', pill: 'background: #f6ecd2; color: #6b4f0e', card: 'box-shadow: inset 4px 0 0 #d9a23a; border: 1px solid #e6e2d9; background: #ffffff' },
+      blue: { dot: '#184485' }, green: { dot: '#2f6b46' }, grey: { dot: '#9aa1ad' }
+    };
+    var chips = [['Needs you', 10, 'red', true], ['To confirm', 3, 'red'], ['Payment', 3, 'amber'], ['To post', 4, 'amber'], ['Reserved', 5, 'blue'], ['Done', 212, 'grey']]
+      .map(function (c) {
+        var sel = !!c[3];
+        return { label: c[0], n: c[1], selected: sel ? 'true' : 'false', dot: 'width: 8px; height: 8px; border-radius: 50%; background: ' + tone[c[2]].dot,
+          style: 'flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; font-size: 14px; white-space: nowrap; text-decoration: none; ' + (sel ? 'background: #184485; color: #ffffff' : 'background: #f5f4f0; color: #101828') };
+      });
+    var rows = [
+      ['Ibrahim S.', '2 books · post', 'hold ran out', '£41.00', 'To confirm', 'red', 'Confirm', true],
+      ['Yusuf A.', '3 books · post', '4h left', '£58.50', 'To confirm', 'red', 'Confirm', true],
+      ['Amina D.', '1 book · collect', '41h left', '£12.00', 'To confirm', 'red', 'Confirm'],
+      ['Hafsa R.', '2 books · post', '4 days', '£72.00', 'Awaiting payment', 'amber', 'Mark paid'],
+      ['Zainab H.', '1 book · post', '4 days', '£24.00', 'Awaiting payment', 'amber', 'Mark paid'],
+      ['Bilal M.', '4 books · post', 'paid yesterday', '£96.40', 'To post', 'amber', 'Mark posted']
+    ].map(function (r) {
+      var t = tone[r[5]];
+      return { name: r[0], books: r[1], wait: r[2], total: r[3], status: r[4], action: r[6],
+        card: 'padding: 12px 14px 12px 16px; border-radius: 12px; ' + t.card,
+        pill: 'padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; ' + t.pill,
+        waitStyle: r[7] ? 'color: #9a1c12; font-weight: 500' : 'color: #626a79' };
+    });
+    var tab = 'display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; min-height: 48px; font-size: 11.5px; text-decoration: none; ';
+    var tabs = [
+      { label: 'Home', icon: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z' },
+      { label: 'Orders', icon: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6', active: true },
+      { label: 'Messages', icon: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z' },
+      { label: 'Listings', icon: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7' },
+      { label: 'More', icon: 'M4 6h16M4 12h16M4 18h16' }
+    ].map(function (t) { return Object.assign({}, t, { style: tab + (t.active ? 'color: #184485; font-weight: 600' : 'color: #4a5568') }); });
+    return { chips: chips, rows: rows, tabs: tabs };
+  }
+}
+</script>
+</body>
+</html>

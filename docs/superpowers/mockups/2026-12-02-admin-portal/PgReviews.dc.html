@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reviews — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0">
+    <div style="max-width: 1160px; margin: 0 auto; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 18px">
+      <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 30px; font-weight: 600">Reviews</h1>
+
+      <!-- One summary strip -->
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <div style="flex: 1 1 180px; padding: 14px 16px; border-radius: 12px; background: #ffffff; border: 1px solid #e6e2d9">
+          <p style="margin: 0; font-size: 13px; color: #4a5568">Average rating</p>
+          <p style="margin: 3px 0 0; font-size: 24px; font-weight: 600">4.8 <span style="font-size: 18px; color: #c8a24a" aria-hidden="true">★★★★★</span></p>
+          <p style="margin: 2px 0 0; font-size: 12.5px; color: #626a79">from 63 published · Google shows these stars</p>
+        </div>
+        <div style="flex: 1 1 180px; padding: 14px 16px; border-radius: 12px; background: #ffffff; border: 1px solid #e6e2d9">
+          <p style="margin: 0; font-size: 13px; color: #4a5568">This month</p>
+          <p style="margin: 3px 0 0; font-size: 24px; font-weight: 600">12 new</p>
+          <p style="margin: 2px 0 0; font-size: 12.5px; color: #626a79">1 in 4 asked leave one</p>
+        </div>
+        <div style="flex: 2 1 320px; padding: 14px 16px; border-radius: 12px; background: #ffffff; border: 1px solid #e6e2d9; display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+          <div style="flex: 1 1 180px">
+            <p style="margin: 0; font-size: 13px; color: #4a5568">Past customers not asked yet</p>
+            <p style="margin: 3px 0 0; font-size: 24px; font-weight: 600">58</p>
+            <p style="margin: 2px 0 0; font-size: 12.5px; color: #626a79">140 asked · 4 couldn’t be reached</p>
+          </div>
+          <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #184485; color: #ffffff; font-size: 14px; font-weight: 500">Ask the next 20</button>
+        </div>
+      </div>
+
+      <div role="tablist" aria-label="Show" style="display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 999px; background: #ffffff; border: 1px solid #e6e2d9; font-size: 13.5px">
+        <a href="#" role="tab" aria-selected="true" style="padding: 8px 14px; border-radius: 999px; background: #184485; color: #ffffff; text-decoration: none">Waiting 2</a>
+        <a href="#" role="tab" aria-selected="false" style="padding: 8px 14px; border-radius: 999px; color: #184485; text-decoration: none">Published 63</a>
+        <a href="#" role="tab" aria-selected="false" style="padding: 8px 14px; border-radius: 999px; color: #184485; text-decoration: none">Hidden 3</a>
+        <a href="#" role="tab" aria-selected="false" style="padding: 8px 14px; border-radius: 999px; color: #184485; text-decoration: none">Older book reviews</a>
+      </div>
+
+      <sc-for list="{{ reviews }}" as="r" hint-placeholder-count="2">
+        <article style="{{ r.card }}">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px">
+            <span role="img" aria-label="{{ r.stars }} out of 5 stars" style="font-size: 18px; color: #c8a24a; letter-spacing: 1px">{{ r.starText }}</span>
+            <strong style="font-size: 15px">{{ r.word }}</strong>
+            <span style="font-size: 13.5px; color: #4a5568">{{ r.who }} · <a href="#">{{ r.ref }}</a> · {{ r.when }}</span>
+          </div>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55">{{ r.text }}</p>
+          <p style="margin: 0; font-size: 13px; color: #4a5568">Books: {{ r.books }}</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <button type="button" style="height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: #184485; color: #ffffff; font-size: 13.5px; font-weight: 500">Publish</button>
+            <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #ddd9d1; background: #ffffff; font-size: 13.5px">Publish with a reply</button>
+            <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #ddd9d1; background: #ffffff; font-size: 13.5px">Hide</button>
+            <sc-if value="{{ r.hint }}" hint-placeholder-val="{{ false }}"><span style="margin-left: auto; font-size: 13px; color: #6b4f0e">{{ r.hint }}</span></sc-if>
+          </div>
+        </article>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z', listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01', shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16', front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5', reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'
+    };
+    var active = 'Reviews';
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge) {
+      var on = label === active;
+      return { label: label, icon: I[icon], badge: badge || null, current: on ? 'page' : 'false', style: item + (on ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var g = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: g, items: [mk('Dashboard', 'home'), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+    var words = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
+    var reviews = [
+      [5, 'Maryam K.', 'ASB-4790', '2 days ago', 'Beautifully packed and arrived the next day. The Riyāḍ al-Ṣāliḥīn is the exact edition our teacher asked for. JazakAllah khayr.', 'Riyāḍ al-Ṣāliḥīn ★5, Al-Adab al-Mufrad ★5', ''],
+      [2, 'Anonymous', 'ASB-4761', '5 days ago', 'Books were fine but it took a week to hear back after I sent the request.', 'Bulūgh al-Marām ★4', 'Low rating: a short public reply is worth adding']
+    ].map(function (r) {
+      var low = r[0] <= 3;
+      return { stars: r[0], starText: '★★★★★'.slice(0, r[0]) + '☆☆☆☆☆'.slice(0, 5 - r[0]), word: words[r[0]], who: r[1], ref: r[2], when: r[3], text: r[4], books: r[5], hint: r[6] || false,
+        card: 'background: #ffffff; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; ' + (low ? 'border: 1px solid #e6d3a6; box-shadow: inset 4px 0 0 #d9a23a' : 'border: 1px solid #e6e2d9') };
+    });
+    return { nav: nav, reviews: reviews };
+  }
+}
+</script>
+</body>
+</html>

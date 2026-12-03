@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit a listing — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;family=Noto+Naskh+Arabic:wght@500&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button,select{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 24px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+
+      <div>
+        <a href="PgListings.dc.html" style="font-size: 13.5px">← Listings</a>
+        <h1 style="margin: 6px 0 0; font-family: Spectral, Georgia, serif; font-size: 28px; font-weight: 600">Al-Adab al-Mufrad</h1>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+
+        <!-- Section menu -->
+        <nav aria-label="Sections of this listing" style="flex: 0 1 180px; display: flex; flex-direction: column; gap: 2px; font-size: 14px">
+          <sc-for list="{{ sections }}" as="s" hint-placeholder-count="7">
+            <a href="#{{ s.id }}" style="{{ s.style }}"><span style="{{ s.dot }}"></span>{{ s.label }}</a>
+          </sc-for>
+        </nav>
+
+        <!-- Form -->
+        <div style="flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+          <section id="book" aria-labelledby="h-book" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+            <h2 id="h-book" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">The book</h2>
+            <div style="display: flex; gap: 10px; align-items: flex-end">
+              <label style="flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">ISBN<input type="text" value="9781874263777" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+              <button type="button" style="height: 42px; padding: 0 16px; border-radius: 8px; border: 1px solid #184485; background: #ffffff; color: #184485; font-size: 14px; font-weight: 500">Fill in from ISBN</button>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">Title<input type="text" value="Al-Adab al-Mufrad" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">Arabic title<input type="text" lang="ar" dir="rtl" value="الأدب المفرد" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font-family: 'Noto Naskh Arabic', serif; font-size: 17px; color: #101828"></label>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">Author<input type="text" value="Imām al-Bukhārī" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">Publisher<input type="text" value="Dar al-Salam" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+            </div>
+            <button type="button" style="align-self: flex-start; padding: 0; border: 0; background: transparent; color: #184485; font-size: 13.5px">+ Urdu title, author in Arabic, number of volumes</button>
+          </section>
+
+          <section id="price" aria-labelledby="h-price" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+            <h2 id="h-price" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">Price and stock</h2>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end">
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568; width: 140px">Price (£)<input type="text" inputmode="decimal" value="18.50" style="height: 42px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+              <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: #4a5568">In stock
+                <div style="display: flex; align-items: center; gap: 6px">
+                  <button type="button" aria-label="One fewer" style="width: 42px; height: 42px; border-radius: 8px; border: 1px solid #ddd9d1; background: #ffffff; font-size: 18px">−</button>
+                  <input type="text" aria-label="Copies in stock" value="2" style="width: 56px; height: 42px; text-align: center; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px">
+                  <button type="button" aria-label="One more" style="width: 42px; height: 42px; border-radius: 8px; border: 1px solid #ddd9d1; background: #ffffff; font-size: 18px">+</button>
+                </div>
+              </div>
+              <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px">
+                <legend style="font-size: 13.5px; color: #4a5568; padding: 0; margin-bottom: 4px">Who can see it</legend>
+                <div style="display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: #f5f4f0; font-size: 13.5px">
+                  <label style="display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px; background: #2f6b46; color: #ffffff"><input type="radio" name="vis" checked style="position: absolute; opacity: 0; width: 1px; height: 1px">On sale</label>
+                  <label style="display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px; color: #4a5568"><input type="radio" name="vis" style="position: absolute; opacity: 0; width: 1px; height: 1px">Draft</label>
+                  <label style="display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px; color: #4a5568"><input type="radio" name="vis" style="position: absolute; opacity: 0; width: 1px; height: 1px">Archived</label>
+                </div>
+              </fieldset>
+            </div>
+          </section>
+
+          <section id="photos" aria-labelledby="h-photos" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+            <h2 id="h-photos" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">Photos</h2>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px">
+              <div style="width: 100px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #24563a; font-weight: 600"><span style="width: 100px; height: 140px; border-radius: 4px; background: #2b4a3a; box-shadow: 0 0 0 3px #2f6b46" aria-hidden="true"></span>Cover</div>
+              <div style="width: 100px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4a5568"><span style="width: 100px; height: 140px; border-radius: 4px; background: #c9c3b6" aria-hidden="true"></span><button type="button" style="padding: 0; border: 0; background: transparent; color: #184485; font-size: 12px; text-align: left">Make cover</button></div>
+              <button type="button" style="width: 100px; height: 140px; border-radius: 4px; border: 1.5px dashed #9aa1ad; background: #fbfaf7; color: #184485; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take or add</button>
+              <button type="button" style="width: 100px; height: 140px; border-radius: 4px; border: 1.5px dashed #9aa1ad; background: #fbfaf7; color: #184485; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Find online</button>
+            </div>
+          </section>
+
+          <section id="description" aria-labelledby="h-desc" style="background: #ffffff; border: 1px solid #e7b9a3; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline">
+              <h2 id="h-desc" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">Description</h2>
+              <span style="font-size: 12.5px; color: #9a1c12; font-weight: 500">Missing</span>
+            </div>
+            <textarea aria-label="Description" rows="4" placeholder="A line or two: what it is, which edition, why someone would want it." style="padding: 10px 12px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 14.5px; resize: vertical"></textarea>
+          </section>
+
+          <section id="shelves" aria-labelledby="h-shelves" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+            <h2 id="h-shelves" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">Shelves</h2>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <sc-for list="{{ shelves }}" as="s" hint-placeholder-count="8">
+                <label style="{{ s.style }}"><input type="checkbox" checked="{{ s.on }}" style="width: 16px; height: 16px; accent-color: #184485">{{ s.name }}</label>
+              </sc-for>
+            </div>
+          </section>
+
+          <section id="channel" aria-labelledby="h-channel" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline">
+              <h2 id="h-channel" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">Telegram channel</h2>
+              <span style="font-size: 12.5px; color: #24563a; font-weight: 500">Posted 12 Nov</span>
+            </div>
+            <p style="margin: 0; font-size: 14px; color: #4a5568">Price and stock changes update the post by themselves. Repost only when it is back in stock after a while.</p>
+          </section>
+
+          <details id="sold" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 20px">
+            <summary style="cursor: pointer; font-family: Spectral, Georgia, serif; font-size: 19px; font-weight: 600">How it is sold <span style="font-family: 'IBM Plex Sans', sans-serif; font-size: 13.5px; font-weight: 400; color: #626a79">· one item (choices, other editions, volume sets)</span></summary>
+          </details>
+        </div>
+
+        <!-- Preview + checklist -->
+        <aside style="flex: 1 1 240px; max-width: 260px; display: flex; flex-direction: column; gap: 14px">
+          <div style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px">
+            <p style="margin: 0 0 10px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">In the shop</p>
+            <span style="display: block; width: 100%; aspect-ratio: 5 / 7; border-radius: 3px; background: #2b4a3a; box-shadow: 0 16px 24px -14px rgba(16,24,40,0.55)" aria-hidden="true"></span>
+            <p style="margin: 10px 0 0; font-family: Spectral, Georgia, serif; font-size: 16px; font-weight: 600">Al-Adab al-Mufrad</p>
+            <p lang="ar" style="margin: 0; font-family: 'Noto Naskh Arabic', serif; font-size: 15px; color: #4a5568">الأدب المفرد</p>
+            <p style="margin: 6px 0 0; font-size: 15px; font-weight: 600">£18.50 <span style="font-size: 12.5px; font-weight: 500; color: #9a3412">· 2 left</span></p>
+          </div>
+          <div style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px">
+            <p style="margin: 0; font-weight: 600">Ready to sell? 4 of 5</p>
+            <sc-for list="{{ checklist }}" as="c" hint-placeholder-count="5">
+              <span style="display: flex; align-items: center; gap: 8px; color: {{ c.color }}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="{{ c.icon }}"></path></svg>{{ c.label }}</span>
+            </sc-for>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Save bar -->
+    <div style="position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 32px; background: #ffffff; border-top: 1px solid #e6e2d9; box-shadow: 0 -6px 16px rgba(16,24,40,0.05)">
+      <span style="font-size: 13.5px; color: #4a5568">Unsaved changes: price, shelves</span>
+      <button type="button" style="margin-left: auto; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #ddd9d1; background: #ffffff; color: #101828; font-size: 14px">Discard</button>
+      <button type="button" style="height: 44px; padding: 0 22px; border-radius: 10px; border: 0; background: #184485; color: #ffffff; font-size: 14.5px; font-weight: 500">Save</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z', listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01', shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16', front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5', reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'
+    };
+    var active = 'Listings';
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge) {
+      var on = label === active;
+      return { label: label, icon: I[icon], badge: badge || null, current: on ? 'page' : 'false', style: item + (on ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var g = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: g, items: [mk('Dashboard', 'home'), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+
+    var sections = [['book', 'The book', 'ok', true], ['price', 'Price and stock', 'ok'], ['photos', 'Photos', 'ok'], ['description', 'Description', 'bad'], ['shelves', 'Shelves', 'ok'], ['channel', 'Telegram', 'ok'], ['sold', 'How it is sold', 'none']]
+      .map(function (s) {
+        var c = s[2] === 'ok' ? '#2f6b46' : s[2] === 'bad' ? '#b42318' : '#c9ccd3';
+        return { id: s[0], label: s[1], dot: 'width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: ' + c,
+          style: 'display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; text-decoration: none; ' + (s[3] ? 'background: #ffffff; color: #101828; font-weight: 500; border: 1px solid #e6e2d9' : 'color: #4a5568; border: 1px solid transparent') };
+      });
+
+    var shelves = [['Ḥadīth', 1], ['Adab and manners', 1], ['Fiqh', 0], ['ʿAqīdah', 0], ['Sīrah', 0], ['Tafsīr', 0], ['Children', 0], ['Arabic language', 0]]
+      .map(function (s) {
+        return { name: s[0], on: !!s[1], style: 'display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; ' + (s[1] ? 'background: #eef1f7; border: 1px solid #184485; color: #0e2a55; font-weight: 500' : 'background: #ffffff; border: 1px solid #ddd9d1; color: #101828') };
+      });
+
+    var tick = 'M5 12l5 5 9-10', cross = 'M6 6l12 12M18 6L6 18';
+    var checklist = [['Cover photo', 1], ['Price and stock', 1], ['On a shelf', 1], ['Announced', 1], ['Description', 0]]
+      .map(function (c) { return { label: c[0], icon: c[1] ? tick : cross, color: c[1] ? '#24563a' : '#9a1c12' }; });
+
+    return { nav: nav, sections: sections, shelves: shelves, checklist: checklist };
+  }
+}
+</script>
+</body>
+</html>

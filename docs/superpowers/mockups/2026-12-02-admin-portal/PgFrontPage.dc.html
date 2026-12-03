@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Front page — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; width: 100%; max-width: 1160px; margin: 0 auto; padding: 28px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+      <div>
+        <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 30px; font-weight: 600">Front page</h1>
+        <p style="margin: 4px 0 0; font-size: 14px; color: #4a5568">The rows customers see on the shop’s home page, top to bottom. Drag to reorder, switch off to hide.</p>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+        <ol style="flex: 3 1 460px; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+          <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+            <li style="{{ r.card }}">
+              <button type="button" aria-label="Drag to move {{ r.name }}" style="width: 28px; height: 36px; border: 0; background: transparent; color: {{ r.handle }}; cursor: grab">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
+              </button>
+              <div style="flex: 1; min-width: 0">
+                <p style="{{ r.nameStyle }}">{{ r.name }}</p>
+                <p style="{{ r.nowStyle }}">{{ r.now }}</p>
+              </div>
+              <button type="button" role="switch" aria-checked="{{ r.checked }}" aria-label="Show {{ r.name }}" style="{{ r.track }}"><span style="{{ r.knob }}"></span></button>
+            </li>
+          </sc-for>
+          <li>
+            <label style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1.5px dashed #c9ccd3; font-size: 14px; color: #4a5568">Add a row for a shelf
+              <select style="margin-left: auto; height: 38px; padding: 0 10px; border: 1px solid #ddd9d1; border-radius: 8px; background: #ffffff; font-size: 13.5px"><option>ʿAqīdah (38)</option><option>Arabic language (29)</option><option>Sīrah and history (45)</option></select>
+            </label>
+          </li>
+        </ol>
+
+        <!-- Preview -->
+        <aside aria-label="Preview of the front page" style="flex: 1 1 260px; max-width: 300px; background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline"><p style="margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">Preview</p><a href="#" style="font-size: 13px">Open the shop ↗</a></div>
+          <div style="border: 1px solid #e6e2d9; border-radius: 8px; overflow: hidden; background: #f5f4f0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px">
+            <div style="height: 54px; background: #0e2a55"></div>
+            <sc-for list="{{ preview }}" as="p" hint-placeholder-count="5">
+              <div style="padding: 0 8px; display: flex; flex-direction: column; gap: 4px">
+                <span style="font-size: 10px; font-weight: 600; color: #101828">{{ p.name }}</span>
+                <span style="display: flex; gap: 4px"><span style="flex: 1; height: 34px; border-radius: 2px; background: {{ p.c1 }}"></span><span style="flex: 1; height: 34px; border-radius: 2px; background: {{ p.c2 }}"></span><span style="flex: 1; height: 34px; border-radius: 2px; background: {{ p.c3 }}"></span><span style="flex: 1; height: 34px; border-radius: 2px; background: {{ p.c1 }}"></span></span>
+              </div>
+            </sc-for>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div style="position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 32px; background: #ffffff; border-top: 1px solid #e6e2d9">
+      <span style="font-size: 13.5px; color: #4a5568">Unsaved: moved “Syllabus” above “Ḥadīth”</span>
+      <button type="button" style="margin-left: auto; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #ddd9d1; background: #ffffff; font-size: 14px">Undo</button>
+      <button type="button" style="height: 44px; padding: 0 22px; border-radius: 10px; border: 0; background: #184485; color: #ffffff; font-size: 14.5px; font-weight: 500">Save front page</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z', listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01', shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16', front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5', reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'
+    };
+    var active = 'Front page';
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge) {
+      var on = label === active;
+      return { label: label, icon: I[icon], badge: badge || null, current: on ? 'page' : 'false', style: item + (on ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var g = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: g, items: [mk('Dashboard', 'home'), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+    // state: on | off | empty | fixed
+    var rows = [
+      ['Sale', 'fixed', 'Winter ḥadīth sale · 24 books · always first while a sale runs'],
+      ['New releases', 'on', '12 books with a cover and copies on the shelf, newest from the Cairo box'],
+      ['Arriving soon', 'on', 'Madinah box · 42 titles open for reservation'],
+      ['Browse the shelves', 'on', 'The index of 11 shelves'],
+      ['Syllabus', 'on', '52 books · 2 out of stock are left out'],
+      ['Ḥadīth', 'on', '96 books · 3 out of stock are left out'],
+      ['Children', 'empty', 'Hiding itself: nothing in stock on this shelf'],
+      ['Fiqh', 'off', 'Switched off by you · 72 books'],
+      ['How ordering works', 'fixed', 'Always last']
+    ].map(function (r) {
+      var on = r[1] === 'on' || r[1] === 'fixed';
+      var dim = r[1] === 'off' || r[1] === 'empty';
+      return { name: r[0], now: r[2], checked: on ? 'true' : 'false',
+        handle: r[1] === 'fixed' ? '#dcdad4' : '#9aa1ad',
+        card: 'display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 8px; border-radius: 10px; border: 1px solid #e6e2d9; ' + (dim ? 'background: #f9f8f5' : 'background: #ffffff'),
+        nameStyle: 'margin: 0; font-size: 15px; font-weight: 600; ' + (dim ? 'color: #626a79' : 'color: #101828'),
+        nowStyle: 'margin: 2px 0 0; font-size: 13px; ' + (r[1] === 'empty' ? 'color: #6b4f0e' : 'color: #4a5568'),
+        track: 'flex-shrink: 0; position: relative; width: 48px; height: 28px; padding: 0; border: 0; border-radius: 999px; ' + (r[1] === 'fixed' ? 'background: #9fb0cc; cursor: default' : on ? 'background: #184485' : 'background: #c9ccd3'),
+        knob: 'position: absolute; top: 3px; left: ' + (on ? '23px' : '3px') + '; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.25)' };
+    });
+    var preview = [['Sale', '#b44a2a', '#7b4b2a', '#2b4a3a'], ['New releases', '#2b4a3a', '#3d3a6b', '#6b5a2a'], ['Arriving soon', '#1f3b5c', '#5a2a2a', '#2f5d6b'], ['Browse the shelves', '#dde3ee', '#dde3ee', '#dde3ee'], ['Syllabus', '#7b4b2a', '#2b4a3a', '#3d3a6b'], ['Ḥadīth', '#3d3a6b', '#6b5a2a', '#1f3b5c']]
+      .map(function (p) { return { name: p[0], c1: p[1], c2: p[2], c3: p[3] }; });
+    return { nav: nav, rows: rows, preview: preview };
+  }
+}
+</script>
+</body>
+</html>

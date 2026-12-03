@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Example notifications on a phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; padding: 64px 12px 24px; background: #1c2536; color: #ffffff; font-family: 'IBM Plex Sans', system-ui, sans-serif; display: flex; flex-direction: column; gap: 10px">
+  <div style="text-align: center; margin-bottom: 18px">
+    <p style="margin: 0; font-size: 16px; color: #dde3ee">Wednesday 2 December</p>
+    <p style="margin: 0; font-size: 76px; font-weight: 500; line-height: 1.05; letter-spacing: -0.02em">9:41</p>
+  </div>
+
+  <sc-for list="{{ items }}" as="n" hint-placeholder-count="5">
+    <div style="display: flex; gap: 10px; padding: 12px; border-radius: 18px; background: rgba(255,255,255,0.9); color: #101828">
+      <span style="width: 36px; height: 36px; border-radius: 9px; background: #0e2a55; display: grid; place-items: center; flex-shrink: 0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.6" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/></svg>
+      </span>
+      <div style="flex: 1; min-width: 0">
+        <div style="display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #4a5568"><span>As-Subkī portal</span><span>{{ n.when }}</span></div>
+        <p style="margin: 2px 0 0; font-size: 14.5px; font-weight: 600">{{ n.title }}</p>
+        <p style="margin: 1px 0 0; font-size: 14px; line-height: 1.35; color: #1f2937">{{ n.body }}</p>
+      </div>
+    </div>
+  </sc-for>
+
+  <p style="margin: auto 8px 0; font-size: 12.5px; color: #c3ccde; text-align: center; line-height: 1.5">Each one opens the order or message it is about, already signed in.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      items: [
+        { when: 'now', title: 'New order to confirm', body: 'Yusuf A. · 3 books · £58.50 · to post' },
+        { when: '20m ago', title: 'Message from Hafsa R.', body: '“Is the 2nd edition in stock?”' },
+        { when: '1h ago', title: 'Hold runs out in 6 hours', body: 'Ibrahim S. · ASB-4815 · confirm or let it go' },
+        { when: '8:00', title: 'Good morning', body: '4 to post · £186 unpaid across 3 orders · 2 reviews to publish' },
+        { when: 'Mon', title: 'Customer emails are failing', body: '2 people have not been told their books arrived' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

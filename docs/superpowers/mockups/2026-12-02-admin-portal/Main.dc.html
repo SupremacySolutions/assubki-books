@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin dashboard — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;family=Noto+Naskh+Arabic:wght@500&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <!-- Sidebar: icons, no headings, groups split by a hairline -->
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a; font-variant-numeric: tabular-nums">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #c3ccde; font-size: 13px; text-decoration: none">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: {{ statusDot }}; flex-shrink: 0"></span>{{ statusText }}
+    </a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+
+    <div style="width: 100%; max-width: 1160px; margin: 0 auto; padding: 28px 32px 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+        <div>
+          <p style="margin: 0; font-size: 13px; color: #626a79">Wednesday 2 December · updated 1 min ago · signed in as the shop’s Google account</p>
+          <h1 style="margin: 4px 0 0; font-family: Spectral, Georgia, serif; font-size: 30px; font-weight: 600; letter-spacing: -0.01em">5 things need you today</h1>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <a href="#" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 10px; background: #184485; color: #ffffff; font-size: 14.5px; font-weight: 500; text-decoration: none">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a listing</a>
+          <a href="#" style="display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 10px; background: #ffffff; border: 1px solid #ddd9d1; color: #101828; font-size: 14px; text-decoration: none">Receive a shipment</a>
+          <a href="#" style="display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 10px; background: #ffffff; border: 1px solid #ddd9d1; color: #101828; font-size: 14px; text-decoration: none">New sale</a>
+        </div>
+      </div>
+
+      <sc-if value="{{ showAlert }}" hint-placeholder-val="{{ true }}">
+        <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px; background: #fbeee8; border: 1px solid #e7b9a3; color: #7a2a0e; font-size: 14px">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>
+          <span style="flex: 1 1 400px"><strong>Customer emails are failing.</strong> 2 people have not been told their reserved books arrived.</span>
+          <a href="#" style="font-weight: 500; color: #7a2a0e; text-decoration: underline">See what went wrong</a>
+        </div>
+      </sc-if>
+
+      <!-- Needs you: status cards -->
+      <section aria-labelledby="needs" style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px">
+          <h2 id="needs" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 22px; font-weight: 600">Needs you now</h2>
+          <div style="display: flex; gap: 14px; font-size: 12.5px; color: #4a5568">
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #b42318"></span>Overdue</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #d9a23a"></span>Waiting on you</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #2f6b46"></span>All clear</span>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px">
+          <sc-for list="{{ needs }}" as="t" hint-placeholder-count="6">
+            <a href="#" style="{{ t.card }}">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+                <span style="font-size: 14px; font-weight: 500; color: #101828">{{ t.label }}</span>
+                <span style="{{ t.chip }}">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ t.chipIcon }}"></path></svg>{{ t.state }}
+                </span>
+              </div>
+              <span style="{{ t.valueStyle }}">{{ t.value }}</span>
+              <span style="font-size: 13.5px; color: #4a5568; line-height: 1.4">{{ t.line1 }}</span>
+              <span style="{{ t.line2Style }}">{{ t.line2 }}</span>
+              <span style="margin-top: auto; padding-top: 10px; border-top: 1px solid {{ t.rule }}; font-size: 13.5px; font-weight: 500; color: {{ t.linkColor }}">{{ t.cta }} →</span>
+            </a>
+          </sc-for>
+        </div>
+      </section>
+
+      <!-- Period -->
+      <section aria-labelledby="period" style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+          <h2 id="period" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 22px; font-weight: 600">How the shop is doing</h2>
+          <div role="group" aria-label="Period" style="display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: #ffffff; border: 1px solid #e6e2d9; font-size: 13.5px">
+            <a href="#" style="padding: 7px 16px; border-radius: 999px; color: #184485; text-decoration: none">7 days</a>
+            <a href="#" aria-current="true" style="padding: 7px 16px; border-radius: 999px; background: #184485; color: #ffffff; text-decoration: none">30 days</a>
+            <a href="#" style="padding: 7px 16px; border-radius: 999px; color: #184485; text-decoration: none">90 days</a>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px">
+          <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="6">
+            <div style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+              <span style="font-size: 13px; color: #4a5568">{{ k.label }}</span>
+              <span style="font-size: 24px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums">{{ k.value }}</span>
+              <span style="{{ k.deltaStyle }}">{{ k.delta }}</span>
+              <span style="font-size: 12px; color: #626a79">{{ k.note }}</span>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: 4px">
+          <section aria-labelledby="trend" style="flex: 2 1 520px; min-width: 0; background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+            <h3 id="trend" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Visitors and takings per day</h3>
+            <div style="position: relative; height: 200px; margin-top: 6px" role="img" aria-label="Daily unique visitors as bars and daily takings as a line over the last 30 days">
+              <div style="position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 3px">
+                <sc-for list="{{ days }}" as="d" hint-placeholder-count="30">
+                  <div style="flex: 1; height: {{ d.h }}%; background: #dde3ee; border-radius: 2px 2px 0 0"></div>
+                </sc-for>
+              </div>
+              <svg viewBox="0 0 600 200" preserveAspectRatio="none" width="100%" height="200" style="position: absolute; inset: 0" aria-hidden="true">
+                <polyline points="{{ line }}" fill="none" stroke="#184485" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>
+              </svg>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: #626a79"><span>3 Nov</span><span>17 Nov</span><span>2 Dec</span></div>
+            <div style="display: flex; gap: 18px; font-size: 12.5px; color: #4a5568">
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #c3ccde"></span>Unique visitors · busiest 214</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 2px; background: #184485"></span>Taken · best day £312</span>
+            </div>
+          </section>
+
+          <section aria-labelledby="sources" style="flex: 1 1 280px; min-width: 0; background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+            <h3 id="sources" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Where visitors come from</h3>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+              <sc-for list="{{ sources }}" as="s" hint-placeholder-count="6">
+                <li>
+                  <div style="display: flex; justify-content: space-between; font-size: 13.5px"><span>{{ s.name }}</span><span style="color: #4a5568; font-variant-numeric: tabular-nums">{{ s.pct }}%</span></div>
+                  <div style="height: 6px; margin-top: 5px; background: #f0eee9; border-radius: 999px; overflow: hidden"><div style="width: {{ s.w }}%; height: 100%; background: #184485; border-radius: 999px"></div></div>
+                </li>
+              </sc-for>
+            </ul>
+            <p style="margin: 4px 0 0; padding-top: 10px; border-top: 1px solid #f0eee9; font-size: 12.5px; color: #4a5568">78% on a phone · UK 68%, US 9%, Canada 5%</p>
+          </section>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px">
+          <section aria-labelledby="google" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; align-items: baseline; justify-content: space-between">
+              <h3 id="google" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">From Google search</h3>
+              <span style="font-size: 12px; color: #626a79">Search Console</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+              <div><p style="margin: 0; font-size: 12.5px; color: #4a5568">Clicks</p><p style="margin: 2px 0 0; font-size: 20px; font-weight: 600">1,204</p></div>
+              <div><p style="margin: 0; font-size: 12.5px; color: #4a5568">Seen in results</p><p style="margin: 2px 0 0; font-size: 20px; font-weight: 600">38.6k</p></div>
+              <div><p style="margin: 0; font-size: 12.5px; color: #4a5568">Click rate</p><p style="margin: 2px 0 0; font-size: 20px; font-weight: 600">3.1%</p></div>
+            </div>
+            <div style="display: flex; gap: 8px">
+              <div style="flex: 1; padding: 8px 10px; border-radius: 8px; background: #f5f4f0; font-size: 12.5px"><span style="color: #4a5568">English searches</span><br><strong style="font-size: 15px">7.8%</strong> click</div>
+              <div style="flex: 1; padding: 8px 10px; border-radius: 8px; background: #f5f4f0; font-size: 12.5px"><span style="color: #4a5568">Arabic searches</span><br><strong style="font-size: 15px">1.6%</strong> click · titles to improve</div>
+            </div>
+          </section>
+
+          <section aria-labelledby="funnel" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+            <h3 id="funnel" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Path to an order</h3>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px">
+              <sc-for list="{{ funnel }}" as="f" hint-placeholder-count="5">
+                <li style="display: grid; grid-template-columns: 130px minmax(0, 1fr) 92px; align-items: center; gap: 10px; font-size: 13.5px">
+                  <span>{{ f.step }}</span>
+                  <span style="height: 10px; background: #f0eee9; border-radius: 3px; overflow: hidden"><span style="display: block; width: {{ f.w }}%; height: 100%; background: #184485; border-radius: 3px"></span></span>
+                  <span style="text-align: right; font-variant-numeric: tabular-nums"><strong>{{ f.n }}</strong> <span style="color: #4a5568">{{ f.rate }}</span></span>
+                </li>
+              </sc-for>
+            </ol>
+          </section>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px">
+          <section aria-labelledby="best" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+            <h3 id="best" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Selling best</h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13.5px">
+              <thead><tr style="color: #4a5568; font-size: 12px; text-align: left"><th style="font-weight: 500; padding-bottom: 6px">Book</th><th style="font-weight: 500; text-align: right; padding-bottom: 6px">Views</th><th style="font-weight: 500; text-align: right; padding-bottom: 6px">Sold</th><th style="font-weight: 500; text-align: right; padding-bottom: 6px">Left</th></tr></thead>
+              <tbody>
+                <sc-for list="{{ best }}" as="b" hint-placeholder-count="5">
+                  <tr style="border-top: 1px solid #f0eee9"><td style="padding: 8px 0"><a href="#">{{ b.title }}</a></td><td style="text-align: right; color: #4a5568; font-variant-numeric: tabular-nums">{{ b.views }}</td><td style="text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{ b.sold }}</td><td style="{{ b.leftStyle }}">{{ b.left }}</td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+            <div style="padding: 10px 12px; border-radius: 8px; background: #fbf5e6; font-size: 13px">
+              <p style="margin: 0 0 6px; font-weight: 600; color: #6b4f0e">Viewed often, out of stock</p>
+              <p style="margin: 0; color: #4a5568">Fatḥ al-Bārī (15 vols) · 290 views &nbsp;·&nbsp; Tafsīr al-Saʿdī · 174 views &nbsp;·&nbsp; <a href="#">Add to next shipment →</a></p>
+            </div>
+          </section>
+
+          <section aria-labelledby="misses" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+            <h3 id="misses" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Looked for, not found</h3>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+              <sc-for list="{{ misses }}" as="m" hint-placeholder-count="5">
+                <li style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f0eee9; font-size: 13.5px"><a href="#" lang="{{ m.lang }}" style="{{ m.style }}">{{ m.text }}</a><span style="color: #4a5568; font-variant-numeric: tabular-nums; flex-shrink: 0">{{ m.n }}</span></li>
+              </sc-for>
+            </ul>
+            <a href="#" style="margin-top: auto; font-size: 13.5px">4 books people asked you to find →</a>
+          </section>
+        </div>
+      </section>
+
+      <section aria-labelledby="tidy" style="display: flex; flex-direction: column; gap: 12px">
+        <h2 id="tidy" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 22px; font-weight: 600">Catalogue to tidy</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <sc-for list="{{ tidy }}" as="c" hint-placeholder-count="8">
+            <a href="#" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: #ffffff; border: 1px solid #e6e2d9; color: #101828; font-size: 13.5px; text-decoration: none"><strong style="font-variant-numeric: tabular-nums">{{ c.n }}</strong>{{ c.label }}</a>
+          </sc-for>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showAlert":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":2180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+      orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z',
+      listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
+      preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
+      shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16',
+      front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5M11 8v4M11 14h.01',
+      reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4',
+      health: 'M3 12h4l3-7 4 14 3-7h4',
+      settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z'
+    };
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge, active) {
+      return { label: label, icon: I[icon], badge: badge || null, current: active ? 'page' : 'false',
+        style: item + (active ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var group = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: group, items: [mk('Dashboard', 'home', null, true), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: group + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: group + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+
+    var S = {
+      overdue: { state: 'Overdue', card: 'background: #fdf3ef; border: 1px solid #e7b9a3; box-shadow: inset 4px 0 0 #b42318', chip: 'background: #b42318; color: #ffffff', icon: 'M12 7v6M12 17h.01', value: '#b42318', rule: '#f1d3c5', link: '#9a1c12' },
+      waiting: { state: 'Waiting', card: 'background: #ffffff; border: 1px solid #e6d3a6; box-shadow: inset 4px 0 0 #d9a23a', chip: 'background: #f6ecd2; color: #6b4f0e', icon: 'M12 7v5l3 2', value: '#101828', rule: '#f0eee9', link: '#184485' },
+      clear: { state: 'All clear', card: 'background: #ffffff; border: 1px solid #e6e2d9; box-shadow: inset 4px 0 0 #2f6b46', chip: 'background: #e2efe6; color: #24563a', icon: 'M5 12l5 5 9-10', value: '#626a79', rule: '#f0eee9', link: '#184485' }
+    };
+    var needs = [
+      { label: 'To confirm', s: 'overdue', value: '3', line1: 'Oldest: Ibrahim S. · £41.00', line2: '1 hold ran out · 1 has 4h left', urgent: true, cta: 'Confirm the oldest' },
+      { label: 'Messages', s: 'waiting', value: '2', line1: 'Hafsa R.: “Is the 2nd edition in stock?”', line2: '20 min ago', cta: 'Reply' },
+      { label: 'To post', s: 'waiting', value: '4', line1: 'Paid, not sent · 11 books', line2: 'Oldest paid yesterday', cta: 'Pack and mark posted' },
+      { label: 'Awaiting payment', s: 'waiting', value: '£186', line1: '3 orders confirmed, not yet paid', line2: 'Oldest asked 9 days ago', cta: 'See who to remind' },
+      { label: 'Reservations', s: 'clear', value: '5', line1: 'All confirmed, waiting on a delivery', line2: 'Next box due Friday', cta: 'Open reservations' },
+      { label: 'Reviews', s: 'waiting', value: '2', line1: '1 five-star, 1 two-star to answer', line2: 'Oldest 5 days ago', cta: 'Publish or reply' }
+    ].map(function (t) {
+      var s = S[t.s];
+      return Object.assign({}, t, {
+        state: s.state, chipIcon: s.icon, rule: s.rule, linkColor: s.link,
+        card: 'display: flex; flex-direction: column; gap: 6px; min-height: 196px; box-sizing: border-box; padding: 16px 18px 14px 20px; border-radius: 12px; text-decoration: none; ' + s.card,
+        chip: 'display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; ' + s.chip,
+        valueStyle: 'font-size: 34px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; color: ' + s.value,
+        line2Style: 'font-size: 13px; ' + (t.urgent ? 'color: #9a1c12; font-weight: 500' : 'color: #626a79')
+      });
+    });
+
+    var visitors = [128,142,135,160,171,149,118,122,151,166,158,172,190,164,131,140,168,175,182,169,201,154,147,170,188,196,183,214,176,162];
+    var taken = [96,0,142,188,64,210,48,0,120,175,96,240,312,88,0,72,156,198,130,92,284,60,118,144,206,172,98,268,140,86];
+    var days = visitors.map(function (v) { return { h: Math.round(v / 230 * 100) }; });
+    var line = taken.map(function (t, i) { return ((i + 0.5) * 20).toFixed(1) + ',' + (200 - t / 330 * 190).toFixed(1); }).join(' ');
+
+    var up = 'font-size: 12.5px; font-weight: 500; color: #2f6b46';
+    var down = 'font-size: 12.5px; font-weight: 500; color: #9a3412';
+    var kpis = [
+      { label: 'Unique visitors', value: '4,812', delta: '▲ 18% on the 30 before', d: up, note: 'people, robots left out' },
+      { label: 'Taken', value: '£3,947', delta: '▲ 12%', d: up, note: 'paid, with postage' },
+      { label: 'Orders', value: '63', delta: '▲ 9%', d: up, note: '71% collected · 58% cash' },
+      { label: 'Conversion', value: '1.3%', delta: '▼ 0.1 pts', d: down, note: 'visitors who paid' },
+      { label: 'Average order', value: '£62.65', delta: '▲ £3.10', d: up, note: 'per checkout' },
+      { label: 'Returning customers', value: '31%', delta: '▲ 2 pts', d: up, note: 'of 204 customers' }
+    ].map(function (k) { return Object.assign({}, k, { deltaStyle: k.d }); });
+
+    var srcs = [['Google search', 1973], ['Typed in or bookmarked', 1059], ['Telegram channel', 818], ['Instagram', 433], ['WhatsApp shares', 337], ['Other', 192]];
+    var sources = srcs.map(function (s) { return { name: s[0], pct: Math.round(s[1] / 4812 * 100), w: Math.round(s[1] / 1973 * 100) }; });
+
+    var steps = [['Visited', 4812, ''], ['Opened a book', 2960, '62%'], ['Added to basket', 412, '14%'], ['Sent a request', 88, '21%'], ['Paid', 63, '72%']];
+    var funnel = steps.map(function (s) { return { step: s[0], n: s[1].toLocaleString('en-GB'), rate: s[2], w: Math.max(2, Math.round(s[1] / 4812 * 100)) }; });
+
+    var best = [
+      ['Riyāḍ al-Ṣāliḥīn (hardback)', 320, 14, 3],
+      ['Tafsīr Ibn Kathīr (10 vols)', 410, 9, 6],
+      ['Al-Adab al-Mufrad', 190, 8, 2],
+      ['Bulūgh al-Marām', 150, 6, 11],
+      ['Zād al-Maʿād (5 vols)', 260, 5, 1]
+    ].map(function (b) { return { title: b[0], views: b[1], sold: b[2], left: b[3], leftStyle: 'text-align: right; font-variant-numeric: tabular-nums; ' + (b[3] <= 2 ? 'color: #9a3412; font-weight: 600' : 'color: #4a5568') }; });
+
+    var ar = 'font-family: \'Noto Naskh Arabic\', serif; font-size: 15px; direction: rtl';
+    var misses = [
+      { text: 'sahih muslim arabic english', n: '7 people', lang: 'en', style: '' },
+      { text: 'seerah for children', n: '5 people', lang: 'en', style: '' },
+      { text: 'تفسير السعدي', n: '4 people', lang: 'ar', style: ar },
+      { text: 'mukhtasar al-quduri', n: '3 people', lang: 'en', style: '' },
+      { text: 'al-nahw al-wadih', n: '3 people', lang: 'en', style: '' }
+    ];
+
+    var tidy = [
+      { n: 6, label: 'out of stock' }, { n: 9, label: 'running low' }, { n: 3, label: 'without a photo' },
+      { n: 2, label: 'photo too small' }, { n: 7, label: 'without a description' }, { n: 1, label: 'not on a shelf' },
+      { n: 4, label: 'never announced' }, { n: 2, label: 'back in stock, to repost' }, { n: 2, label: 'listed twice' }
+    ];
+
+    return {
+      showAlert: this.props.showAlert ?? true,
+      statusDot: (this.props.showAlert ?? true) ? '#f28b6b' : '#6fcf97',
+      statusText: (this.props.showAlert ?? true) ? 'Email needs a look' : 'All systems normal',
+      nav: nav, needs: needs, days: days, line: line, kpis: kpis, sources: sources,
+      funnel: funnel, best: best, misses: misses, tidy: tidy
+    };
+  }
+}
+</script>
+</body>
+</html>

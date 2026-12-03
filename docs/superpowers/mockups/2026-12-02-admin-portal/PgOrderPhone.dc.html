@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One order — phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 1900px; box-sizing: border-box; position: relative; overflow: hidden; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; display: flex; flex-direction: column">
+  <header style="background: #0e2a55; color: #ffffff; padding: 8px 8px 8px 4px; display: flex; align-items: center; gap: 4px">
+    <a href="PgOrdersPhone.dc.html" style="display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 10px; color: #dde3ee; font-size: 15px; text-decoration: none">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Orders</a>
+    <button type="button" aria-label="More actions for this order" style="margin-left: auto; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: #ffffff; font-size: 20px">⋯</button>
+  </header>
+
+  <div style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 16px">
+    <div>
+      <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; background: #fbe4dd; color: #9a1c12; font-size: 12.5px; font-weight: 600">To confirm · 4h left</span>
+      <h1 style="margin: 8px 0 0; font-family: Spectral, Georgia, serif; font-size: 26px; font-weight: 600">Yusuf A.</h1>
+      <p style="margin: 2px 0 0; font-size: 14px; color: #4a5568">ASB-4821 · 3 books · £58.50 · to post</p>
+    </div>
+
+    <ol aria-label="Order progress" style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+        <li style="display: flex; flex-direction: column; gap: 5px"><span style="{{ s.bar }}"></span><span style="{{ s.text }}">{{ s.label }}</span></li>
+      </sc-for>
+    </ol>
+
+    <section aria-labelledby="p-pack" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px">
+      <h2 id="p-pack" style="margin: 0 0 6px; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Books</h2>
+      <ul style="list-style: none; margin: 0; padding: 0">
+        <sc-for list="{{ books }}" as="b" hint-placeholder-count="3">
+          <li style="display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid #f0eee9">
+            <span style="width: 32px; height: 45px; border-radius: 3px; background: {{ b.cover }}; flex-shrink: 0" aria-hidden="true"></span>
+            <div style="flex: 1; min-width: 0"><p style="margin: 0; font-size: 14px; font-weight: 500">{{ b.title }}</p><p style="{{ b.stockStyle }}">{{ b.stock }}</p></div>
+            <span style="font-size: 14px; font-variant-numeric: tabular-nums">{{ b.price }}</span>
+          </li>
+        </sc-for>
+      </ul>
+    </section>
+
+    <section aria-labelledby="p-cust" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 14px">
+      <h2 id="p-cust" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Customer</h2>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 10px; background: #f5f4f0; font-size: 12.5px; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>Call</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 10px; background: #f5f4f0; font-size: 12.5px; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg>Email</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 10px; background: #f5f4f0; font-size: 12.5px; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M22 3L2 11l7 3 3 7zM9 14l13-11"/></svg>Telegram</a>
+      </div>
+      <p style="margin: 0; line-height: 1.5">12 Example Road, Leicester LE1 0AA<br><span style="color: #24563a; font-weight: 500">Returning · 3rd order</span></p>
+      <p style="margin: 0; padding-top: 10px; border-top: 1px solid #f0eee9; color: #4a5568">“Gift wrap if possible, it’s for my father.”</p>
+    </section>
+
+    <section aria-labelledby="p-chat" style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="p-chat" style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 18px; font-weight: 600">Conversation</h2>
+      <p style="margin: 0; align-self: flex-start; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 12px 4px; background: #f0eee9; font-size: 14px">Is the Riyāḍ al-Ṣāliḥīn the hardback one?<span style="display: block; font-size: 11.5px; color: #626a79; margin-top: 2px">Yesterday 21:10</span></p>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap">
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #ddd9d1; background: #fbfaf7; font-size: 13px">Yes, hardback</button>
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #ddd9d1; background: #fbfaf7; font-size: 13px">Arriving Friday</button>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <input type="text" aria-label="Reply" placeholder="Reply…" style="flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #ddd9d1; border-radius: 10px; font: inherit; font-size: 15px">
+        <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #184485; color: #ffffff; font-size: 14px; font-weight: 500">Send</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Next step pinned within thumb reach -->
+  <div style="position: sticky; bottom: 0; padding: 12px 16px 22px; background: #ffffff; border-top: 1px solid #e6e2d9; box-shadow: 0 -8px 20px rgba(16,24,40,0.08); display: flex; flex-direction: column; gap: 8px">
+    <p style="margin: 0; font-size: 13px; color: #4a5568">Next step · they pay <strong style="color: #101828">£62.45</strong> by bank transfer, £3.95 postage</p>
+    <div style="display: flex; gap: 8px">
+      <button type="button" style="flex: 1; height: 52px; border-radius: 12px; border: 0; background: #184485; color: #ffffff; font-size: 16px; font-weight: 500">Confirm and send</button>
+      <button type="button" aria-label="Change payment method or postage" style="width: 52px; height: 52px; border-radius: 12px; border: 1px solid #ddd9d1; background: #ffffff; color: #101828">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var steps = [['Request', 'done'], ['Confirm', 'current'], ['Paid', 'todo'], ['Posted', 'todo'], ['Arrived', 'todo']].map(function (s) {
+      var c = s[1] === 'done' ? '#2f6b46' : s[1] === 'current' ? '#184485' : '#e6e2d9';
+      return { label: s[0], bar: 'height: 5px; border-radius: 999px; background: ' + c, text: 'font-size: 11.5px; ' + (s[1] === 'todo' ? 'color: #626a79' : 'color: #101828; font-weight: 600') };
+    });
+    var books = [
+      ['Riyāḍ al-Ṣāliḥīn (hardback)', '£22.00', 'Last copy, held for this order', true, '#7b4b2a'],
+      ['Al-Adab al-Mufrad', '£18.50', '2 left after this', false, '#2b4a3a'],
+      ['Bulūgh al-Marām', '£18.00', '10 left after this', false, '#3d3a6b']
+    ].map(function (b) {
+      return { title: b[0], price: b[1], stock: b[2], cover: b[4], stockStyle: 'margin: 1px 0 0; font-size: 12.5px; ' + (b[3] ? 'color: #9a3412; font-weight: 500' : 'color: #626a79') };
+    });
+    return { steps: steps, books: books };
+  }
+}
+</script>
+</body>
+</html>

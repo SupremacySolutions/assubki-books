@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone notification settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 1500px; box-sizing: border-box; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; display: flex; flex-direction: column">
+
+  <header style="background: #0e2a55; color: #ffffff; padding: 8px 8px 8px 4px; display: flex; align-items: center; gap: 4px">
+    <a href="#" style="display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 10px; color: #dde3ee; font-size: 15px; text-decoration: none">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Settings</a>
+  </header>
+
+  <div style="padding: 18px 16px 32px; display: flex; flex-direction: column; gap: 22px">
+    <div>
+      <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 26px; font-weight: 600">Phone notifications</h1>
+      <p style="margin: 6px 0 0; font-size: 14px; color: #4a5568; line-height: 1.5">Only what needs you. Figures and stats stay on the dashboard.</p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; background: #ffffff; border: 1px solid #e6e2d9">
+      <span style="width: 40px; height: 40px; border-radius: 10px; background: #e2efe6; color: #24563a; display: grid; place-items: center; flex-shrink: 0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+      </span>
+      <div style="flex: 1; min-width: 0">
+        <p style="margin: 0; font-size: 15px; font-weight: 500">On for this iPhone</p>
+        <p style="margin: 2px 0 0; font-size: 13px; color: #626a79">Turned on 2 December</p>
+      </div>
+      <button type="button" style="height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid #ddd9d1; background: #ffffff; color: #184485; font-size: 13.5px; font-weight: 500">Send a test</button>
+    </div>
+
+    <sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+      <section style="display: flex; flex-direction: column; gap: 8px">
+        <div>
+          <h2 style="margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">{{ g.title }}</h2>
+          <p style="margin: 3px 0 0; font-size: 13px; color: #626a79">{{ g.note }}</p>
+        </div>
+        <ul style="list-style: none; margin: 0; padding: 0; background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; overflow: hidden">
+          <sc-for list="{{ g.items }}" as="i" hint-placeholder-count="4">
+            <li style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: {{ i.rule }}">
+              <div style="flex: 1; min-width: 0">
+                <p style="margin: 0; font-size: 14.5px; font-weight: 500">{{ i.label }}</p>
+                <p style="margin: 2px 0 0; font-size: 12.5px; color: #626a79; line-height: 1.4">{{ i.sub }}</p>
+              </div>
+              <button type="button" role="switch" aria-checked="{{ i.checked }}" aria-label="{{ i.label }}" style="{{ i.track }}"><span style="{{ i.knob }}"></span></button>
+            </li>
+          </sc-for>
+        </ul>
+      </section>
+    </sc-for>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">Quiet hours</h2>
+      <div style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 14.5px">
+          <label style="display: flex; flex-direction: column; gap: 4px; flex: 1; font-size: 12.5px; color: #4a5568">From<input type="time" value="22:00" style="height: 40px; padding: 0 10px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+          <label style="display: flex; flex-direction: column; gap: 4px; flex: 1; font-size: 12.5px; color: #4a5568">Until<input type="time" value="07:00" style="height: 40px; padding: 0 10px; border: 1px solid #ddd9d1; border-radius: 8px; font: inherit; font-size: 15px; color: #101828"></label>
+        </div>
+        <p style="margin: 0; font-size: 12.5px; color: #626a79; line-height: 1.45">Held until morning, apart from a hold about to run out.</p>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">Never sent</h2>
+      <p style="margin: 0; padding: 12px 14px; border-radius: 12px; background: #ffffff; border: 1px solid #e6e2d9; font-size: 13.5px; color: #4a5568; line-height: 1.5">Visitor numbers, takings, Google figures, running-low stock and searches. These wait for you on the dashboard or in the morning summary.</p>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #4a5568">Signed-in devices</h2>
+      <ul style="list-style: none; margin: 0; padding: 0; background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; overflow: hidden; font-size: 14px">
+        <li style="display: flex; justify-content: space-between; align-items: center; padding: 12px 14px"><span>This iPhone<br><span style="font-size: 12.5px; color: #626a79">notifications on</span></span><span style="font-size: 12.5px; color: #24563a; font-weight: 500">This one</span></li>
+        <li style="display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-top: 1px solid #f0eee9"><span>MacBook · Chrome<br><span style="font-size: 12.5px; color: #626a79">notifications off · last used yesterday</span></span><button type="button" style="height: 36px; padding: 0 10px; border: 0; background: transparent; color: #9a3412; font-size: 13.5px">Sign out</button></li>
+      </ul>
+      <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #e7b9a3; background: #ffffff; color: #9a3412; font-size: 14px; font-weight: 500">Sign out everywhere</button>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var sw = function (on) {
+      return {
+        checked: on ? 'true' : 'false',
+        track: 'flex-shrink: 0; position: relative; width: 48px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: ' + (on ? '#184485' : '#c9ccd3'),
+        knob: 'position: absolute; top: 3px; left: ' + (on ? '23px' : '3px') + '; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.25)'
+      };
+    };
+    var build = function (items) {
+      return items.map(function (it, i) { return Object.assign({ rule: i === 0 ? '0' : '1px solid #f0eee9' }, it, sw(it.on)); });
+    };
+    var groups = [
+      { title: 'Straight away', note: 'Someone is waiting on you.', items: build([
+        { label: 'New order to confirm', sub: 'Name, books and total. Tap to confirm.', on: true },
+        { label: 'Customer message', sub: 'The first line of what they wrote.', on: true },
+        { label: 'Payment screenshot sent', sub: 'So you can mark it paid and pack it.', on: true },
+        { label: 'Hold about to run out', sub: '6 hours before a 48-hour hold ends.', on: true },
+        { label: 'Something customers would notice', sub: 'Emails failing, customers not told, shop closed.', on: true }
+      ]) },
+      { title: 'Morning summary · 8:00', note: 'One notification, only if there is something in it.', items: build([
+        { label: 'Orders to post and payments to chase', sub: '“4 to post, £186 unpaid across 3 orders”', on: true },
+        { label: 'Reviews to publish', sub: 'Only when one is waiting.', on: true },
+        { label: 'Books that ran out yesterday', sub: 'With how many people viewed them.', on: false }
+      ]) },
+      { title: 'Telegram', note: 'You already get these on Telegram.', items: build([
+        { label: 'Stop the same alerts on Telegram', sub: 'While this phone has notifications on, so nothing arrives twice.', on: true }
+      ]) }
+    ];
+    return { groups: groups };
+  }
+}
+</script>
+</body>
+</html>
