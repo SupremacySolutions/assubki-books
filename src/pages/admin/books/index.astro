@@ -1,33 +1,134 @@
 ---
+import { env } from 'cloudflare:workers';
 import { choiceCount } from '../../../lib/choices';
 import Admin from '../../../layouts/Admin.astro';
 import Dialog from '../../../components/Dialog.astro';
 import {
-  listBooksAdmin,
+  bookListWhere,
   bookFilterCounts,
+  type AdminBookRow,
   type BookFilter,
   type BookSort,
 } from '../../../lib/admin-db';
 import { price, imageUrl, buildQuery } from '../../../lib/format';
 import { DELETION, RETENTION_DAYS } from '../../../lib/book-deletion';
 import { BULK } from '../../../lib/bulk-edit';
-import { listShelves } from '../../../lib/shelves';
+import { clipToBytes } from '../../../lib/like';
+import { readiness } from '../../../lib/listing-ready';
+
+const SHOW = [
+  { key: 'on-sale', label: 'On sale', status: 'live' },
+  { key: 'drafts', label: 'Drafts', status: 'draft' },
+  { key: 'archived', label: 'Archived', status: 'archived' },
+  { key: 'bin', label: 'Bin', status: null },
+] as const;
+
+const FILTERS: { key: BookFilter; label: string }[] = [
+  { key: 'all', label: 'Anything' },
+  { key: 'out-of-stock', label: 'Out of stock' },
+  { key: 'low-stock', label: 'Running low' },
+  { key: 'no-photo', label: 'No photo' },
+  { key: 'thin-photo', label: 'Photo too small' },
+  { key: 'no-description', label: 'No description' },
+  { key: 'no-subject', label: 'Not on a shelf' },
+  { key: 'not-announced', label: 'Never announced' },
+  { key: 'repost', label: 'Back in stock, repost' },
+  { key: 'english', label: 'English' },
+  { key: 'arabic', label: 'Arabic' },
+  { key: 'urdu', label: 'Urdu' },
+];
+
+const coverWidth = `(SELECT MIN(i.width, CAST(i.height * 5.0 / 7.0 AS INTEGER))
+  FROM book_images i WHERE i.book_id = b.id AND i.sort = 0 AND i.width > 0 AND i.height > 0)`;
+const SORTS: { key: BookSort; label: string; order: string }[] = [
+  { key: 'recent', label: 'Recently edited', order: 'b.updated_at DESC, b.id DESC' },
+  { key: 'title', label: 'Title A–Z', order: 'b.title COLLATE NOCASE' },
+  { key: 'stock-asc', label: 'Lowest stock first', order: '(b.stock - b.reserved), b.title COLLATE NOCASE' },
+  { key: 'cover-worst', label: 'Poorest cover first', order: 'usable_width ASC NULLS LAST, b.title COLLATE NOCASE' },
+  { key: 'price-asc', label: 'Price low to high', order: 'b.price_pence, b.title COLLATE NOCASE' },
+  { key: 'price-desc', label: 'Price high to low', order: 'b.price_pence DESC, b.title COLLATE NOCASE' },
+];
+
+const CHECKS = [
+  { key: 'photo', ok: 'Photo', missing: 'No photo' },
+  { key: 'text', ok: 'Text', missing: 'No text' },
+  { key: 'shelf', ok: 'Shelf', missing: 'No shelf' },
+  { key: 'posted', ok: 'Posted', missing: 'Not posted' },
+] as const;
 
 const params = Astro.url.searchParams;
+// The stock POST redirects back to its referrer. An enhanced stock form asks
+// for just this row so it can read the stored count, including the reserved floor.
+const stockRow = params.get('stock-row');
+if (stockRow !== null) {
+  const id = Number(stockRow);
+  if (!Number.isSafeInteger(id) || id < 1) return new Response(null, { status: 400 });
+  const stock = await env.DB.prepare(
+    'SELECT stock, reserved FROM books WHERE id = ? AND deleted_at IS NULL AND choice_name IS NULL',
+  ).bind(id).first<{ stock: number; reserved: number }>();
+  return Response.json(stock, { status: stock ? 200 : 404, headers: { 'Cache-Control': 'no-store' } });
+}
+
 const q = params.get('q')?.trim() || null;
-const filter = (params.get('filter') ?? 'all') as BookFilter;
-const sort = (params.get('sort') ?? 'recent') as BookSort;
-const perPage = Number.parseInt(params.get('per') ?? '40', 10) || 40;
-const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
-/* Set by the dashboard's worklist, which counts live listings only. */
+const rawFilter = params.get('filter');
+const [bulkShow, bulkFilter] = rawFilter?.split(':') ?? [];
+const legacyShow = { draft: 'drafts', archived: 'archived', deleted: 'bin' } as const;
+const legacyStatus = legacyShow[rawFilter as keyof typeof legacyShow];
+const workFilter = bulkFilter ?? rawFilter;
+const filter = FILTERS.find((f) => f.key === workFilter)?.key ?? 'all';
 const liveOnly = params.get('live') === '1';
+const showParam = params.get('show') ?? (bulkFilter ? bulkShow : legacyStatus);
+const show = SHOW.find((view) => view.key === showParam)
+  ?? (liveOnly ? SHOW[0] : null)
+  ?? (showParam === 'all' || rawFilter || params.has('q') || params.has('sort') || params.has('per') || params.has('page')
+    ? null : SHOW[0]);
+const inBin = show?.key === 'bin';
+const selectedSort = SORTS.find((s) => s.key === params.get('sort')) ?? SORTS[0];
+const sort = selectedSort.key;
+const perPage = Math.min(200, Math.max(10, Number.parseInt(params.get('per') ?? '', 10) || 40));
+const page = Math.max(1, Number.parseInt(params.get('page') ?? '', 10) || 1);
+const search = q ? `%${clipToBytes(q)}%` : null;
+const searchClause = search
+  ? ' AND (b.title LIKE ? OR b.title_ar LIKE ? OR b.title_ur LIKE ? OR b.slug LIKE ? OR b.author LIKE ? OR b.author_ar LIKE ? OR b.isbn LIKE ?)'
+  : '';
+const searchBinds = search ? Array.from({ length: 7 }, () => search) : [];
+const statusClause = show?.status ? ' AND b.status = ?' : '';
+const binds = [...searchBinds, ...(show?.status ? [show.status] : [])];
+const { where } = bookListWhere({ filter: inBin ? 'deleted' : filter });
+const scope = where + searchClause + statusClause;
 
-const [result, counts, shelves] = await Promise.all([
-  listBooksAdmin({ q, filter, sort, page, perPage, liveOnly }),
+// Use the existing catalogue predicates for option counts, before applying the
+// selected option. Keep the legacy unscoped worklists and dashboard links valid.
+const optionCounts = FILTERS.map(({ key }) =>
+  `COUNT(CASE WHEN ${bookListWhere({ filter: key }).where.slice('WHERE '.length)} THEN 1 END) AS "${key}"`);
+const [counts, workCounts, total, rows] = await Promise.all([
   bookFilterCounts(),
-  listShelves(),
+  inBin ? null : env.DB.prepare(
+    `SELECT ${optionCounts.join(', ')} FROM books b
+      WHERE b.deleted_at IS NULL AND b.set_part = 0 AND b.shipment_id IS NULL${searchClause}${statusClause}`,
+  ).bind(...binds).first<Record<BookFilter, number>>(),
+  env.DB.prepare(`SELECT COUNT(*) AS n FROM books b ${scope} /* deleted_at in bookListWhere */`)
+    .bind(...binds).first<number>('n'),
+  env.DB.prepare(
+    `SELECT b.id, b.title, b.title_ar, b.title_ur, b.price_pence, b.stock, b.reserved,
+            b.status, b.telegram_message_id, b.deleted_at, b.choice_name, b.choice_count,
+            (SELECT image_key FROM book_images WHERE book_id = b.id ORDER BY sort LIMIT 1) AS image_key,
+            ${coverWidth} AS usable_width, b.description_html,
+            (SELECT COUNT(*) FROM book_categories WHERE book_id = b.id) AS cat_count,
+            (SELECT c.name FROM book_categories bc JOIN categories c ON c.id = bc.category_id
+              WHERE bc.book_id = b.id ORDER BY c.path LIMIT 1) AS shelf_name
+       FROM books b ${scope} /* deleted_at in bookListWhere */ ORDER BY ${selectedSort.order} LIMIT ? OFFSET ?`,
+  ).bind(...binds, perPage, (page - 1) * perPage)
+    .all<AdminBookRow & { description_html: string | null; shelf_name: string | null }>(),
 ]);
+const result = { books: rows.results, total: total ?? 0, page, perPage, pages: Math.max(1, Math.ceil((total ?? 0) / perPage)) };
 
+const showCounts = {
+  'on-sale': (counts.all ?? 0) - (counts.draft ?? 0) - (counts.archived ?? 0),
+  drafts: counts.draft ?? 0,
+  archived: counts.archived ?? 0,
+  bin: counts.deleted ?? 0,
+};
 const saved = params.get('saved');
 const deleted = params.get('deleted');
 const deletedOrphan = params.get('deleted-orphan');
@@ -60,46 +161,18 @@ const undoneWord = ({
   unknown: BULK.undoUnknown,
   gone: BULK.undoUnknown,
 } as Record<string, string>)[params.get('undone') ?? ''] ?? null;
-/* The bin is a list of listings, not a worklist of jobs, so the row controls
-   change with it: nothing in there has a stock to edit or a photo to fix. */
-const inBin = filter === 'deleted';
-
-// The filters double as a worklist: each one is a job the import left behind,
-// and the count is how much of it is left.
-const FILTERS: { key: BookFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'no-photo', label: 'No photo' },
-  { key: 'thin-photo', label: 'Photo too small' },
-  // Not jobs like the rest of this list, but the same question asked of the
-  // catalogue: which of these am I looking at.
-  { key: 'english', label: 'English' },
-  { key: 'arabic', label: 'Arabic' },
-  { key: 'urdu', label: 'Urdu' },
-  { key: 'no-description', label: 'No description' },
-  { key: 'no-subject', label: 'No subject' },
-  { key: 'not-announced', label: 'Not announced' },
-  { key: 'repost', label: 'Back in stock, repost' },
-  { key: 'out-of-stock', label: 'Out of stock' },
-  { key: 'low-stock', label: 'Low stock' },
-  { key: 'draft', label: 'Drafts' },
-  { key: 'archived', label: 'Archived' },
-  // Last, and hidden by the zero-count rule above until something is in it.
-  { key: 'deleted', label: 'Recently deleted' },
-];
-
-const SORTS: { key: BookSort; label: string }[] = [
-  { key: 'recent', label: 'Recently edited' },
-  { key: 'title', label: 'Title A-Z' },
-  { key: 'stock-asc', label: 'Lowest stock first' },
-  { key: 'cover-worst', label: 'Poorest cover first' },
-  { key: 'price-asc', label: 'Price low to high' },
-  { key: 'price-desc', label: 'Price high to low' },
-];
-
-const base = { q, filter: filter === 'all' ? null : filter, sort: sort === 'recent' ? null : sort, per: perPage === 40 ? null : perPage, live: liveOnly ? 1 : null };
+const base = {
+  q, show: show?.key ?? 'all', filter: filter === 'all' ? null : filter,
+  sort: sort === 'recent' ? null : sort, per: perPage === 40 ? null : perPage,
+};
 const pageUrl = (n: number) => `/admin/books${buildQuery(base, { page: n > 1 ? n : null })}`;
-const filterUrl = (f: BookFilter) =>
-  `/admin/books${buildQuery({ q, sort: sort === 'recent' ? null : sort, per: perPage === 40 ? null : perPage }, { filter: f === 'all' ? null : f })}`;
+const showUrl = (key: string) =>
+  `/admin/books${buildQuery(base, { show: key, filter: null })}`;
+const binUrl = showUrl('bin');
+// The bulk endpoint echoes its existing filter field, so both parts of the
+// current view can make the round trip without changing the endpoint.
+const bulkView = show ? `${show.key}:${filter}` : filter;
+const bulkContext = { q, filter: bulkView, sort: base.sort, per: base.per };
 
 const from = result.total === 0 ? 0 : (result.page - 1) * result.perPage + 1;
 const to = Math.min(result.page * result.perPage, result.total);
@@ -122,10 +195,11 @@ const windowed = () => {
 };
 ---
 
-<Admin
-  title="Listings"
-  sub={result.total === 0 ? 'nothing matches' : `${from}-${to} of ${result.total}`}
->
+<Admin title="Listings" showHeading={false}>
+  <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="font-[family-name:var(--font-display)] text-[28px] md:text-[32px] font-semibold">Listings</h1>
+    <a href="/admin/books/new" class="btn btn-primary min-h-11">+ Add a listing</a>
+  </header>
   {
     saved && (
       <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
@@ -150,14 +224,15 @@ const windowed = () => {
         </span>
         {undoToken && (
           <form method="post" action="/api/admin/books/bulk" class="contents">
+            {Object.entries(bulkContext).map(([name, value]) => value !== null && <input type="hidden" name={name} value={value} />)}
             <input type="hidden" name="action" value="undo" />
             <input type="hidden" name="token" value={undoToken} />
-            <button type="submit" class="btn btn-ghost !py-1 !px-2.5 !text-[13px]">
+            <button type="submit" class="btn btn-ghost min-h-11 !px-2.5 !text-[13px]">
               Undo
             </button>
           </form>
         )}
-        <a href={filterUrl('deleted')} class="underline underline-offset-2">
+        <a href={binUrl} class="inline-flex min-h-11 items-center underline underline-offset-2">
           Recently deleted
         </a>
       </div>
@@ -195,9 +270,10 @@ const windowed = () => {
         </span>
         {undoToken && (
           <form method="post" action="/api/admin/books/bulk" class="contents">
+            {Object.entries(bulkContext).map(([name, value]) => value !== null && <input type="hidden" name={name} value={value} />)}
             <input type="hidden" name="action" value="undo" />
             <input type="hidden" name="token" value={undoToken} />
-            <button type="submit" class="btn btn-ghost !py-1 !px-2.5 !text-[13px]">Undo</button>
+            <button type="submit" class="btn btn-ghost min-h-11 !px-2.5 !text-[13px]">Undo</button>
           </form>
         )}
       </div>
@@ -233,80 +309,59 @@ const windowed = () => {
     )
   }
 
-  <div class="flex flex-wrap gap-3 items-center mb-4">
-    <form method="get" class="flex gap-2 flex-1 min-w-[240px]">
-      {filter !== 'all' && <input type="hidden" name="filter" value={filter} />}
-      {sort !== 'recent' && <input type="hidden" name="sort" value={sort} />}
+  <form method="get" class="mb-4 grid gap-3">
+    <input type="hidden" name="show" value={show?.key ?? 'all'} />
+    <div class="flex gap-2">
       <label for="q" class="sr-only">Search listings</label>
-      <input
-        id="q"
-        name="q"
-        type="search"
-        value={q ?? ''}
-        placeholder="Title or slug"
-        class="field"
-      />
-      <button type="submit" class="btn btn-ghost">Search</button>
-    </form>
-    <a href="/admin/books/new" class="btn btn-primary">Add a listing</a>
-  </div>
+      <input id="q" name="q" type="search" value={q ?? ''} placeholder="Title, author or ISBN" class="field min-h-11 min-w-0" />
+      <button type="submit" class="btn btn-ghost min-h-11">Search</button>
+    </div>
 
-  <nav class="flex flex-wrap gap-1.5 mb-4" aria-label="Filter listings">
-    {
-      FILTERS.map((f) => {
-        const n = counts[f.key] ?? 0;
-        // Hide a filter that would only ever show an empty list.
-        if (f.key !== 'all' && n === 0 && filter !== f.key) return null;
-        return (
-          <a
-            href={filterUrl(f.key)}
+    <div class="flex flex-wrap items-end gap-x-4 gap-y-3">
+      <div role="group" aria-label="Show" class="flex flex-wrap gap-1">
+        {SHOW.map(({ key, label }) => (
+          <a href={showUrl(key)} aria-current={show?.key === key ? 'true' : undefined}
             class:list={[
-              'px-3.5 py-1.5 rounded-[var(--radius-pill)] text-[13.5px] border transition-colors',
-              filter === f.key
+              'inline-flex min-h-11 items-center gap-1.5 px-2.5 text-sm rounded-lg border',
+              show?.key === key
                 ? 'bg-[var(--color-navy)] text-white border-[var(--color-navy)]'
-                : 'bg-white border-[var(--color-rule-soft)] text-[var(--color-ink-soft)] hover:border-[var(--color-navy)]',
-            ]}
-          >
-            {f.label}
-            {f.key !== 'all' && <span class="tabular-nums"> ({n})</span>}
+                : 'bg-white border-[var(--color-rule-soft)] hover:border-[var(--color-navy)]',
+            ]}>
+            {label} <span class="tabular-nums">{showCounts[key]}</span>
           </a>
-        );
-      })
-    }
-  </nav>
-
-  {/* Said out loud, because the chip counts above include drafts and this
-      list does not - otherwise the two numbers disagree with no explanation. */}
-  {liveOnly && (
-    <p class="mb-4 text-[13.5px] text-[var(--color-ink-soft)]">
-      Showing listings on sale only, to match the dashboard.
-      <a href={`/admin/books${buildQuery({ ...base, live: null }, {})}`} class="ml-1 text-[var(--color-navy)] underline underline-offset-2">Include drafts and archived</a>
-    </p>
-  )}
-
-  <form method="get" class="flex flex-wrap items-center gap-3 mb-5 pb-4 border-b border-[var(--color-rule)]">
-    {liveOnly && <input type="hidden" name="live" value="1" />}
-    {q && <input type="hidden" name="q" value={q} />}
-    {filter !== 'all' && <input type="hidden" name="filter" value={filter} />}
-    <label class="flex items-center gap-2 text-[14px] text-[var(--color-ink-soft)]">
-      Sort
-      <select name="sort" data-autosubmit class="field !py-1.5 !w-auto !text-[14px]">
-        {SORTS.map((s) => <option value={s.key} selected={sort === s.key}>{s.label}</option>)}
-      </select>
-    </label>
-    <label class="flex items-center gap-2 text-[14px] text-[var(--color-ink-soft)]">
-      Show
-      <select name="per" data-autosubmit class="field !py-1.5 !w-auto !text-[14px]">
-        {[20, 40, 80, 200].map((n) => <option value={n} selected={perPage === n}>{n}</option>)}
-      </select>
-    </label>
-    {
-      (q || filter !== 'all' || sort !== 'recent') && (
-        <a href="/admin/books" class="text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2 ml-auto">
-          Clear
-        </a>
-      )
-    }
+        ))}
+      </div>
+      {!inBin && (
+        <label class="grid gap-1 text-[13px] text-[#626a79]">
+          Needs work
+          <select name="filter" data-autosubmit class="field min-h-11 !w-auto !text-sm">
+            {FILTERS.map(({ key, label }) => <option value={key} selected={filter === key}>{label} · {workCounts?.[key] ?? 0}</option>)}
+          </select>
+        </label>
+      )}
+      <label class="grid gap-1 text-[13px] text-[#626a79]">
+        Sort
+        <select name="sort" data-autosubmit class="field min-h-11 !w-auto !text-sm">
+          {SORTS.map((s) => <option value={s.key} selected={sort === s.key}>{s.label}</option>)}
+        </select>
+      </label>
+      <label class="grid gap-1 text-[13px] text-[#626a79]">
+        Per page
+        <select name="per" data-autosubmit class="field min-h-11 !w-auto !text-sm">
+          {[...new Set([20, 40, 80, 200, perPage])].sort((a, b) => a - b).map((n) => <option value={n} selected={perPage === n}>{n}</option>)}
+        </select>
+      </label>
+      {(q || filter !== 'all' || sort !== 'recent') && (
+        <a href={`/admin/books${buildQuery({ show: show?.key ?? 'all' }, {})}`}
+          class="inline-flex items-center min-h-11 text-sm text-[var(--color-navy)] underline underline-offset-2">Clear</a>
+      )}
+    </div>
+    {liveOnly && (
+      <div class="text-[13.5px] text-[#626a79]">
+        Showing listings on sale only, to match the dashboard.
+        <a href={`/admin/books${buildQuery(base, { show: 'all' })}`} class="inline-flex items-center min-h-11 ml-1 text-[var(--color-navy)] underline underline-offset-2">Include drafts and archived</a>
+      </div>
+    )}
   </form>
 
   {
@@ -329,20 +384,15 @@ const windowed = () => {
         action="/api/admin/books/bulk"
         class="mb-4 p-3 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] flex flex-wrap items-center gap-x-4 gap-y-3"
       >
-        {/* The filters that produced this page travel with the action, so the
-            server can land the owner back on the list they were working in. */}
-        {q && <input type="hidden" name="q" value={q} />}
-        {filter !== 'all' && <input type="hidden" name="filter" value={filter} />}
-        {sort !== 'recent' && <input type="hidden" name="sort" value={sort} />}
-        {perPage !== 40 && <input type="hidden" name="per" value={perPage} />}
+        {Object.entries(bulkContext).map(([name, value]) => value !== null && <input type="hidden" name={name} value={value} />)}
         <input type="hidden" name="action" value="delete" />
 
         <div class="flex items-center gap-2 text-[14px]">
           <input type="checkbox" id="bulkAll" class="w-4 h-4 accent-[var(--color-navy)]" />
-          <label for="bulkAll" class="text-[var(--color-ink-soft)]">
+          <label for="bulkAll" class="inline-flex min-h-11 items-center text-[#626a79]">
             Select page
           </label>
-          <output id="bulkCount" class="text-[var(--color-ink-faint)] tabular-nums" />
+          <output id="bulkCount" class="text-[#626a79] tabular-nums" />
         </div>
 
         {/*
@@ -357,7 +407,7 @@ const windowed = () => {
           type="submit"
           id="bulkDelete"
           disabled
-          class="btn btn-ghost !py-1.5 !px-3 !text-[13px] ml-auto !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40 disabled:opacity-40 disabled:cursor-not-allowed"
+          class="btn btn-ghost min-h-11 !py-1.5 !px-3 !text-[13px] ml-auto !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Delete
         </button>
@@ -368,71 +418,51 @@ const windowed = () => {
   {
     result.books.length === 0 ? (
       <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
-        Nothing matches that. <a href="/admin/books" class="text-[var(--color-navy)] underline underline-offset-2">Show everything</a>.
+        Nothing matches that. <a href="/admin/books" class="text-[var(--color-navy)] underline underline-offset-2">Show listings on sale</a>.
       </p>
     ) : (
-      <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
-        {result.books.map((b) => (
-          <li
-            class:list={[
-              /* On a phone the stock box, Save and the bin took ~200px of a
-                 ~300px row and squeezed the title to five letters ("Tafsi...").
-                 Below sm the controls drop to a second line under the title,
-                 and the box/thumbnail span both lines; from sm up the wrapper
-                 is display:contents and the row is the single line it was. */
-              'grid items-center gap-x-3 gap-y-2 p-3 sm:flex',
-              inBin ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-[auto_auto_minmax(0,1fr)]',
-            ]}
-          >
+      <ul class="listing-grid bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
+        {!inBin && (
+          <li aria-hidden="true" class="listing-heading px-3 py-2 text-[13px] font-medium text-[#626a79] bg-[var(--color-paper)] rounded-t-[var(--radius-panel)]">
+            <span class="col-start-2 col-span-2">Book</span><span>Shelf</span><span>Price</span><span>In stock</span><span>Ready?</span>
+          </li>
+        )}
+        {result.books.map((b) => {
+          const checks = readiness({ ...b, subject_count: b.cat_count });
+          return (
+          <li data-listing-id={b.id} class:list={['listing-row items-center gap-2 p-3', inBin && 'bin-row']}>
             {!inBin && (
-              <input
-                type="checkbox"
-                name="id"
-                value={b.id}
-                form="bulkForm"
-                data-bulk-row
-                aria-label={`Select ${b.title}`}
-                class="shrink-0 w-4 h-4 accent-[var(--color-navy)] row-span-2 sm:row-span-1"
-              />
+              <label class="listing-tick grid size-11 place-items-center cursor-pointer -ml-1">
+                <input type="checkbox" name="id" value={b.id} form="bulkForm" data-bulk-row
+                  aria-label={`Select ${b.title}`} class="size-4 accent-[var(--color-navy)]" />
+              </label>
             )}
-            <a
-              href={`/admin/books/${b.id}`}
-              class="shrink-0 w-11 h-14 bg-[var(--color-paper)] border border-[var(--color-rule)] rounded-[2px] grid place-items-center overflow-hidden row-span-2 sm:row-span-1"
-            >
+            <a href={`/admin/books/${b.id}`} aria-label={`Edit ${b.title}`}
+              class="listing-cover h-14 w-11 bg-[var(--color-paper)] border border-[var(--color-rule)] rounded-sm grid place-items-center overflow-hidden">
               {b.image_key ? (
                 <img src={imageUrl(b.image_key, 'thumb')} alt="" class="max-h-full max-w-full object-contain" loading="lazy" />
               ) : (
-                <span class="text-[10px] text-[var(--color-ink-faint)] text-center leading-tight px-0.5">
-                  no photo
-                </span>
+                <span class="text-[11px] text-[#626a79] text-center leading-tight">No photo</span>
               )}
             </a>
 
-            <div class="min-w-0 flex-1">
-              <a href={`/admin/books/${b.id}`} class="text-[15px] font-medium leading-snug hover:text-[var(--color-navy)] break-words">
+            <div class="listing-title min-w-0">
+              <a href={`/admin/books/${b.id}`} class="inline-flex min-h-11 items-center text-[15px] font-semibold leading-snug hover:text-[var(--color-navy)] [overflow-wrap:anywhere]">
                 {b.title}
               </a>
-              <p class="text-[13px] text-[var(--color-ink-faint)] flex flex-wrap gap-x-2">
-                <span class="price !text-[13px]">{price(b.price_pence)}</span>
+              {(b.title_ar || b.title_ur) && (
+                <p class="ar text-[15px] text-[#626a79] break-words" dir="auto" lang={b.title_ar ? 'ar' : 'ur'}>{b.title_ar || b.title_ur}</p>
+              )}
+              <p class="text-[13px] text-[#626a79] flex flex-wrap gap-x-2">
                 {b.reserved > 0 && <span>{b.reserved} reserved</span>}
-                {/*
-                  * How much real detail the cover has across, against the 600
-                  * the card asks for. Shown only when it falls short, and in
-                  * red only when the card is enlarging it more than twice -
-                  * the point past which no processing puts back what the
-                  * photograph never had.
-                  */}
                 {b.usable_width !== null && b.usable_width < 600 && (
-                  <span class:list={[b.usable_width < 300 ? 'text-[var(--color-outstock)]' : '']}>
-                    cover {b.usable_width}px of 600
-                  </span>
+                  <span class:list={[b.usable_width < 300 && 'text-[#9a1c12]']}>cover {b.usable_width}px of 600</span>
                 )}
-                {!b.has_description && <span class="text-[var(--color-outstock)]">no description</span>}
-                {b.cat_count === 0 && <span class="text-[var(--color-outstock)]">no subject</span>}
-                {b.status !== 'live' && <span class="text-[var(--color-outstock)]">{b.status}</span>}
-                {!b.telegram_message_id && <span>not announced</span>}
+                {b.status !== 'live' && <span>{b.status === 'draft' ? 'Draft' : 'Archived'}</span>}
               </p>
             </div>
+            <p class="listing-shelf text-[13px] text-[#626a79]">{b.shelf_name ?? '—'}</p>
+            <p class="listing-price price !text-[14px]">{price(b.price_pence)}</p>
 
             {/*
               * A listing in the bin has different questions asked of it.
@@ -443,14 +473,14 @@ const windowed = () => {
               * back, or stop waiting and destroy it now. Without that second
               * button a two-phase delete reads as the shop refusing to obey.
               */}
-            <div class="flex items-center justify-between gap-2 min-w-0 sm:contents">
+            <div class="listing-stock min-w-0">
             {inBin ? (
-              <div class="flex items-center gap-2 shrink-0">
-                <span class="text-[12.5px] text-[var(--color-ink-faint)] tabular-nums">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[12.5px] text-[#626a79] tabular-nums">
                   goes {b.deleted_at ? DELETION.goesOn(b.deleted_at) : 'soon'}
                 </span>
                 <form method="post" action={`/api/admin/books/${b.id}/restore`}>
-                  <button type="submit" class="btn btn-ghost !py-1.5 !px-2.5 !text-[13px]">
+                  <button type="submit" class="btn btn-ghost min-h-11 !px-2.5 !text-[13px]">
                     Restore
                   </button>
                 </form>
@@ -458,7 +488,7 @@ const windowed = () => {
                   type="button"
                   data-purge-book={b.id}
                   data-title={b.title}
-                  class="p-2 rounded-[3px] text-[var(--color-ink-faint)] hover:text-[var(--color-outstock)] hover:bg-[var(--color-outstock)]/10 cursor-pointer transition-colors"
+                  class="grid size-11 place-items-center rounded-[3px] text-[#626a79] hover:text-[var(--color-outstock)] hover:bg-[var(--color-outstock)]/10 cursor-pointer transition-colors"
                   aria-label={`Destroy ${b.title} now`}
                   title={`Destroy ${b.title} now`}
                 >
@@ -474,25 +504,32 @@ const windowed = () => {
                  colour's own count is changed. */
               <a
                 href={`/admin/books/${b.id}#s-selling`}
-                class="shrink-0 text-[13px] text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums"
+                class="inline-flex items-center min-h-11 text-[13px] text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums"
               >
                 {choiceCount(b.choice_name, b.choice_count)} · {b.stock} in stock
               </a>
             ) : (
-              <form method="post" action="/api/admin/books/stock" class="flex items-center gap-1.5 shrink-0">
+              <form method="post" action="/api/admin/books/stock" data-listing-stock={b.id} class="flex flex-wrap items-center gap-1">
                 <input type="hidden" name="id" value={b.id} />
+                <button type="button" data-stock-step="-1" aria-label={`One fewer copy of ${b.title}`} hidden class="stock-step">−</button>
                 <label for={`s${b.id}`} class="sr-only">Stock for {b.title}</label>
-                <input
-                  id={`s${b.id}`}
-                  name="stock"
-                  type="number"
-                  min={b.reserved}
-                  value={b.stock}
-                  class="field !w-16 !py-1.5 !px-2 tabular-nums text-center"
-                />
-                <button type="submit" class="btn btn-ghost !py-1.5 !px-2.5 !text-[13px]">Save</button>
+                <input id={`s${b.id}`} name="stock" type="number" min={b.reserved} value={b.stock}
+                  class="field !w-14 min-h-11 !px-1 tabular-nums text-center" required />
+                <button type="button" data-stock-step="1" aria-label={`One more copy of ${b.title}`} hidden class="stock-step">+</button>
+                <button type="submit" class="btn btn-ghost min-h-11 !px-2 !text-[13px]">Save</button>
+                <p data-stock-message role="status" class="basis-full text-[13px] text-[#626a79]" hidden></p>
               </form>
             )}
+            </div>
+
+            <div class="listing-checks flex flex-wrap gap-1">
+              {CHECKS.map(({ key, ok, missing }) => (
+                <span data-check={key} data-state={checks[key] ? 'ok' : 'missing'} class:list={[
+                  'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap',
+                  checks[key] ? 'bg-[#e2efe6] text-[#24563a]' : 'bg-[#fbe4dd] text-[#9a1c12]',
+                ]}>{checks[key] ? ok : missing}</span>
+              ))}
+            </div>
 
             {!inBin && (<>{/*
               * Deleting used to mean opening the listing, scrolling to the
@@ -514,19 +551,21 @@ const windowed = () => {
                   ? `${b.reserved} reserved by an open order, so this cannot be deleted yet`
                   : `Delete ${b.title}`
               }
-              class="shrink-0 p-2 rounded-[3px] text-[var(--color-ink-faint)] hover:text-[var(--color-outstock)] hover:bg-[var(--color-outstock)]/10 disabled:opacity-30 disabled:hover:text-[var(--color-ink-faint)] disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
+              class="listing-delete grid size-11 place-items-center rounded-[3px] text-[#626a79] hover:text-[var(--color-outstock)] hover:bg-[var(--color-outstock)]/10 disabled:opacity-30 disabled:hover:text-[#626a79] disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
                 <path d="M10 11v5M14 11v5" />
               </svg>
             </button></>)}
-            </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     )
   }
+
+  <p class="mt-4 text-sm text-[#626a79] tabular-nums">{from}–{to} of {result.total}</p>
 
   {
     result.pages > 1 && (
@@ -534,10 +573,10 @@ const windowed = () => {
         <a
           href={pageUrl(result.page - 1)}
           class:list={[
-            'px-3 py-1.5 rounded-sm text-[14px] border',
+            'inline-flex min-h-11 items-center px-3 rounded-sm text-[14px] border',
             result.page > 1
               ? 'bg-white border-[var(--color-rule)] hover:border-[var(--color-navy)]'
-              : 'border-transparent text-[var(--color-ink-faint)] pointer-events-none',
+              : 'border-transparent text-[#626a79] pointer-events-none',
           ]}
           aria-disabled={result.page === 1}
         >
@@ -546,13 +585,13 @@ const windowed = () => {
 
         {windowed().map((n) =>
           n === '…' ? (
-            <span class="px-1.5 text-[var(--color-ink-faint)]">…</span>
+            <span class="px-1.5 text-[#626a79]">…</span>
           ) : (
             <a
               href={pageUrl(n)}
               aria-current={n === result.page ? 'page' : undefined}
               class:list={[
-                'min-w-[34px] text-center px-2.5 py-1.5 rounded-sm text-[14px] border tabular-nums',
+                'grid min-h-11 min-w-11 place-items-center rounded-sm text-[14px] border tabular-nums',
                 n === result.page
                   ? 'bg-[var(--color-navy)] text-white border-[var(--color-navy)] font-medium'
                   : 'bg-white border-[var(--color-rule)] hover:border-[var(--color-navy)]',
@@ -566,10 +605,10 @@ const windowed = () => {
         <a
           href={pageUrl(result.page + 1)}
           class:list={[
-            'px-3 py-1.5 rounded-sm text-[14px] border',
+            'inline-flex min-h-11 items-center px-3 rounded-sm text-[14px] border',
             result.page < result.pages
               ? 'bg-white border-[var(--color-rule)] hover:border-[var(--color-navy)]'
-              : 'border-transparent text-[var(--color-ink-faint)] pointer-events-none',
+              : 'border-transparent text-[#626a79] pointer-events-none',
           ]}
           aria-disabled={result.page === result.pages}
         >
@@ -595,15 +634,15 @@ const windowed = () => {
     <p class="text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
       <strong id="deleteBookTitle" class="text-[var(--color-ink)]"></strong> {DELETION.body}
     </p>
-    <p class="mt-2 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
+    <p class="mt-2 text-[13px] text-[#626a79] leading-relaxed">
       To take it off the shop and keep it to hand, open the listing and set Visibility to
       Archived instead.
     </p>
     <form id="deleteBookForm" method="post" class="mt-4 flex gap-2 justify-end">
-      <button type="button" data-dialog-close class="btn btn-ghost !py-2">Keep it</button>
+      <button type="button" data-dialog-close class="btn btn-ghost min-h-11 !py-2">Keep it</button>
       <button
         type="submit"
-        class="btn btn-ghost !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
+        class="btn btn-ghost min-h-11 !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
       >
         Delete listing
       </button>
@@ -614,17 +653,17 @@ const windowed = () => {
     <p class="text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
       <strong id="bulkConfirmWhat" class="text-[var(--color-ink)]"></strong>
     </p>
-    <p class="mt-2 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
+    <p class="mt-2 text-[13px] text-[#626a79] leading-relaxed">
       They come off the shop now, and their posts in the channel come down. You have 30 days to
       put them back from Recently deleted, and the banner offers an Undo for a day. Listings
       holding copies for an open order are left alone. Past orders keep their own record.
     </p>
     <div class="mt-4 flex gap-2 justify-end">
-      <button type="button" data-dialog-close class="btn btn-ghost !py-2">Keep them</button>
+      <button type="button" data-dialog-close class="btn btn-ghost min-h-11 !py-2">Keep them</button>
       <button
         type="button"
         id="bulkConfirmGo"
-        class="btn btn-ghost !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
+        class="btn btn-ghost min-h-11 !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
       >
         Delete them
       </button>
@@ -638,10 +677,10 @@ const windowed = () => {
       the one that cannot be undone. Past orders keep their own record of what was bought.
     </p>
     <form id="purgeNowForm" method="post" class="mt-4 flex gap-2 justify-end">
-      <button type="button" data-dialog-close class="btn btn-ghost !py-2">Leave it in the bin</button>
+      <button type="button" data-dialog-close class="btn btn-ghost min-h-11 !py-2">Leave it in the bin</button>
       <button
         type="submit"
-        class="btn btn-ghost !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
+        class="btn btn-ghost min-h-11 !py-2 !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40"
       >
         Destroy it
       </button>
@@ -652,6 +691,70 @@ const windowed = () => {
     // Selection, shift-click ranges and the bulk confirmation. Bundled rather
     // than `is:inline`, so the CSP covers it without a nonce.
     import '../../../scripts/bulk-select.ts';
+
+    for (const stockForm of document.querySelectorAll<HTMLFormElement>('[data-listing-stock]')) {
+      const field = stockForm.elements.namedItem('stock');
+      const status = stockForm.querySelector<HTMLElement>('[data-stock-message]');
+      if (!(field instanceof HTMLInputElement) || !status) continue;
+
+      const steps = [...stockForm.querySelectorAll<HTMLButtonElement>('[data-stock-step]')];
+      const save = stockForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+      let stored = field.valueAsNumber;
+      let pending = false;
+      let uncertain = false;
+      const paint = () => {
+        const valid = field.validity.valid;
+        if (save) {
+          save.hidden = field.valueAsNumber === stored;
+          save.disabled = pending || uncertain || !valid || save.hidden;
+        }
+        for (const step of steps) {
+          step.disabled = pending || uncertain || !valid || field.valueAsNumber + Number(step.dataset.stockStep) < Number(field.min);
+        }
+      };
+
+      const update = async (stock: number) => {
+        if (pending || uncertain) return;
+        pending = true;
+        field.readOnly = true;
+        status.hidden = false;
+        status.textContent = 'Saving stock…';
+        paint();
+        const readBack = new URL('/admin/books', location.origin);
+        readBack.searchParams.set('stock-row', stockForm.dataset.listingStock ?? '');
+        try {
+          const response = await fetch(stockForm.action, {
+            method: 'POST',
+            referrer: readBack.href,
+            body: new URLSearchParams({ id: stockForm.dataset.listingStock ?? '', stock: String(stock) }),
+          });
+          if (!response.ok || response.url !== readBack.href) throw new Error('Stock could not be confirmed');
+          const result = await response.json() as { stock: number; reserved: number };
+          stored = result.stock;
+          field.value = String(stored);
+          field.min = String(result.reserved);
+          status.textContent = result.stock === stock ? 'Stock saved.' : `${result.reserved} copies are reserved.`;
+        } catch {
+          uncertain = true;
+          status.textContent = 'Could not confirm the new stock. Refresh before changing it again.';
+        } finally {
+          pending = false;
+          field.readOnly = uncertain;
+          paint();
+        }
+      };
+
+      for (const step of steps) {
+        step.hidden = false;
+        step.addEventListener('click', () => void update(field.valueAsNumber + Number(step.dataset.stockStep)));
+      }
+      stockForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (field.validity.valid && field.valueAsNumber !== stored) void update(field.valueAsNumber);
+      });
+      field.addEventListener('input', paint);
+      paint();
+    }
 
     /*
      * The confirmation is the site's own dialog rather than `confirm()`, which
@@ -705,3 +808,54 @@ const windowed = () => {
     });
   </script>
 </Admin>
+
+<style>
+  .listing-heading { display: none; }
+  .listing-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "tick cover title delete"
+      ". cover shelf price"
+      "stock stock stock stock"
+      "checks checks checks checks";
+  }
+  .bin-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "cover title title"
+      "cover shelf price"
+      "stock stock stock"
+      "checks checks checks";
+  }
+  .listing-tick { grid-area: tick; }
+  .listing-cover { grid-area: cover; }
+  .listing-title { grid-area: title; }
+  .listing-shelf { grid-area: shelf; }
+  .listing-price { grid-area: price; }
+  .listing-stock { grid-area: stock; }
+  .listing-checks { grid-area: checks; }
+  .listing-delete { grid-area: delete; }
+  .stock-step {
+    width: 44px;
+    min-height: 44px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-field);
+    color: var(--color-navy);
+    font-size: 1.15rem;
+  }
+  .stock-step:disabled { opacity: .45; }
+  .stock-step:not(:disabled) { cursor: pointer; }
+  @media (min-width: 1200px) {
+    .listing-heading, .listing-row {
+      display: grid;
+      gap: .5rem;
+      grid-template-columns: 44px 44px minmax(0, 1.4fr) minmax(0, .65fr) auto minmax(152px, auto) minmax(116px, .75fr) 44px;
+    }
+    .listing-row { grid-template-areas: "tick cover title shelf price stock checks delete"; }
+    .bin-row {
+      grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, .65fr) auto auto minmax(116px, .75fr);
+      grid-template-areas: "cover title shelf price stock checks";
+    }
+  }
+</style>

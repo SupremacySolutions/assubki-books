@@ -1,6 +1,8 @@
 ---
 import { VAGUE, monthOptions, whenText } from '../../../lib/incoming';
 import Admin from '../../../layouts/Admin.astro';
+import ListingPreview from '../../../components/admin/ListingPreview.astro';
+import { readiness } from '../../../lib/listing-ready';
 import PoundInput from '../../../components/PoundInput.astro';
 import CoverReview from '../../../components/CoverReview.astro';
 import { getBookAdmin, partCandidates } from '../../../lib/admin-db';
@@ -232,35 +234,22 @@ const OPEN_PANEL =
   'bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24';
 const LOCKED_PANEL =
   'bg-[#faf9f6] border border-dashed border-[var(--color-rule)] rounded-[var(--radius-panel)] p-5 scroll-mt-24';
+const ready = readiness({
+  image_key: book?.images[0]?.image_key ?? null,
+  description_html: book?.description_html ?? null,
+  subject_count: chosenCount,
+  telegram_message_id: book?.telegram_message_id ?? null,
+  price_pence: book?.price_pence ?? null,
+});
 const SECTIONS = [
-  { id: 's-identity', label: 'Identity', badge: null, locked: false, warn: false },
-  { id: 's-description', label: 'Description', badge: null, locked: false, warn: false },
-  { id: 's-commerce', label: 'Price and stock', badge: null, locked: false, warn: false },
-  {
-    id: 's-subjects',
-    label: 'Subjects',
-    badge: chosenCount > 0 ? String(chosenCount) : 'none yet',
-    locked: false,
-    warn: chosenCount === 0,
-  },
-  { id: 's-photos', label: 'Photos', badge: isNew ? 'after saving' : String(book?.images.length ?? 0), locked: isNew, warn: false },
-  { id: 's-telegram', label: 'Telegram', badge: isNew ? 'after saving' : null, locked: isNew, warn: false },
-  {
-    id: 's-selling',
-    label: 'How it is sold',
-    badge: isNew
-      ? 'after saving'
-      : inChoices
-        ? choiceCount(book?.choice_name, choiceRows.length)
-        : isSet
-          ? 'in parts'
-          : 'one item',
-    locked: isNew,
-    warn: false,
-  },
-  { id: 's-editions', label: 'Other editions', badge: isNew ? 'after saving' : (otherEditions.length ? String(otherEditions.length) : null), locked: isNew, warn: false },
-  { id: 's-delete', label: 'Delete', badge: null, locked: isNew, warn: false },
-].filter((sec) => !(isNew && sec.id === 's-delete'));
+  { id: 'book', label: 'The book', ok: Boolean(book?.title) },
+  { id: 'price', label: 'Price and stock', ok: ready.price },
+  { id: 'photos', label: 'Photos', ok: ready.photo },
+  { id: 'description', label: 'Description', ok: ready.text },
+  { id: 'shelves', label: 'Shelves', ok: ready.shelf },
+  { id: 'channel', label: 'Telegram', ok: ready.posted },
+  { id: 'sold', label: 'How it is sold', ok: true },
+] as const;
 /*
  * A first listing is four steps; an existing one is not.
  *
@@ -286,7 +275,7 @@ const STEP_OF: Record<string, number> = Object.fromEntries(STEPS.map((s) => [s.i
 const stepAttrs = (id: string) =>
   isNew
     ? { 'data-step': String(STEP_OF[id]), style: `order:${STEP_OF[id]}` }
-    : { hidden: justSaved };
+    : {};
 
 const posted = Astro.url.searchParams.get('posted');
 /*
@@ -369,7 +358,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
 <Admin
   title={isNew ? 'Add a listing' : book!.title}
   sub={isNew ? undefined : `£${(book!.price_pence / 100).toFixed(2)} · ${book!.available} available`}
-  back={{ href: '/admin/books', label: 'All listings' }}
+  back={{ href: '/admin/books', label: 'Listings' }}
 >
   {
     error === 'upload' && (
@@ -451,7 +440,9 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
     )
   }
 
-  <form id="bookForm" method="post" action="/api/admin/books/save" class="grid gap-6 lg:grid-cols-[14rem_1fr] items-start">
+  <form id="bookForm" method="post" action="/api/admin/books/save"
+    class:list={['grid gap-5 items-start', isNew ? 'lg:grid-cols-[14rem_minmax(0,1fr)]' : 'listing-editor']}
+    data-existing-listing={isNew ? undefined : ''} data-announced={String(ready.posted)} data-ready-text={String(ready.text)}>
     <input type="hidden" name="id" value={book?.id ?? ''} />
 
     {/*
@@ -535,61 +526,29 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         </div>
       </nav>
     ) : (
-    <nav class="hidden lg:block lg:sticky lg:top-[84px] lg:self-start" aria-label="Sections">
-      <ul class="space-y-0.5">
-        {
-          SECTIONS.map((sec) => (
+      <nav class="listing-sections" aria-label="Sections of this listing">
+        <ul class="flex flex-wrap gap-1 lg:grid">
+          {SECTIONS.map(({ id, label, ok }) => (
             <li>
-              <a
-                href={`#${sec.id}`}
-                class:list={[
-                  'flex items-baseline justify-between gap-2 px-3 py-2 rounded-[var(--radius-field)] text-[14px]',
-                  sec.locked
-                    ? 'text-[var(--color-ink-faint)]'
-                    : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-wash-soft)]/50 hover:text-[var(--color-navy)]',
-                ]}
-              >
-                <span>{sec.label}</span>
-                {sec.badge && (
-                  <span
-                    class:list={[
-                      'shrink-0 text-[11.5px]',
-                      sec.warn ? 'text-[var(--color-outstock)]' : 'text-[var(--color-ink-faint)]',
-                    ]}
-                  >{sec.badge}</span>
-                )}
+              <a href={`#${id}`} class="flex min-h-11 items-center gap-2 px-2.5 py-1 rounded-lg text-sm text-[var(--color-ink-soft)] hover:bg-white">
+                <span data-listing-dot={id} data-state={ok ? 'ok' : 'missing'} class="listing-dot">
+                  <span class="sr-only" data-dot-label>{ok ? 'Complete' : 'Missing'}</span>
+                </span>
+                {label}
               </a>
             </li>
-          ))
-        }
-      </ul>
-      <p class="mt-3 px-3 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
-        These jump down the page. One Save at the bottom covers the listing itself; photos, the channel post, how it is sold and other editions each have their own button.
-      </p>
-    </nav>
+          ))}
+          <li><a href="#s-delete" class="flex min-h-11 items-center px-2.5 text-sm text-[#626a79] hover:underline">Delete</a></li>
+        </ul>
+      </nav>
     )}
 
-    <div id="editorBody" class:list={['min-w-0', isNew ? 'flex flex-col gap-5' : 'space-y-5']}>
-      {/*
-        * What was just filled in, folded into a line.
-        *
-        * Only on the arrival from a save. Every other visit leaves the four
-        * sections open, because the jump nav points into them and an anchor
-        * into a hidden panel goes nowhere.
-        */}
-      {justSaved && (
-        <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] px-5 py-4 flex flex-wrap items-center gap-4">
-          <p class="flex-1 min-w-[16rem] text-[14px] text-[var(--color-ink-soft)]">
-            The four things you just filled in -
-            <span class="text-[var(--color-ink)]"> identity, description, price and stock, subjects</span>
-          </p>
-          <a href={`/admin/books/${book!.id}#s-identity`} class="btn btn-ghost !py-2 !text-[13.5px]">
-            Edit them
-          </a>
-        </div>
-      )}
+    {book && <ListingPreview book={book} shelves={categories} />}
 
-      <section id="s-identity" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 space-y-4 scroll-mt-24" {...stepAttrs('s-identity')}>
+    <div id="editorBody" class:list={['min-w-0 flex flex-col gap-5', !isNew && 'listing-fields']}>
+      {justSaved && <p role="status" class="text-sm text-[#24563a]">Listing saved.</p>}
+
+      <section id="s-identity" data-listing-fields="book" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 space-y-4 scroll-mt-24" {...stepAttrs('s-identity')}>
         {isNew ? (
           <Fragment>
             <p class="eyebrow">Step one</p>
@@ -601,8 +560,52 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             </p>
           </Fragment>
         ) : (
-          <h2 class="eyebrow mb-1">Identity</h2>
+          <h2 id="book" class="listing-section-title">The book</h2>
         )}
+        {/*
+          * The ISBN, and the one field on this page worth leaving empty.
+          *
+          * It is what Google matches this book against every other seller's
+          * copy of it. A wrong one is worse than none - the listing is
+          * matched to a different edition and the shop's price then looks
+          * wrong beside it - so the lookup offers candidates and a person
+          * chooses. Nothing here fills it in on its own.
+          */}
+        <div>
+          <div class="flex items-baseline justify-between gap-3 mb-1.5">
+            <label for="isbn" class="block text-[14.5px] font-medium">
+              ISBN <span class="font-normal text-[var(--color-ink-faint)]">(optional)</span>
+            </label>
+            <button type="button" id="findIsbn" class="text-[13px] text-[var(--color-navy)] hover:underline underline-offset-2">
+              Look it up
+            </button>
+          </div>
+          <input
+            id="isbn"
+            name="isbn"
+            maxlength="20"
+            inputmode="numeric"
+            placeholder="978…"
+            value={book?.isbn ?? ''}
+            class="field"
+          />
+          {error === 'isbn' && (
+            <p
+              id="isbnError"
+              role="alert"
+              class="mt-2 flex items-start gap-2 px-3 py-2.5 bg-[var(--color-outstock)]/6 border border-[var(--color-outstock)]/25 rounded-[9px] text-[13px] leading-relaxed text-[var(--color-outstock)]"
+            >
+              <span aria-hidden="true">!</span>
+              <span>That is not a real ISBN - the check digit does not add up. Correct it, or
+              clear the field: a wrong number matches this listing to a different book.</span>
+            </p>
+          )}
+          <p id="isbnNote" class="mt-1 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
+            Used by Google to match this against the same book elsewhere. Leave it blank if you
+            are not sure which edition this is - a wrong one is worse than none.
+          </p>
+          <div id="isbnList" hidden class="mt-2 grid gap-1.5"></div>
+        </div>
         <div>
           <label for="title" class="block text-[14.5px] font-medium mb-1.5">Title</label>
           <input id="title" name="title" required maxlength="200" value={book?.title ?? ''} class="field" />
@@ -733,82 +736,11 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             </p>
           </div>
 
-          {/*
-            * The ISBN, and the one field on this page worth leaving empty.
-            *
-            * It is what Google matches this book against every other seller's
-            * copy of it. A wrong one is worse than none - the listing is
-            * matched to a different edition and the shop's price then looks
-            * wrong beside it - so the lookup offers candidates and a person
-            * chooses. Nothing here fills it in on its own.
-            */}
-          <div class="sm:col-span-2">
-            <div class="flex items-baseline justify-between gap-3 mb-1.5">
-              <label for="isbn" class="block text-[14.5px] font-medium">
-                ISBN <span class="font-normal text-[var(--color-ink-faint)]">(optional)</span>
-              </label>
-              <button type="button" id="findIsbn" class="text-[13px] text-[var(--color-navy)] hover:underline underline-offset-2">
-                Look it up
-              </button>
-            </div>
-            <input
-              id="isbn"
-              name="isbn"
-              maxlength="20"
-              inputmode="numeric"
-              placeholder="978…"
-              value={book?.isbn ?? ''}
-              class="field"
-            />
-            {error === 'isbn' && (
-              <p
-                id="isbnError"
-                role="alert"
-                class="mt-2 flex items-start gap-2 px-3 py-2.5 bg-[var(--color-outstock)]/6 border border-[var(--color-outstock)]/25 rounded-[9px] text-[13px] leading-relaxed text-[var(--color-outstock)]"
-              >
-                <span aria-hidden="true">!</span>
-                <span>That is not a real ISBN - the check digit does not add up. Correct it, or
-                clear the field: a wrong number matches this listing to a different book.</span>
-              </p>
-            )}
-            <p id="isbnNote" class="mt-1 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
-              Used by Google to match this against the same book elsewhere. Leave it blank if you
-              are not sure which edition this is - a wrong one is worse than none.
-            </p>
-            <div id="isbnList" hidden class="mt-2 grid gap-1.5"></div>
-          </div>
         </div>
 
         </section>
 
-        <section id="s-description" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-description')}>
-          {isNew ? (
-          <Fragment>
-            <p class="eyebrow">Step four</p>
-            <h2 class="mt-0.5 font-[family-name:var(--font-display)] text-[21px] font-semibold">
-              Anything to say about it
-            </h2>
-            <p class="mt-2 mb-5 max-w-[62ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-              Plain text. Blank lines start a new paragraph. The first couple of lines are what appears on Telegram.
-            </p>
-          </Fragment>
-        ) : (
-          <h2 class="eyebrow mb-3">Description</h2>
-        )}
-        <div>
-          <label for="description" class="block text-[14.5px] font-medium mb-1.5">Description</label>
-          <textarea id="description" name="description" rows="7" maxlength="6000" class="field"
-            >{htmlToPlainText(book?.description_html)}</textarea
-          >
-          <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)]">
-            Plain text. Blank lines start a new paragraph. The first couple of lines are what
-            appears on Telegram.
-          </p>
-        </div>
-
-        </section>
-
-        <section id="s-commerce" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-commerce')}>
+        <section id="s-commerce" data-listing-fields="price and stock" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-commerce')}>
           {isNew ? (
           <Fragment>
             <p class="eyebrow">Step three</p>
@@ -820,7 +752,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             </p>
           </Fragment>
         ) : (
-          <h2 class="eyebrow mb-3">Price, stock and visibility</h2>
+          <h2 class="listing-section-title mb-3">Price and stock</h2>
         )}
         <div class="grid gap-4 sm:grid-cols-3">
           <div>
@@ -958,95 +890,13 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
 
       </section>
 
-      <section id="s-subjects" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-subjects')}>
-        {isNew ? (
-          <Fragment>
-            <p class="eyebrow">Step two</p>
-            <h2 class="mt-0.5 font-[family-name:var(--font-display)] text-[21px] font-semibold">
-              Which shelves does it belong on?
-            </h2>
-            <p class="mt-2 max-w-[64ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-              Pick as many as fit. A book in Dars Nizami and Fiqh appears under both.
-            </p>
-          </Fragment>
-        ) : (
-          <h2 class="eyebrow mb-3">Subjects</h2>
-        )}
-
-        <p
-          id="subjectsHead"
-          class:list={[
-            'mt-2 mb-3 text-[13.5px]',
-            chosenCount > 0 ? 'text-[var(--color-ink-soft)]' : 'text-[var(--color-outstock)]',
-          ]}
-        >
-          {chosenCount > 0
-            ? `${chosenCount} chosen`
-            : 'None chosen - a listing with no subject cannot be browsed to'}
-        </p>
-
-        {/* An enhancement: with scripting off the box is not there and the
-            whole list is, which is how the page worked before. */}
-        <div data-subject-filter hidden class="mb-3">
-          <input
-            type="search"
-            id="subjectFilter"
-            placeholder={`Filter the ${categories.length} subjects`}
-            class="field !py-2 !text-[14px] max-w-[20rem]"
-            aria-label="Filter the subject list"
-          />
-        </div>
-
-        {/*
-          * Three columns, and a label that never breaks across one.
-          *
-          * Twenty-six checkboxes in two columns ran past the height of the
-          * panel; in three they fit, and the box scrolls rather than the page.
-          */}
-        <div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3 max-h-[186px] overflow-y-auto pr-1">
-          {
-            categories.map((c) => (
-              <label
-                data-subject
-                data-name={c.name.toLowerCase()}
-                class="flex items-baseline gap-2 text-[14.5px] cursor-pointer break-inside-avoid"
-              >
-                <input
-                  type="checkbox"
-                  name="categories"
-                  value={c.id}
-                  checked={selected.has(c.id)}
-                  class="w-4 h-4 accent-[var(--color-navy)] shrink-0"
-                />
-                <span class:list={['min-w-0', c.parent_id ? 'text-[var(--color-ink-soft)] pl-2' : '']}>
-                  {c.name}
-                  <span class="ml-1.5 text-[11.5px] text-[var(--color-ink-faint)] tabular-nums">
-                    {shelfCounts.get(c.id) ?? 0}
-                  </span>
-                </span>
-              </label>
-            ))
-          }
-        </div>
-        <p data-subject-empty hidden class="mt-2 text-[13px] text-[var(--color-ink-faint)]">
-          No subject matches that.
-        </p>
-        <p class="mt-3 text-[12.5px] leading-relaxed text-[var(--color-ink-faint)] max-w-[70ch]">
-          Indented subjects sit inside the one named above them, exactly as the catalogue nests
-          them. The number is how many listings are already there - useful for spotting the shelf
-          you meant.
-        </p>
-      </section>
-
-      {/* Everything below was a sidebar. One column now, so the page reads top
-          to bottom in the order the work actually happens. */}
       <section
         id="s-photos"
         class:list={[isNew ? LOCKED_PANEL : OPEN_PANEL]}
         hidden={isNew}
         style={isNew ? 'order:8' : undefined}
       >
-        <h2 class="eyebrow mb-3">Photos</h2>
+        <h2 id="photos" class="listing-section-title mb-3">Photos</h2>
 
         {/*
           * The first photo is the cover - on the shelf, on the book's page and
@@ -1082,6 +932,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                     <div class="aspect-[5/7] bg-[var(--color-paper)] border border-[var(--color-rule)] rounded-[2px] grid place-items-center overflow-hidden">
                       <img
                         src={imageUrl(img.image_key, 'thumb')}
+                        data-preview-cover={imageUrl(img.image_key, 'card')}
                         alt=""
                         draggable="false"
                         class:list={[i === 0 ? 'h-full w-full object-cover' : 'max-h-full max-w-full object-contain']}
@@ -1098,14 +949,15 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                       type="button"
                       data-make-cover
                       hidden={i === 0}
-                      class="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-white/95 border border-[var(--color-rule)] text-[var(--color-navy)] text-[11px] font-medium hover:border-[var(--color-navy)]"
+                      class="absolute left-1 bottom-1 min-h-11 px-2 rounded-[var(--radius-pill)] bg-white/95 border border-[var(--color-rule)] text-[var(--color-navy)] text-[11px] font-medium hover:border-[var(--color-navy)]"
                     >
                       Make cover
                     </button>
                     <button
                       type="button"
                       data-remove-image={img.id}
-                      class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--color-outstock)] text-white text-[12px] leading-none grid place-items-center"
+                      class="absolute top-0 right-0 size-11 rounded-full bg-[var(--color-outstock)] text-white text-[12px] leading-none grid place-items-center"
+                      aria-label={`Remove photo ${i + 1}`}
                       title="Remove this photo"
                     >
                       ×
@@ -1207,10 +1059,115 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
       </section>
 
 
+        <section id="s-description" data-listing-fields="description" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-description')}>
+          {isNew ? (
+          <Fragment>
+            <p class="eyebrow">Step four</p>
+            <h2 class="mt-0.5 font-[family-name:var(--font-display)] text-[21px] font-semibold">
+              Anything to say about it
+            </h2>
+            <p class="mt-2 mb-5 max-w-[62ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+              Plain text. Blank lines start a new paragraph. The first couple of lines are what appears on Telegram.
+            </p>
+          </Fragment>
+        ) : (
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <h2 class="listing-section-title">Description</h2>
+            <span data-description-missing hidden={ready.text} class="rounded-md px-2 py-0.5 text-xs font-semibold bg-[#fbe4dd] text-[#9a1c12]">Missing</span>
+          </div>
+        )}
+        <div>
+          <label for="description" class="block text-[14.5px] font-medium mb-1.5">Description</label>
+          <textarea id="description" name="description" rows="7" maxlength="6000" class="field scroll-mt-16"
+            >{htmlToPlainText(book?.description_html)}</textarea
+          >
+          <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)]">
+            Plain text. Blank lines start a new paragraph. The first couple of lines are what
+            appears on Telegram.
+          </p>
+        </div>
+
+        </section>
+
+      <section id="s-subjects" data-listing-fields="shelves" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24" {...stepAttrs('s-subjects')}>
+        {isNew ? (
+          <Fragment>
+            <p class="eyebrow">Step two</p>
+            <h2 class="mt-0.5 font-[family-name:var(--font-display)] text-[21px] font-semibold">
+              Which shelves does it belong on?
+            </h2>
+            <p class="mt-2 max-w-[64ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
+              Pick as many as fit. A book in Dars Nizami and Fiqh appears under both.
+            </p>
+          </Fragment>
+        ) : (
+          <h2 id="shelves" class="listing-section-title">Shelves</h2>
+        )}
+
+        <p
+          id="subjectsHead"
+          class:list={[
+            'mt-2 mb-3 text-[13.5px]',
+            chosenCount > 0 ? 'text-[var(--color-ink-soft)]' : 'text-[var(--color-outstock)]',
+          ]}
+        >
+          {chosenCount > 0
+            ? `${chosenCount} chosen`
+            : 'None chosen - a listing with no subject cannot be browsed to'}
+        </p>
+
+        {/* An enhancement: with scripting off the box is not there and the
+            whole list is, which is how the page worked before. */}
+        <div data-subject-filter hidden class="mb-3">
+          <input
+            type="search"
+            id="subjectFilter"
+            placeholder={`Filter the ${categories.length} subjects`}
+            class="field !py-2 !text-[14px] max-w-[20rem]"
+            aria-label="Filter the subject list"
+          />
+        </div>
+
+
+        <div class="flex flex-wrap gap-1.5 max-h-[230px] overflow-y-auto pr-1">
+          {
+            categories.map((c) => (
+              <label
+                data-subject
+                data-name={c.name.toLowerCase()}
+                class="flex min-h-11 items-center gap-2 rounded-full border border-[var(--color-rule)] bg-white px-3 py-1 text-[13.5px] cursor-pointer has-[:checked]:border-[var(--color-navy)] has-[:checked]:bg-[var(--color-wash-soft)]"
+              >
+                <input
+                  type="checkbox"
+                  name="categories"
+                  value={c.id}
+                  checked={selected.has(c.id)}
+                  class="w-4 h-4 accent-[var(--color-navy)] shrink-0"
+                />
+                <span class:list={['min-w-0', c.parent_id ? 'text-[var(--color-ink-soft)] pl-2' : '']}>
+                  {c.name}
+                  <span class="ml-1.5 text-[11.5px] text-[var(--color-ink-faint)] tabular-nums">
+                    {shelfCounts.get(c.id) ?? 0}
+                  </span>
+                </span>
+              </label>
+            ))
+          }
+        </div>
+        <p data-subject-empty hidden class="mt-2 text-[13px] text-[var(--color-ink-faint)]">
+          No subject matches that.
+        </p>
+        <p class="mt-3 text-[12.5px] leading-relaxed text-[var(--color-ink-faint)] max-w-[70ch]">
+          Indented subjects sit inside the one named above them, exactly as the catalogue nests
+          them. The number is how many listings are already there - useful for spotting the shelf
+          you meant.
+        </p>
+      </section>
+
       {
         book && (
-          <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24">
-            <h2 class="eyebrow mb-2">Telegram channel</h2>
+          <section id="s-telegram" class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 scroll-mt-24">
+            <h2 id="channel" class="listing-section-title mb-2">Telegram channel</h2>
             {offerRepost ? (
               <p class="text-[13.5px] text-[var(--color-ink-soft)] mb-3 leading-relaxed">
                 Back in stock. The channel post still says it is out of stock, and it is a long way
@@ -1363,7 +1320,15 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
 
       {
         book && (
-          <>
+          <details id="sold" open={inChoices || isSet || otherEditions.length > 0}
+            class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
+            <summary class="listing-section-title min-h-11 px-5 py-3 cursor-pointer">
+              How it is sold
+              <span class="ml-1 text-sm font-normal text-[#626a79]">
+                · {inChoices ? choiceCount(book.choice_name, choiceRows.length) : isSet ? 'in parts' : otherEditions.length ? 'other editions' : 'one item'}
+              </span>
+            </summary>
+            <div class="grid gap-3 p-3 pt-0">
           {/*
             * How it is sold: one item, in choices, or a set of volumes.
             *
@@ -2383,7 +2348,8 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             )}
           </section>
           )}
-          </>
+            </div>
+          </details>
         )
       }
 
@@ -2418,7 +2384,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         book && (
           <a
             href={`/book/${book.slug}`}
-            class="block text-center text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2"
+            class="flex min-h-11 items-center justify-center text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2"
           >
             View in the shop →
           </a>
@@ -2475,8 +2441,12 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         * scripting off it is the only control here.
         */}
       <div
-        class="sticky bottom-0 -mx-1 px-1 pb-1 pt-3 bg-gradient-to-t from-[var(--color-paper-raised)] via-[var(--color-paper-raised)] to-transparent"
+        class:list={[
+          'sticky z-10 -mx-1 px-1 pb-1 pt-3 bg-gradient-to-t from-[var(--color-paper-raised)] via-[var(--color-paper-raised)] to-transparent',
+          isNew ? 'bottom-0' : 'listing-save',
+        ]}
         style={isNew ? 'order:9' : undefined}
+        data-listing-save={isNew ? undefined : ''}
       >
         <div class="flex flex-wrap items-center gap-3 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] shadow-[var(--shadow-panel)] px-4 py-3">
           {isNew && (
@@ -2487,7 +2457,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               class="btn btn-ghost !py-2.5 !text-[14px]"
             >Back</button>
           )}
-          <p id="saveHint" class="text-[13px] text-[var(--color-ink-faint)]">
+          <p id="saveHint" aria-live="polite" class="text-[13px] text-[#626a79]">
             {isNew ? 'Nothing saved yet.' : 'No unsaved changes.'}
           </p>
           {isNew && (
@@ -2498,13 +2468,12 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
               class="ml-auto btn btn-primary !py-2.5"
             >Continue</button>
           )}
-          <button
-            type="submit"
-            id="saveBtn"
-            class:list={['btn btn-primary !py-2.5', isNew ? 'ml-auto' : 'ml-auto']}
-          >
-            {isNew ? 'Create listing' : 'Save changes'}
-          </button>
+          <div class="ml-auto flex items-center gap-2 has-[#saveBtn[hidden]]:hidden">
+            {!isNew && <button type="button" data-listing-discard hidden class="btn btn-ghost min-h-11">Discard</button>}
+            <button type="submit" id="saveBtn" class="btn btn-primary min-h-11 !py-2.5">
+              {isNew ? 'Create listing' : 'Save'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -2937,44 +2906,6 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
           paint();
         })();
 
-        const bookForm = document.querySelector('#bookForm');
-        const saveBtn = document.querySelector('#saveBtn');
-        const saveHint = document.querySelector('#saveHint');
-        const postBtn = document.querySelector('#postBtn');
-        const postHint = document.querySelector('#postHint');
-        const postEditBtn = document.querySelector('#postEditBtn');
-
-        const snapshot = () => new URLSearchParams(new FormData(bookForm)).toString();
-        let saved = snapshot();
-
-        function sync() {
-          const dirty = snapshot() !== saved;
-
-          if (saveBtn) {
-            saveBtn.disabled = !dirty;
-            saveHint.textContent = dirty ? 'You have unsaved changes.' : 'No unsaved changes.';
-          }
-
-          if (postBtn) {
-            const blocked = postBtn.dataset.blocked === '1';
-            postBtn.disabled = dirty || blocked;
-            if (postEditBtn) postEditBtn.disabled = dirty;
-            postHint.textContent = dirty
-              ? 'Save your changes first, then post them.'
-              : postBtn.dataset.reason || '';
-          }
-        }
-
-        bookForm?.addEventListener('input', sync);
-        bookForm?.addEventListener('change', sync);
-        sync();
-
-        // A form submission is about to reload the page; leaving the button
-        // enabled invites a second click that posts twice.
-        bookForm?.addEventListener('submit', () => {
-          if (saveBtn) { saveBtn.disabled = true; saveHint.textContent = 'Saving…'; }
-        });
-
         /*
          * Back to the written-for-you post.
          *
@@ -2991,6 +2922,9 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
         });
 
         document.querySelector('#telegramForm')?.addEventListener('submit', () => {
+          const postBtn = document.querySelector('#postBtn');
+          const postHint = document.querySelector('#postHint');
+          const postEditBtn = document.querySelector('#postEditBtn');
           if (postBtn) { postBtn.disabled = true; postHint.textContent = 'Posting…'; }
           if (postEditBtn) postEditBtn.disabled = true;
         });
@@ -3952,6 +3886,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
       <script>
         import { mountCoverReview } from '../../../scripts/cover-review.ts';
         import '../../../scripts/photo-order.ts';
+        import '../../../scripts/listing-dirty.ts';
 
         mountCoverReview();
       </script>
@@ -4035,4 +3970,33 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
 </Admin>
 
 <style>
+  .listing-section-title {
+    font: 600 1.2rem var(--font-display);
+    scroll-margin-top: 4rem;
+  }
+  .listing-editor :is(#price, #sold) { scroll-margin-top: 4rem; }
+  .listing-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #2f6b46; }
+  .listing-dot[data-state="missing"] { background: #b42318; }
+  .listing-save { bottom: 0; }
+  .listing-editor :is(.field, button, summary, [data-subject]) { min-height: 44px; }
+  .listing-editor [data-pound-step] { min-width: 44px; }
+  @media (max-width: 767px) {
+    .listing-save { bottom: var(--listing-tabs-height, calc(64px + env(safe-area-inset-bottom))); }
+    .listing-editor[data-listing-changed] .listing-fields { padding-bottom: 6rem; }
+    .listing-editor[data-listing-changed] .listing-save {
+      position: fixed;
+      inset-inline: 1rem;
+      margin-inline: 0;
+    }
+  }
+  @media (min-width: 1024px) {
+    .listing-editor { grid-template-columns: 10rem minmax(0, 1fr); }
+    .listing-sections { position: sticky; top: 5rem; grid-column: 1; grid-row: 1 / span 2; }
+    .listing-fields { grid-column: 2; }
+  }
+  @media (min-width: 1280px) {
+    .listing-editor { grid-template-columns: 10rem minmax(0, 1fr) 12rem; }
+    .listing-editor :global(.listing-preview) { position: sticky; top: 5rem; grid-column: 3; grid-row: 1; }
+    .listing-fields { grid-row: 1; }
+  }
 </style>
