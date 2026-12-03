@@ -7,7 +7,7 @@
  */
 import { runQueued, done } from './portal-tests/harness.mjs';
 
-const SUITES = ['attention', 'warnings'];
+const SUITES = ['attention', 'warnings', 'needs', 'traffic-source', 'script-split'];
 
 for (const name of SUITES) {
   console.log(`\n${name}`);

@@ -3832,12 +3832,24 @@ async function integrity() {
   const dash = await html('/admin');
   const dashText = visibleText(dash);
   for (const panel of [
-    'To confirm', 'Awaiting payment', 'To post', 'Reservations', 'Taken per day', 'How it goes out',
-    'Selling best', 'Taken per shelf', 'Running low', 'Repeat customers', 'Average order',
+    'Needs you now', 'To confirm', 'Messages', 'To post', 'Awaiting payment', 'Reservations', 'Reviews',
+    'How the shop is doing', 'Visitors', 'Taken', 'Orders', 'Conversion', 'Average order',
+    'Returning customers', 'Selling best', 'Looked for, not found', 'Catalogue to tidy',
   ]) {
     t.ok(dashText.includes(panel), `the dashboard shows "${panel}"`);
   }
-  t.ok((await get('/admin?d=90')).status === 200, 'and covers 90 days as well as 30');
+  for (const gone of ['Welcome back', 'How it goes out', 'Taken per shelf', 'Requests waiting', 'Post to channel']) {
+    t.ok(!dashText.includes(gone), `and no longer shows "${gone}"`);
+  }
+  t.ok(/need you today|needs you today/.test(dashText), 'the heading says how many things need the owner');
+  t.ok(['/admin/books/new', '/admin/shipments', '/admin/sales/new'].every((h) => dash.includes(`href="${h}"`)),
+    'the quick actions are Add a listing, Receive a shipment and New sale');
+  t.ok(/data-need="confirm" data-state="(overdue|waiting|clear)"/.test(dash),
+    'each box carries its state, so the colour always has a word with it');
+  t.ok(!/NaN|Infinity/.test(dashText), 'and no figure reads NaN or Infinity');
+  t.ok(dashText.includes('No visitors counted yet'),
+    'with no analytics token the visitor figures say so rather than showing a zero');
+  for (const d of [7, 90]) t.ok((await get(`/admin?d=${d}`)).status === 200, `and covers ${d} days as well as 30`);
 
   // There is one dashboard. There were briefly two, both in the nav, both
   // called Dashboard - so the old address has to land on the real one.
@@ -9181,6 +9193,26 @@ async function portalSearch() {
   t.ok(outsider.status !== 200, 'nobody signed out can search');
 }
 
+// ---------------------------------------------------------------------------
+async function visitCounting() {
+  const t = suite('37. Visitor counting');
+  const beacon = (headers) => fetch(`${SITE}/api/hit`, {
+    method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'text/plain', ...headers }, body: JSON.stringify({ k: 'view', p: '/' }),
+  });
+  t.ok((await beacon({})).status === 204, 'a beacon from nowhere is answered and not counted');
+  t.ok((await beacon({ 'Sec-Fetch-Site': 'same-origin', 'User-Agent': 'GPTBot/1.0' })).status === 204,
+    'a robot is answered the same way, and not counted');
+  t.ok((await fetch(`${SITE}/api/hit`, { method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'text/plain' }, body: 'not json' })).status === 204,
+    'a malformed beacon is shrugged off rather than an error');
+  const book = await makeBook();
+  const slug = (await one(`SELECT slug FROM books WHERE id = ${book.id}`)).slug;
+  t.ok((await html(`/book/${slug}`)).includes(`data-hit-book="${book.id}"`), 'a book page marks itself so its views can be counted');
+  t.ok(/count visits to the shop anonymously, without cookies/.test(visibleText(await html('/privacy'))),
+    'and the privacy page says exactly what is counted');
+  const portal = await html('/admin');
+  t.ok(portal.includes('No visitors counted yet'), 'the dashboard copes with no figures yet');
+}
+
 const SUITES = [
   ['catalogue', publicCatalogue, true], ['legacy', legacyUrls, false],
   ['validation', validation, true], ['stock', stockAndHolds, true],
@@ -9212,6 +9244,7 @@ const SUITES = [
   ['push', pushNotifications, true],
   ['reviews', reviews, true],
   ['search', portalSearch, true],
+  ['visits', visitCounting, true],
   ['integrity', integrity, true],
 ];
 

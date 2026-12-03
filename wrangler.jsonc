@@ -34,6 +34,13 @@
   // The live custom domain is managed in Cloudflare outside this config.
   // Deploying this Worker updates assubkibooks.co.uk even without routes here.
 
+  // Anonymous page views for the portal's visitor figures (src/lib/traffic.ts).
+  // Analytics Engine, not D1, so counting visits costs nothing against the
+  // database's budget.
+  "analytics_engine_datasets": [
+    { "binding": "HITS", "dataset": "assubki_hits" }
+  ],
+
   "d1_databases": [
     {
       "binding": "DB",

@@ -29,6 +29,7 @@ import { drainArrivalNotices } from '../../src/lib/shipment-notify';
 import { drainPreorderMail } from '../../src/lib/preorder-mail';
 import { SITE } from '../../src/lib/format';
 import { syncChannelStock } from '../../src/lib/publish';
+import { pullSearchConsole } from '../../src/lib/search-console';
 
 interface Env {
   DB: D1Database;
@@ -36,6 +37,31 @@ interface Env {
   SWEEP_SECRET?: string;
   /** Only the sweep below touches it; the hold release needs no bucket. */
   UPLOADS?: R2Bucket;
+  /** Search Console pull (src/lib/search-console.ts); unset means no pull. */
+  GSC_SERVICE_ACCOUNT?: string;
+  GSC_SITE?: string;
+}
+
+/*
+ * The portal's own passes, run by the timer and by the manual trigger alike:
+ * the daily Search Console pull for now, and the owner's phone notifications
+ * as they arrive. Each guards itself, so running it every quarter-hour is the
+ * point rather than a cost.
+ */
+async function portalPasses(env: Env): Promise<void> {
+  const gsc = await stage('search console', async () => {
+    const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const done = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'gsc_pulled_day'`).first<{ value: string }>();
+    if (done?.value === day) return null;
+    const stored = await pullSearchConsole(env.DB, env, day);
+    if (stored === null) return null;
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('gsc_pulled_day', ?, unixepoch())
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
+    ).bind(day).run();
+    return { day, stored };
+  });
+  if (gsc) console.log(`pulled ${gsc.stored} Google search(es) for ${gsc.day}`);
 }
 
 /**
@@ -348,6 +374,8 @@ export default {
     // the same promise on the privacy page.
     const interested = await stage('prune pre-order interest', () => prunePreorderInterest(env.DB));
     if (interested) console.log(`forgot ${interested} registration(s) on long-closed pre-orders`);
+
+    await portalPasses(env);
   },
 
   /**
@@ -402,6 +430,7 @@ export default {
     const edits = await pruneBulkEdits(env.DB);
     const asked = await pruneRequests(env.DB);
     const interested = await prunePreorderInterest(env.DB);
+    await portalPasses(env);
     return Response.json({
       lapsed, unpaid, told, alerts, preorderMail, channel, groups, proofs, completed, searches, destroyed, edits, asked,
       interested,
