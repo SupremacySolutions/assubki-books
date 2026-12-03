@@ -270,6 +270,31 @@ export function additionSavings(
   });
 }
 
+/**
+ * One saving shared across lines that are priced together.
+ *
+ * When an addition completes a bundle, the saving belongs to the whole pile of
+ * copies, not to the one line that happened to tip it over: twenty Mushafs
+ * across four colours at £7 for "20 for £130" is £2.50 off each copy, so a
+ * single added copy never reads as minus £3. Shared in proportion to copies,
+ * whole pence, the rounding going to the last line - the way `groupSavings`
+ * shares it at checkout - and never more than a line costs.
+ */
+export function spreadSavings<K>(lines: { key: K; qty: number; unitPence: number; saving: number }[]): Map<K, number> {
+  const out = new Map<K, number>();
+  const total = lines.reduce((n, l) => n + Math.max(0, l.saving), 0);
+  const copies = lines.reduce((n, l) => n + Math.max(0, Math.floor(l.qty)), 0);
+  let left = total;
+  lines.forEach((line, i) => {
+    const qty = Math.max(0, Math.floor(line.qty));
+    const share = i === lines.length - 1 || copies === 0 ? left : Math.floor((total * qty) / copies);
+    const capped = Math.max(0, Math.min(share, line.unitPence * qty));
+    out.set(line.key, capped);
+    left -= capped;
+  });
+  return out;
+}
+
 /** A line's total, as charged. */
 export function lineTotal(line: { pricePence: number; qty: number; multibuyPence?: number | null }): number {
   return line.pricePence * line.qty - (line.multibuyPence ?? 0);

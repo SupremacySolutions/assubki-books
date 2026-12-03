@@ -12,7 +12,7 @@ import {
 } from '../../../../../lib/amend';
 import { sellable } from '../../../../../lib/availability';
 import { salePrice } from '../../../../../lib/sales';
-import { offersForLine, additionSavings } from '../../../../../lib/multibuy';
+import { offersForLine, additionSavings, spreadSavings } from '../../../../../lib/multibuy';
 import { notifyBooksAdded } from '../../../../../lib/notify';
 import { forgetDashboard } from '../../../../../lib/dashboard';
 import { postMessage } from '../../../../../lib/messages';
@@ -90,10 +90,22 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
    */
   await expireStaleHolds();
 
-  const items = await getOrderItems(order.id);
-  // The order's own books too: whether a new copy completes a multi-buy
-  // depends on which listing the copies already on the order belong to.
-  const priced = await sellable([...new Set([...wanted.keys(), ...items.flatMap((i) => (i.book_id == null ? [] : [i.book_id]))])]);
+  const [items, priced] = await Promise.all([getOrderItems(order.id), sellable([...wanted.keys()])]);
+
+  /*
+   * Which listing each book counts with for multi-buy - the order's own books
+   * as well as the new ones, and read without the "may this be sold?" gate:
+   * copies already held count with their colours even once the listing is
+   * taken down or its shipment has closed. A colour priced away from its
+   * listing counts on its own, as at checkout (`offersForLine`).
+   */
+  const involved = [...new Set([...wanted.keys(), ...items.flatMap((i) => (i.book_id == null ? [] : [i.book_id]))])];
+  const { results: listingRows } = await env.DB.prepare(
+    `SELECT b.id, CASE WHEN b.choice_of IS NOT NULL AND b.price_pence = p.price_pence THEN b.choice_of END AS listing
+       FROM books b LEFT JOIN books p ON p.id = b.choice_of
+      WHERE b.id IN (SELECT value FROM json_each(?1))`,
+  ).bind(JSON.stringify(involved)).all<{ id: number; listing: number | null }>();
+  const listingOf = new Map(listingRows.map((r) => [r.id, r.listing]));
 
   const lines: AmendableLine[] = items.map((item) => ({
     id: item.id,
@@ -148,12 +160,12 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
    * much (ASB-BLTR, December 2026). The copies already on the order keep their
    * quote; only the new ones earn the better rate.
    */
-  // A line whose book has since been deleted counts on its own.
+  // The colours of one listing at one price count together; any other book
+  // counts with its own copies at whatever price they were held, as before.
   const groupOf = (bookId: number | null, unitPence: number): string => {
-    if (bookId == null) return `gone:${unitPence}`;
-    const info = priced.get(bookId);
-    const group = info ? offersForLine(info).group : null;
-    return `${group === null ? `b${bookId}` : `g${group}`}:${unitPence}`;
+    if (bookId == null) return 'gone';
+    const listing = listingOf.get(bookId);
+    return listing == null ? `b${bookId}` : `g${listing}:${unitPence}`;
   };
   const savings = additionSavings(
     lines.map((line) => ({ group: groupOf(line.bookId, line.pricePence), qty: line.qty })),
@@ -166,6 +178,55 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
 
   const plan = planAddition(lines, candidates, order.discount_pence ?? 0);
   if (plan.unchanged) return back('?e=gone');
+
+  /*
+   * The saving a new copy earns is shared across every line it is priced with.
+   *
+   * One copy that completes "20 for £130" earns £10 on its own, more than it
+   * costs - left on its line that would read as minus £3. So within each pile
+   * of copies an addition touched (one listing's colours at one price, or one
+   * book at one price), what the lines have between them is spread over all
+   * of them by copies, as checkout does. The total does not change; only
+   * where it sits. Removing copies later then takes their share with them.
+   */
+  type Spot = { id: number } | { added: (typeof plan.added)[number] };
+  const piles = new Map<string, { key: Spot; qty: number; unitPence: number; saving: number }[]>();
+  const pileOf = (bookId: number | null, unitPence: number) => `${groupOf(bookId, unitPence)}|${unitPence}`;
+  const touched = new Set(plan.added.map((a) => pileOf(a.bookId, a.pricePence)));
+  for (const line of lines) {
+    const pile = pileOf(line.bookId, line.pricePence);
+    if (!touched.has(pile)) continue;
+    const joining = plan.added.filter((a) => a.mergesInto === line.id);
+    const entry = {
+      key: { id: line.id } as Spot,
+      qty: line.qty + joining.reduce((n, a) => n + a.qty, 0),
+      unitPence: line.pricePence,
+      saving: line.multibuyPence + joining.reduce((n, a) => n + a.multibuyPence, 0),
+    };
+    piles.set(pile, [...(piles.get(pile) ?? []), entry]);
+  }
+  for (const a of plan.added) {
+    if (a.mergesInto !== null) continue;
+    const pile = pileOf(a.bookId, a.pricePence);
+    piles.set(pile, [...(piles.get(pile) ?? []), { key: { added: a }, qty: a.qty, unitPence: a.pricePence, saving: a.multibuyPence }]);
+  }
+  const spread: { id: number | null; bookId: number | null; price: number; fromIncoming: number; mb: number }[] = [];
+  for (const entries of piles.values()) {
+    for (const [key, mb] of spreadSavings(entries)) {
+      if ('id' in key) {
+        const line = lines.find((l) => l.id === key.id)!;
+        spread.push({ id: line.id, bookId: null, price: line.pricePence, fromIncoming: 0, mb });
+        // What the customer's message says these copies saved.
+        for (const a of plan.added.filter((x) => x.mergesInto === line.id)) {
+          a.multibuyPence = Math.max(0, Math.min(a.pricePence * a.qty, mb - line.multibuyPence));
+        }
+      } else {
+        key.added.multibuyPence = mb;
+        spread.push({ id: null, bookId: key.added.bookId, price: key.added.pricePence, fromIncoming: key.added.fromIncoming ? 1 : 0, mb });
+      }
+    }
+  }
+  const lastExistingId = lines.reduce((n, l) => Math.max(n, l.id), 0);
 
   const note = String(form.get('note') ?? '').trim().slice(0, NOTE_MAX) || null;
 
@@ -277,6 +338,27 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
             AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))
             AND ${allowed}`,
       ).bind(order.id, joined),
+    );
+  }
+
+  // Each touched line's share of its pile's saving (see `spreadSavings` above).
+  // A new line is found by what makes it unique on this order - book, price
+  // and kind of hold - among the rows this batch inserted.
+  if (spread.length) {
+    const match = `(json_extract(j.value, '$.id') = order_items.id
+                    OR (json_extract(j.value, '$.id') IS NULL
+                        AND order_items.id > ?3
+                        AND json_extract(j.value, '$.bookId') = order_items.book_id
+                        AND json_extract(j.value, '$.price') = order_items.price_pence_snapshot
+                        AND json_extract(j.value, '$.fromIncoming') = order_items.from_incoming))`;
+    statements.push(
+      env.DB.prepare(
+        `UPDATE order_items
+            SET multibuy_pence = (SELECT json_extract(j.value, '$.mb') FROM json_each(?2) j WHERE ${match} LIMIT 1)
+          WHERE order_id = ?1
+            AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE ${match})
+            AND ${allowed}`,
+      ).bind(order.id, JSON.stringify(spread), lastExistingId),
     );
   }
 

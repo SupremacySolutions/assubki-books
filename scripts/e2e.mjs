@@ -8494,9 +8494,9 @@ async function choices() {
   const addMore = await admin(`/api/admin/orders/${small.body.ref}/add`, {
     [`add_${brown.id}`]: '3', [`add_${green.id}`]: '2',
   });
-  t.ok(!addMore.location?.includes('e='), `five more can be added in the portal (${addMore.location})`);
+  t.ok(Boolean(addMore.location) && !addMore.location.includes('e='), `five more can be added in the portal (${addMore.location})`);
   const grown = await db(
-    `SELECT oi.qty, oi.multibuy_pence AS mb, o.subtotal_pence AS sub
+    `SELECT oi.book_id AS id, oi.qty, oi.multibuy_pence AS mb, o.subtotal_pence AS sub
        FROM order_items oi JOIN orders o ON o.id = oi.order_id
       WHERE o.ref = '${small.body.ref}'`,
   );
@@ -8504,6 +8504,8 @@ async function choices() {
   const grownSaved = grown.reduce((n, l) => n + l.mb, 0);
   t.ok(grownQty === 10 && grownSaved === 1000 && grown[0].sub === 12000,
     `colours added in the portal complete the bundle (${grownQty} copies, saved ${grownSaved}p, subtotal ${grown[0]?.sub}p)`);
+  t.ok(grown.find((l) => l.id === brown.id)?.mb === 600 && grown.find((l) => l.id === green.id)?.mb === 400,
+    `and the saving is shared by copies, six brown and four green (${grown.map((l) => `${l.qty}:${l.mb}`).join(', ')})`);
   await admin(`/api/admin/orders/${small.body.ref}/status`, { status: 'cancelled' });
 
   r = await choicesApi({ action: 'stop', stock: '7' });

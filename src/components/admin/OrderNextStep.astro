@@ -51,10 +51,14 @@ const fieldsLabel = Astro.props.fieldsLabel ?? 'Details';
       const fields = card?.querySelector('[data-next-fields]');
       const button = card?.querySelector(`button[form="${formId}"]`);
       if (!fields || !button) return;
-      const phone = window.matchMedia('(max-width: 767px)');
-      if (phone.matches) fields.open = false;
+      // Only on a phone, and only the first press: after that the button
+      // does what it says, folded or not.
+      if (!window.matchMedia('(max-width: 767px)').matches) return;
+      fields.open = false;
+      let shown = false;
       button.addEventListener('click', (event) => {
-        if (fields.open) return;
+        if (shown || fields.open) return;
+        shown = true;
         event.preventDefault();
         fields.open = true;
         fields.querySelector('input, select')?.focus();

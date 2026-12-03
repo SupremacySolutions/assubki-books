@@ -239,7 +239,7 @@ export default async function () {
     const confirmed = primary(await html(orderPath));
     t.ok(confirmed.includes('Payment received and posted') && !confirmed.includes('Payment received, not posted yet'),
       'a confirmed delivery promotes just one status action');
-    t.ok(confirmed.includes('name="tracking"') && confirmed.includes('form="step-dispatched"'),
+    t.ok(/name="tracking"[^>]*form="step-dispatched"/.test(confirmed),
       'the tracking fields sit in the Next step card with the button that sends them');
     await admin(`${api}/status`, { status: 'paid' });
     const paidPage = await html(orderPath);
