@@ -1,5 +1,4 @@
 ---
-import { env } from 'cloudflare:workers';
 import Admin from '../../layouts/Admin.astro';
 import {
   getSettings,
@@ -10,28 +9,21 @@ import {
   partLabelKey,
 } from '../../lib/settings';
 import { DEFAULT_REPLIES } from '../../lib/messages';
-import { botConfigured, botUsername, ownerOptInLink } from '../../lib/telegram';
-import { emailConfigured, ownerAddress, lastEmailError, fromAddress } from '../../lib/email';
 import { recentFailures } from '../../lib/login-throttle';
-import { googleBooksReachable, type ProviderState } from '../../lib/cover-search';
+import { passwordFallbackActive } from '../../lib/admin-auth';
+import { ownerDevices } from '../../lib/owner-push';
+import { warningInput } from '../../lib/portal-status';
+import { systemStatus } from '../../lib/warnings';
+import HealthSection from '../../components/admin/settings/HealthSection.astro';
+import NotificationsSection from '../../components/admin/settings/NotificationsSection.astro';
 
-const [settings, emailError, failedSignIns] = await Promise.all([
+const [settings, failedSignIns, devices, status] = await Promise.all([
   getSettings(),
-  lastEmailError(),
   recentFailures(),
+  ownerDevices().catch(() => []),
+  warningInput({ fresh: true }).then(systemStatus),
 ]);
-const ownerTelegramLink = await ownerOptInLink();
-/*
- * Asked rather than assumed. Reporting "Connected" on the strength of a key
- * existing would hide the one mistake that is easy to make here - a website or
- * IP restriction the Worker cannot satisfy - behind a green line saying all is
- * well. A failure to reach Google is itself reported rather than thrown: this
- * panel is a status page, and it should survive the thing it is reporting on.
- */
-const googleBooks = await googleBooksReachable(
-  (env as unknown as { GOOGLE_BOOKS_API_KEY?: string }).GOOGLE_BOOKS_API_KEY,
-  { signal: AbortSignal.timeout(6_000) },
-).catch((): ProviderState => 'unavailable');
+const signedIn = Astro.locals.admin;
 
 /* The order discount, as the form needs it: pounds in the box, not pence. */
 const discountOn = settings.order_discount_active === '1';
@@ -39,19 +31,6 @@ const discountThreshold = settings.order_discount_threshold ?? '';
 const discountPercent = settings.order_discount_percent ?? '';
 const saved = Astro.url.searchParams.get('saved');
 const unbound = Astro.url.searchParams.get('unbound');
-
-/*
- * Whether the bound chat can be shown to be the handle customers are given.
- *
- * A Telegram account need not have a username, and then the label is a display
- * name that proves nothing. That is worth saying out loud rather than implying
- * a check that did not happen.
- */
-const boundLabel = (settings.owner_telegram_label ?? '').trim();
-const handle = (v: string) => v.trim().replace(/^@/, '').toLowerCase();
-const alertsUnverified =
-  Boolean(settings.owner_telegram_chat_id) &&
-  (!boundLabel.startsWith('@') || handle(boundLabel) !== handle(settings.contact_telegram ?? ''));
 
 const draftGroups = [
   {
@@ -68,20 +47,35 @@ const draftGroups = [
     slots: COLLECTION_PLACES.map((p) => ({ ...p, cash: false })),
   },
 ];
+/*
+ * Six sections, one at a time, chosen by ?s= rather than by script. The old
+ * section names still work as addresses: each lands on the section that now
+ * holds what it used to show.
+ */
 const SECTIONS = [
-  { id: 'messages', group: 'Orders', label: 'Payment wording' },
-  { id: 'discount', group: 'Orders', label: 'Order discount' },
-  { id: 'replies', group: 'Orders', label: 'Saved replies' },
-  { id: 'contact', group: 'Shop', label: 'Where people reach you' },
-  { id: 'alerts', group: 'Shop', label: 'Owner alerts' },
-  { id: 'maintenance', group: 'Shop', label: 'Closing the shop' },
-  { id: 'security', group: 'Account', label: 'Getting in' },
+  { id: 'shop', label: 'Shop', sub: 'Opening and closing, what customers see' },
+  { id: 'payments', label: 'Payments', sub: 'Payment drafts, order discount' },
+  { id: 'messages', label: 'Messages', sub: 'Saved replies, how people reach you' },
+  {
+    id: 'notifications',
+    label: 'Phone notifications',
+    sub: devices.length ? `On for ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}` : 'Off',
+  },
+  { id: 'signin', label: 'Sign-in and devices', sub: 'Google account, signing out' },
+  { id: 'health', label: 'Connections and health', sub: status.ok ? 'All working' : status.text, alert: !status.ok },
 ] as const;
-
 type SectionId = (typeof SECTIONS)[number]['id'];
-const asked = Astro.url.searchParams.get('s');
-const section = (SECTIONS.find((x) => x.id === asked)?.id ?? 'messages') as SectionId;
-const groups = [...new Set(SECTIONS.map((s) => s.group))];
+const MOVED: Record<string, SectionId> = {
+  discount: 'payments',
+  replies: 'messages',
+  contact: 'messages',
+  alerts: 'health',
+  maintenance: 'shop',
+  security: 'signin',
+};
+const asked = Astro.url.searchParams.get('s') ?? '';
+const section: SectionId = SECTIONS.find((x) => x.id === asked)?.id ?? MOVED[asked] ?? 'shop';
+const origin = (Astro.site ?? new URL(Astro.url.origin)).origin;
 ---
 
 <Admin title="Settings">
@@ -96,8 +90,8 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
     unbound && (
       <p class="mb-5 p-3 bg-[var(--color-outstock)]/10 border border-[var(--color-outstock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-outstock)] leading-relaxed">
         The Telegram handle changed, so owner alerts were disconnected - they were still going to
-        the previous chat, which is not something the handle can redirect. Connect the new one
-        below to start receiving them again.
+        the previous chat, which is not something the handle can redirect. Connect the new one in
+        <a href="/admin/settings?s=health#alerts" class="underline">Connections and health</a> to start receiving them again.
       </p>
     )
   }
@@ -110,37 +104,41 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
     scrolling past things nobody was changing. A list down the side also says
     what the portal can do, which a long scroll never did.
   */}
-  <div class="grid gap-6 lg:grid-cols-[13rem_1fr] items-start">
+  <div class="grid gap-6 lg:grid-cols-[16rem_1fr] items-start">
     <nav aria-label="Settings sections" class="lg:sticky lg:top-[92px]">
-      <ul class="space-y-0.5">
-        {groups.map((group) => (
-          <>
-            <li class="eyebrow px-2 pt-3 pb-1">{group}</li>
-            {SECTIONS.filter((s) => s.group === group).map((s) => (
-              <li>
-                <a
-                  href={`/admin/settings?s=${s.id}`}
-                  aria-current={s.id === section ? 'page' : undefined}
-                  class:list={[
-                    'block px-3 py-2 rounded-[var(--radius-field)] text-[14px]',
-                    s.id === section
-                      ? 'bg-[var(--color-wash-soft)] text-[var(--color-navy)] font-medium'
-                      : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-paper)]',
-                  ]}
-                >
-                  {s.label}
-                </a>
-              </li>
-            ))}
-          </>
+      <ul class="flex flex-col gap-1">
+        {SECTIONS.map((x) => (
+          <li>
+            <a
+              href={`/admin/settings?s=${x.id}`}
+              aria-current={x.id === section ? 'page' : undefined}
+              data-section={x.id}
+              data-alert={'alert' in x && x.alert ? 'true' : undefined}
+              class:list={[
+                'flex items-start gap-2 min-h-11 px-3 py-2.5 rounded-[10px] border no-underline text-[var(--color-ink)]',
+                x.id === section
+                  ? 'bg-white border-[var(--color-rule-soft)] shadow-[inset_3px_0_0_#184485]'
+                  : 'border-transparent hover:bg-white/60',
+              ]}
+            >
+              <span class="flex-1 min-w-0">
+                <span class="block text-[14.5px] font-medium">{x.label}</span>
+                <span class:list={['block text-[12.5px]', 'alert' in x && x.alert ? 'text-[#9a1c12]' : 'text-[#626a79]']}>{x.sub}</span>
+              </span>
+              {'alert' in x && x.alert && (
+                <span class="mt-1.5 w-2 h-2 rounded-full bg-[#b42318] shrink-0" aria-label="Needs a look"></span>
+              )}
+            </a>
+          </li>
         ))}
       </ul>
     </nav>
 
     <div class="min-w-0 max-w-2xl space-y-5">
       {
-        section === 'messages' && (
+        section === 'payments' && (
           <form method="post" action="/api/admin/settings" class="space-y-5">
+            <input type="hidden" name="s" value="payments" />
     <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
       <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">
         Payment drafts
@@ -213,8 +211,9 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
       }
 
       {
-        section === 'contact' && (
+        section === 'messages' && (
           <form method="post" action="/api/admin/settings" class="space-y-5">
+            <input type="hidden" name="s" value="messages" />
     <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
       <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">
         Where people reach you
@@ -241,11 +240,11 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
         )
       }
 
-      {/* Outside any form. It used to sit inside the settings form, which is
-          invalid HTML - a browser drops the inner form, so "Sign out
-          everywhere" was posting the settings instead of signing out. */}
+      {/* Its own form: it had none, so the boxes rendered and nothing saved them. */}
       {
-        section === 'discount' && (
+        section === 'payments' && (
+          <form method="post" action="/api/admin/settings" class="space-y-5">
+          <input type="hidden" name="s" value="payments" />
           <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
             <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">Order discount</h2>
             <p class="mt-1.5 text-[14px] text-[var(--color-ink-soft)] leading-relaxed max-w-xl">
@@ -323,52 +322,56 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
               </p>
             </div>
           </section>
+            <button type="submit" class="btn btn-primary">Save discount</button>
+          </form>
         )
       }
 
-      {section === 'security' && (
+      {section === 'signin' && (
     <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
-      <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">Getting in</h2>
+      <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">Sign-in and devices</h2>
       <p class="mt-1.5 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
-        Five wrong passwords from one place and it stops taking guesses from there for fifteen
-        minutes.
+        The portal opens with the shop's Google account, checked by Cloudflare Access before a page
+        is shown. A device stays signed in for a month.
       </p>
 
-      <dl class="mt-3 space-y-2 text-[14.5px]">
-        <div class="flex justify-between gap-4">
-          <dt class="text-[var(--color-ink-soft)]">Failed sign-ins, last 24 hours</dt>
-          <dd
-            class:list={[
-              'text-right tabular-nums',
-              failedSignIns.count > 20 ? 'text-[var(--color-outstock)] font-medium' : '',
-            ]}
-          >
-            {failedSignIns.count}
-            {failedSignIns.lastAt && (
-              <span class="block text-[13px] text-[var(--color-ink-faint)]">
-                last {new Date(failedSignIns.lastAt * 1000).toLocaleString('en-GB')}
-              </span>
-            )}
-          </dd>
+      <dl class="mt-4 space-y-2 text-[14.5px]">
+        <div class="flex flex-wrap justify-between gap-x-4">
+          <dt class="text-[var(--color-ink-soft)]">Signed in as</dt>
+          <dd class="text-right break-all" data-signed-in-as>{signedIn?.email ?? 'Unknown'}</dd>
         </div>
+        <div class="flex flex-wrap justify-between gap-x-4">
+          <dt class="text-[var(--color-ink-soft)]">Password sign-in</dt>
+          <dd class="text-right">{passwordFallbackActive() ? 'Still on - remove ADMIN_PASSWORD once Google sign-in works' : 'Off'}</dd>
+        </div>
+        {passwordFallbackActive() && (
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-[var(--color-ink-soft)]">Wrong passwords, last 24 hours</dt>
+            <dd class:list={['text-right tabular-nums', failedSignIns.count > 20 ? 'text-[var(--color-outstock)] font-medium' : '']}>
+              {failedSignIns.count}
+              {failedSignIns.lastAt && (
+                <span class="block text-[13px] text-[#626a79]">last {new Date(failedSignIns.lastAt * 1000).toLocaleString('en-GB')}</span>
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
 
       <form method="post" action="/api/admin/sign-out-everywhere" class="mt-4 pt-3 border-t border-[var(--color-rule)]">
-        <button type="submit" class="btn btn-ghost !py-1.5 !text-[13.5px]">
-          Sign out everywhere
-        </button>
-        <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
-          Ends every signed-in session, including this one. Use it if the password has been shared,
-          or a device was left signed in somewhere.
+        <button type="submit" class="btn btn-ghost min-h-11 !text-[13.5px]">Sign out everywhere</button>
+        <p class="mt-1.5 text-[13px] text-[#626a79] leading-relaxed">
+          Ends every signed-in portal session, including this one. Use it if a device was lost or
+          left signed in somewhere. Phone notifications are turned off per device under
+          <a href="/admin/settings?s=notifications" class="text-[var(--color-navy)] underline underline-offset-2">Phone notifications</a>.
         </p>
       </form>
     </section>
       )}
 
       {
-        section === 'replies' && (
+        section === 'messages' && (
           <form method="post" action="/api/admin/settings" class="space-y-5">
-            <input type="hidden" name="s" value="replies" />
+            <input type="hidden" name="s" value="messages" />
             <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
               <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">
                 Saved replies
@@ -399,8 +402,9 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
       }
 
       {
-        section === 'maintenance' && (
+        section === 'shop' && (
           <form method="post" action="/api/admin/settings" class="space-y-5">
+            <input type="hidden" name="s" value="shop" />
             <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
               <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">
                 Closing the shop
@@ -428,81 +432,14 @@ const groups = [...new Set(SECTIONS.map((s) => s.group))];
         )
       }
 
-      {section === 'alerts' && (
-  <section class="mt-8 max-w-2xl bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5">
-    <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold">Connections</h2>
-    <dl class="mt-4 space-y-3 text-[14.5px]">
-      <div class="flex justify-between gap-4">
-        <dt class="text-[var(--color-ink-soft)]">Customer email</dt>
-        <dd
-          class:list={[
-            'text-right max-w-[60%]',
-            emailConfigured() && !emailError
-              ? 'text-[var(--color-instock)]'
-              : 'text-[var(--color-outstock)]',
-          ]}
-        >
-          {!emailConfigured()
-            ? 'Not configured'
-            : emailError
-              ? `Failing as ${fromAddress()} - ${emailError}`
-              : `Sending · orders go to ${ownerAddress()}`}
-        </dd>
-      </div>
-      <div class="flex justify-between gap-4">
-        <dt class="text-[var(--color-ink-soft)]">Owner Telegram alerts</dt>
-        <dd class="text-right max-w-[60%]">
-          {settings.owner_telegram_chat_id ? (
-            <>
-              <span class="text-[var(--color-instock)]">
-                Connected{boundLabel ? ` · ${boundLabel}` : ''}
-              </span>
-              {/* Without this, recovering from a wrong chat being bound needed
-                  direct database access. */}
-              <form method="post" action="/api/admin/settings/unbind-telegram" class="inline">
-                <button
-                  type="submit"
-                  class="ml-3 text-[13.5px] text-[var(--color-outstock)] underline underline-offset-2"
-                >
-                  Disconnect
-                </button>
-              </form>
-              {alertsUnverified && ownerTelegramLink && (
-                <span class="block mt-1 text-[13px] text-[var(--color-ink-faint)] leading-relaxed">
-                  We cannot confirm this is {settings.contact_telegram || 'the contact handle'} -
-                  alerts go to whichever chat pressed Start, not to a handle.{' '}
-                  <a href={ownerTelegramLink} class="text-[var(--color-navy)] underline">
-                    Reconnect
-                  </a>{' '}
-                  from the right account if this is wrong.
-                </span>
-              )}
-            </>
-          ) : ownerTelegramLink ? (
-            <a href={ownerTelegramLink} class="text-[var(--color-navy)] underline">Connect this chat</a>
-          ) : (
-            'Set ADMIN_SESSION_SECRET first'
-          )}
-        </dd>
-      </div>
-      <div class="flex justify-between gap-4">
-        <dt class="text-[var(--color-ink-soft)]">Telegram bot</dt>
-        <dd class:list={[botConfigured() ? 'text-[var(--color-instock)]' : 'text-[var(--color-outstock)]']}>
-          {botConfigured() ? `Connected${botUsername() ? ` · @${botUsername()}` : ''}` : 'Not configured'}
-        </dd>
-      </div>
-      <div class="flex justify-between gap-4">
-        <dt class="text-[var(--color-ink-soft)]">Google Books covers</dt>
-        <dd class:list={[googleBooks === 'available' ? 'text-[var(--color-instock)]' : 'text-[var(--color-outstock)]']}>
-          {googleBooks === 'available'
-            ? 'Connected · second cover source'
-            : googleBooks === 'not-configured'
-              ? 'Not configured · Open Library only'
-              : 'Key set but Google refused it · check the key is restricted to the Books API, and that it has no website or IP restriction'}
-        </dd>
-      </div>
-    </dl>
-  </section>
+      {section === 'notifications' && <NotificationsSection />}
+
+      {section === 'health' && (
+        <HealthSection
+          origin={origin}
+          repaired={Astro.url.searchParams.get('telegram')}
+          repairFailure={Astro.url.searchParams.get('why')}
+        />
       )}
     </div>
   </div>

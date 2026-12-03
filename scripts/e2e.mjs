@@ -2252,7 +2252,7 @@ async function ownerSettings() {
     'with an address beside it for anyone without Telegram');
 
   // --- the settings page itself ---------------------------------------------
-  const page = visibleText(await html('/admin/settings'));
+  const page = visibleText(await html('/admin/settings?s=payments'));
   t.ok(page.includes('How they pay') && page.includes('Where they collect'),
     'settings keeps how they pay apart from where they collect');
   t.ok(page.includes('Name for this one'),

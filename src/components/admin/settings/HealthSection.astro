@@ -1,0 +1,298 @@
+---
+/*
+ * Settings › Connections and health: everything the shop relies on, whether
+ * it is working, and the fix when it is not. It replaces the separate Health
+ * page, whose address (/admin/health) now shows this same section.
+ *
+ * Plumbing only. Nothing about orders, takings or stock lives here: those are
+ * the dashboard's, and the portal once had two pages both called Dashboard
+ * showing overlapping figures (see /admin/dashboard).
+ */
+import { env } from 'cloudflare:workers';
+import { d1Usage, compact } from '../../../lib/d1-usage';
+import { webhookHealth, botConfigured, botUsername, ownerOptInLink } from '../../../lib/telegram';
+import { emailUsage, usedAgainstLimits, RESEND_DAILY_LIMIT, RESEND_MONTHLY_LIMIT } from '../../../lib/email-usage';
+import { emailConfigured, emailDryRun, fromAddress, lastEmailError, ownerAddress } from '../../../lib/email';
+import { googleBooksReachable, type ProviderState } from '../../../lib/cover-search';
+import { ownerDevices } from '../../../lib/owner-push';
+import { trafficSummary } from '../../../lib/traffic';
+import { getSettings } from '../../../lib/settings';
+
+interface Props {
+  origin: string;
+  /** ?telegram=fixed|failed and ?why=, from reconnecting the bot. */
+  repaired: string | null;
+  repairFailure: string | null;
+}
+const { origin, repaired, repairFailure } = Astro.props;
+
+const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googleBooks] = await Promise.all([
+  d1Usage(),
+  webhookHealth(origin),
+  emailUsage(),
+  lastEmailError(),
+  ownerDevices().catch(() => []),
+  trafficSummary(7).catch(() => null),
+  getSettings(),
+  ownerOptInLink(),
+  googleBooksReachable((env as unknown as { GOOGLE_BOOKS_API_KEY?: string }).GOOGLE_BOOKS_API_KEY, {
+    signal: AbortSignal.timeout(6_000),
+  }).catch((): ProviderState => 'unavailable'),
+]);
+
+const mailUsed = mail ? usedAgainstLimits(mail) : null;
+const mailDayShare = mailUsed ? mailUsed.today / RESEND_DAILY_LIMIT : 0;
+const mailMonthShare = mailUsed ? mailUsed.month / RESEND_MONTHLY_LIMIT : 0;
+const mailStopped = Boolean(mail?.refused) || mailDayShare >= 1 || mailMonthShare >= 1;
+
+/* The owner's Telegram alerts go to a chat id, which proves nothing about the handle. */
+const boundLabel = (settings.owner_telegram_label ?? '').trim();
+const handle = (v: string) => v.trim().replace(/^@/, '').toLowerCase();
+const alertsUnverified =
+  Boolean(settings.owner_telegram_chat_id) &&
+  (!boundLabel.startsWith('@') || handle(boundLabel) !== handle(settings.contact_telegram ?? ''));
+
+type State = 'ok' | 'bad' | 'unknown' | 'off';
+interface Line { name: string; state: State; detail: string; action?: { label: string; href: string } }
+
+const lines: Line[] = [
+  !emailConfigured()
+    ? { name: 'Customer email', state: 'bad', detail: 'Not set up, so customers are not emailed. RESEND_API_KEY is missing.', action: { label: 'How to set it up', href: '#email' } }
+    : mailStopped || mailError
+      ? { name: 'Customer email', state: 'bad', detail: mailStopped ? 'Stopped: over the sending limit until it resets.' : `Failing as ${fromAddress()}: ${mailError}`, action: { label: 'See what went wrong', href: '#email' } }
+      : { name: 'Customer email', state: 'ok', detail: `Sending · order copies go to ${ownerAddress()}` },
+  !botConfigured()
+    ? { name: 'Telegram bot and channel', state: 'bad', detail: 'Not set up. TELEGRAM_BOT_TOKEN is missing.' }
+    : !bot
+      ? { name: 'Telegram bot and channel', state: 'unknown', detail: 'Telegram could not be asked just now.', action: { label: 'Details', href: '#telegram' } }
+      : bot.problems.length
+        ? { name: 'Telegram bot and channel', state: 'bad', detail: 'Customer messages are not reaching the shop.', action: { label: 'Reconnect', href: '#telegram' } }
+        : { name: 'Telegram bot and channel', state: 'ok', detail: `Receiving messages${botUsername() ? ` · @${botUsername()}` : ''}` },
+  settings.owner_telegram_chat_id
+    ? { name: 'Your Telegram alerts', state: alertsUnverified ? 'unknown' : 'ok', detail: `Connected${boundLabel ? ` · ${boundLabel}` : ''}`, action: { label: 'Manage', href: '#alerts' } }
+    : { name: 'Your Telegram alerts', state: 'bad', detail: 'Not connected, so new orders only reach you by email.', action: ownerLink ? { label: 'Connect', href: ownerLink } : undefined },
+  devices.length === 0
+    ? { name: 'Phone notifications', state: 'off', detail: 'Off on every device.', action: { label: 'Turn on', href: '/admin/settings?s=notifications' } }
+    : devices.some((d) => d.failures === 0)
+      ? { name: 'Phone notifications', state: 'ok', detail: `On for ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}` }
+      : { name: 'Phone notifications', state: 'bad', detail: 'No device is taking them. Turn them off and on again on your phone.', action: { label: 'Open', href: '/admin/settings?s=notifications' } },
+  { name: 'Database', state: 'ok', detail: usage ? `Rows read today ${usage.rowsRead.toLocaleString('en-GB')} · no daily limit on the paid plan` : 'No daily limit on the paid plan.' },
+  traffic
+    ? { name: 'Website traffic and robots', state: 'ok', detail: `${traffic.uniques.toLocaleString('en-GB')} visitors counted this week · robots are left out` }
+    : { name: 'Website traffic and robots', state: 'bad', detail: 'Visitors are not being counted. The Cloudflare API token needs “Account Analytics: Read”.', action: { label: 'Crawlers and bot traffic', href: '#traffic' } },
+  googleBooks === 'available'
+    ? { name: 'Google Books covers', state: 'ok', detail: 'Connected · second cover source' }
+    : googleBooks === 'not-configured'
+      ? { name: 'Google Books covers', state: 'off', detail: 'Not configured · Open Library only' }
+      : { name: 'Google Books covers', state: 'bad', detail: 'Key set but Google refused it · check the key is restricted to the Books API, and that it has no website or IP restriction' },
+];
+
+const WORD: Record<State, string> = { ok: 'Working', bad: 'Needs a look', unknown: 'Not checked', off: 'Off' };
+const CHIP: Record<State, string> = {
+  ok: 'bg-[#e2efe6] text-[#24563a]',
+  bad: 'bg-[#b42318] text-white',
+  unknown: 'bg-[#f6ecd2] text-[#6b4f0e]',
+  off: 'bg-[#eef0f3] text-[#4a5568]',
+};
+const label = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
+---
+
+<section class="flex flex-col gap-6" aria-labelledby="health-title">
+  <div>
+    <h2 id="health-title" class="font-[family-name:var(--font-display)] text-[22px] font-semibold">Connections and health</h2>
+    <p class="mt-1 text-[14px] text-[#4a5568] leading-relaxed">
+      Everything the shop relies on, whether it is working, and the fix when it isn’t.
+    </p>
+  </div>
+
+  <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden" data-health>
+    {lines.map((l, i) => (
+      <li class:list={['flex flex-wrap items-start gap-3 px-4 py-3.5', i > 0 && 'border-t border-[#f0eee9]']} data-health-line={l.name} data-state={l.state}>
+        <span class="flex-[1_1_260px] min-w-0">
+          <span class="text-[14.5px] font-medium">{l.name}</span>
+          <span class:list={['ml-1.5 inline-block px-2 py-0.5 rounded-full text-[12px] font-medium align-middle', CHIP[l.state]]}>{WORD[l.state]}</span>
+          <span class="block mt-1 text-[13px] text-[#626a79] leading-snug break-words">{l.detail}</span>
+        </span>
+        {l.action && (
+          <a href={l.action.href} class="inline-flex items-center min-h-11 px-3 text-[13.5px] font-medium text-[var(--color-navy)] underline underline-offset-2">{l.action.label}</a>
+        )}
+      </li>
+    ))}
+  </ul>
+
+  {/* The bot, as Telegram sees it. From 31 August to 16 October every customer
+      message failed on Telegram's side - the webhook pointed at an address the
+      shop had started redirecting - and nothing here could tell. */}
+  {botConfigured() && (
+    <section id="telegram" aria-labelledby="telegram-title">
+      <h3 id="telegram-title" class="eyebrow mb-2">Telegram bot</h3>
+      <div class:list={['p-4 bg-white border rounded-[var(--radius-panel)] text-[14.5px]', bot && bot.problems.length > 0 ? 'border-[var(--color-outstock)]' : 'border-[var(--color-rule-soft)]']}>
+        {repaired === 'fixed' && <p class="mb-3 text-[var(--color-instock)]">Reconnected. Anything waiting is being delivered now.</p>}
+        {repaired === 'failed' && <p class="mb-3 text-[var(--color-outstock)]">Could not reconnect: {repairFailure ?? 'no reason given'}</p>}
+        {!bot ? (
+          <p class="text-[var(--color-ink-soft)]">
+            Telegram could not be asked just now, so this cannot say whether messages are arriving.
+            That is not the same as everything being fine.
+          </p>
+        ) : bot.problems.length === 0 ? (
+          <>
+            <p class="font-semibold text-[var(--color-instock)]">Receiving messages</p>
+            <p class="mt-1.5 text-[13.5px] text-[#626a79]">
+              Customers who press Start, message the bot or send a payment screenshot reach the shop.
+              {bot.pending > 0 ? ` ${bot.pending} in flight.` : ' Nothing waiting.'}
+            </p>
+          </>
+        ) : (
+          <>
+            <p class="font-semibold text-[var(--color-outstock)]">Customer messages are not reaching the shop</p>
+            <ul class="mt-2 list-disc pl-5 space-y-1 text-[var(--color-ink-soft)]">{bot.problems.map((p) => <li>{p}</li>)}</ul>
+            <p class="mt-3 text-[13.5px] text-[#626a79]">Telegram keeps undelivered messages for a day, then throws them away.</p>
+          </>
+        )}
+        <form method="post" action="/api/admin/telegram/webhook" class="mt-3">
+          <button type="submit" class:list={['btn min-h-11', bot && bot.problems.length > 0 ? 'btn-primary' : 'btn-ghost']}>Reconnect the bot to the shop</button>
+        </form>
+      </div>
+    </section>
+  )}
+
+  <section id="alerts" aria-labelledby="alerts-title">
+    <h3 id="alerts-title" class="eyebrow mb-2">Your Telegram alerts</h3>
+    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[14.5px]">
+      {settings.owner_telegram_chat_id ? (
+        <>
+          <div class="flex flex-wrap items-center gap-x-3">
+            <span class="text-[var(--color-instock)]">Connected{boundLabel ? ` · ${boundLabel}` : ''}</span>
+            <form method="post" action="/api/admin/settings/unbind-telegram">
+              <button type="submit" class="min-h-11 text-[13.5px] text-[var(--color-outstock)] underline underline-offset-2">Disconnect</button>
+            </form>
+          </div>
+          {alertsUnverified && ownerLink && (
+            <p class="mt-1 text-[13px] text-[#626a79] leading-relaxed">
+              We cannot confirm this is {settings.contact_telegram || 'the contact handle'} - alerts go to
+              whichever chat pressed Start, not to a handle. <a href={ownerLink} class="text-[var(--color-navy)] underline">Reconnect</a> from
+              the right account if this is wrong.
+            </p>
+          )}
+        </>
+      ) : ownerLink ? (
+        <a href={ownerLink} class="text-[var(--color-navy)] underline">Connect this chat</a>
+      ) : (
+        <p>Set ADMIN_SESSION_SECRET first.</p>
+      )}
+    </div>
+  </section>
+
+  {/* Email, against Resend's free-plan allowance: 100 a day, 3,000 a month.
+      Past either, every send is refused until it resets. */}
+  <section id="email" aria-labelledby="email-title">
+    <h3 id="email-title" class="eyebrow mb-2">Email</h3>
+    <div class:list={['p-4 bg-white border rounded-[var(--radius-panel)] text-[14.5px]', mailStopped ? 'border-[var(--color-outstock)]' : 'border-[var(--color-rule-soft)]']}>
+      {emailDryRun() && (
+        <p class="mb-3 text-[13.5px] text-[var(--color-ink-soft)]">Email is in dry-run mode here, so nothing is sent and nothing new is counted.</p>
+      )}
+      {!mail || !mailUsed ? (
+        <p class="text-[var(--color-ink-soft)]">Email usage could not be read just now. That is not the same as everything being fine.</p>
+      ) : (
+        <>
+          {mail.refused && (
+            <p class="mb-3 font-semibold text-[var(--color-outstock)]">
+              Email has stopped: Resend refused a send for being over the
+              {mail.refused.kind === 'daily' ? ' daily ' : ' monthly '}limit. Nothing will reach customers until it
+              resets{mail.refused.kind === 'daily' ? ' at 1am (midnight UTC)' : ''}.
+            </p>
+          )}
+          <div class="grid gap-4 sm:grid-cols-2">
+            {[
+              { label: 'Sent today', used: mailUsed.today, limit: RESEND_DAILY_LIMIT, share: mailDayShare, note: 'resets at midnight UTC' },
+              { label: 'Sent this month', used: mailUsed.month, limit: RESEND_MONTHLY_LIMIT, share: mailMonthShare, note: 'Resend free plan' },
+            ].map((row) => (
+              <div>
+                <p class="eyebrow">{row.label}</p>
+                <p class="mt-1.5 text-[26px] font-semibold leading-none tabular-nums" data-email-used={row.used}>
+                  {row.used.toLocaleString('en-GB')}
+                  <span class="text-[15px] font-normal text-[#626a79]"> of {row.limit.toLocaleString('en-GB')}</span>
+                </p>
+                <div class="mt-2 h-2 bg-[var(--color-paper)] rounded-full overflow-hidden">
+                  <div
+                    class:list={['h-full rounded-full', row.share >= 1 ? 'bg-[var(--color-outstock)]' : row.share >= 0.75 ? 'bg-[var(--color-navy)]' : 'bg-[var(--color-instock)]']}
+                    style={`width:${Math.min(100, row.share * 100).toFixed(1)}%`}
+                  />
+                </div>
+                <p class="mt-1 text-[12.5px] text-[#626a79]">{row.note}</p>
+              </div>
+            ))}
+          </div>
+          {mail.refusedToday > 0 && !mail.refused && (
+            <p class="mt-3 text-[13.5px] text-[var(--color-outstock)]">
+              {mail.refusedToday} {mail.refusedToday === 1 ? 'email was' : 'emails were'} refused today.
+            </p>
+          )}
+          {mailError && <p class="mt-3 text-[13px] text-[var(--color-ink-soft)]">Last failure: <span class="font-mono break-words">{mailError}</span></p>}
+          <p class="mt-3 text-[12.5px] text-[#626a79]">
+            {mailUsed.source === 'resend'
+              ? "Resend's own count, which includes anything else sending from the same Resend account."
+              : "Counted by the shop as it sends. Resend's own figure appears here after its next send, if it reports one."}
+          </p>
+        </>
+      )}
+    </div>
+  </section>
+
+  <section aria-labelledby="db-title">
+    <h3 id="db-title" class="eyebrow mb-2">Database</h3>
+    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[14.5px]">
+      {!usage ? (
+        <>
+          <p class="text-[var(--color-ink-soft)]">
+            Not set up: reading the database's usage needs a Cloudflare API token with
+            <strong> Account Analytics: Read</strong>, set as a secret:
+          </p>
+          <pre class="mt-3 p-3 bg-[var(--color-paper)] rounded-[3px] overflow-x-auto text-[13px]"><code>npx wrangler secret put CLOUDFLARE_API_TOKEN</code></pre>
+          <p class="mt-3 text-[13.5px] text-[#626a79]">Everything else works as normal without it. The shop is on the paid plan, which has no daily limit.</p>
+        </>
+      ) : (
+        <>
+          <p class="eyebrow">Rows read today</p>
+          <p class="mt-1.5 text-[26px] font-semibold leading-none tabular-nums">{usage.rowsRead.toLocaleString('en-GB')}</p>
+          <p class="mt-1.5 text-[13.5px] text-[#626a79]">
+            {usage.readQueries.toLocaleString('en-GB')} queries · {usage.rowsWritten.toLocaleString('en-GB')} rows written ·
+            no daily limit on the paid plan (since 25 November 2026)
+          </p>
+          <div class="mt-4 flex items-end gap-2 h-28" aria-label="Rows read, last seven days">
+            {usage.days.map((d) => (
+              <div class="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                <span class="text-[11.5px] tabular-nums text-[#626a79]">{compact(d.rowsRead)}</span>
+                <div class="w-full rounded-t-[2px] bg-[var(--color-navy)]" style={`height:${Math.max(2, (d.rowsRead / peak) * 80)}px`} />
+                <span class="text-[11.5px] text-[#626a79] truncate">{label(d.date)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  </section>
+
+  <section id="traffic" aria-labelledby="traffic-title">
+    <h3 id="traffic-title" class="eyebrow mb-2">Where the traffic comes from</h3>
+    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[14.5px] text-[var(--color-ink-soft)] space-y-3">
+      <p>
+        Visitors are counted without cookies and robots are left out; the figures are on the dashboard.
+        Cloudflare sees every request before it reaches the shop, including robots, so bot traffic is
+        a link rather than a copy.
+      </p>
+      <p>
+        <a href="https://dash.cloudflare.com/?to=/:account/assubkibooks.co.uk/security/analytics" rel="noreferrer noopener" target="_blank" class="inline-flex items-center min-h-11 text-[var(--color-navy)] hover:underline underline-offset-2">
+          Crawlers and bot traffic &rarr;
+        </a>
+      </p>
+      <p class="text-[13.5px] text-[#626a79]">
+        On 24 and 25 September 2026 the shop went offline for an hour each day because AI crawlers
+        (Amazonbot, GPTBot, Meta-ExternalAgent: about 92% of all traffic) used up the free plan's
+        database allowance. Blocking them in Cloudflare's crawler settings cut traffic by roughly 85%.
+        If robot traffic climbs again, that list is the first place to look.
+      </p>
+    </div>
+  </section>
+</section>
