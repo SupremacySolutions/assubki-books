@@ -9140,7 +9140,7 @@ async function reviews() {
   await db(`UPDATE orders SET review_invited_at = NULL, review_invite_failures = 2 WHERE ref = '${bounced.ref}'`);
 
   let panel = visibleText(await html('/admin/reviews'));
-  t.ok(/Left to ask\s*[1-9]/.test(panel) && panel.includes('Send to the next'), 'the portal shows who is left to ask, with a button');
+  t.ok(/Left to ask\s*[1-9]/.test(panel) && panel.includes('Ask the next'), 'the portal shows who is left to ask, with a button');
   t.ok(/Could not reach\s*[1-9]/.test(panel), 'and counts customers who could not be reached');
 
   // Press until nobody is left (each press is one batch).

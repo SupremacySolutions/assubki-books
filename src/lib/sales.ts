@@ -164,6 +164,8 @@ export interface SaleRow {
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
+  starts_at: number | null;
+  ends_at: number | null;
   books: number;
   headline: number;
   smallest: number;
@@ -188,6 +190,7 @@ export interface SaleRow {
 export async function listSales(): Promise<SaleRow[]> {
   const { results } = await env.DB.prepare(
     `SELECT s.id, s.name, s.blurb, s.status, s.created_at, s.started_at, s.ended_at,
+            s.starts_at, s.ends_at,
             COUNT(si.book_id) AS books,
             COALESCE(MAX(si.percent_off), 0) AS headline,
             COALESCE(MIN(si.percent_off), 0) AS smallest,
@@ -223,4 +226,106 @@ export async function saleMembers(saleId: number): Promise<Map<number, number>> 
 export async function getSale(id: number): Promise<SaleRow | null> {
   const all = await listSales();
   return all.find((s) => s.id === id) ?? null;
+}
+
+export interface SaleResults {
+  copies: number;
+  pence: number;
+  givenPence: number;
+  orders: number;
+  beforeCopies: number;
+  beforePence: number;
+  perBook: { title: string; off: number; sold: number; before: number; left: number }[];
+  outOfStock: number;
+}
+
+// Count paid, non-cancelled purchases. Use the order's placement time to put
+// it in a period, and its saved line price to value it.
+const PAID_ORDER = `o.status NOT IN ('cancelled', 'expired')
+  AND (o.paid_at IS NOT NULL OR o.status IN ('paid', 'dispatched', 'completed'))`;
+
+export async function saleResults(saleId: number): Promise<SaleResults> {
+  const db = env.DB;
+  const [during, books] = await db.batch([
+    db.prepare(
+      `SELECT COALESCE(SUM(oi.qty), 0) AS copies,
+              COALESCE(SUM(oi.price_pence_snapshot * oi.qty - oi.multibuy_pence), 0) AS pence,
+              COALESCE(SUM((oi.full_price_pence - oi.price_pence_snapshot) * oi.qty), 0) AS givenPence,
+              COUNT(DISTINCT oi.order_id) AS orders
+         FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE oi.sale_id = ? AND ${PAID_ORDER}`,
+    ).bind(saleId),
+    db.prepare(
+      `WITH period AS (
+        SELECT started_at AS start, COALESCE(ended_at, unixepoch()) AS end
+          FROM sales WHERE id = ?1
+      ), baseline AS (
+        SELECT oi.book_id, SUM(oi.qty) AS copies, SUM(oi.price_pence_snapshot * oi.qty - oi.multibuy_pence) AS pence
+          FROM sale_items si JOIN order_items oi ON oi.book_id = si.book_id
+          JOIN orders o ON o.id = oi.order_id CROSS JOIN period w
+         WHERE si.sale_id = ?1 AND o.created_at >= w.start - (w.end - w.start)
+           AND o.created_at < w.start AND ${PAID_ORDER}
+         GROUP BY oi.book_id
+      ), sold AS (
+        SELECT oi.book_id, SUM(oi.qty) AS copies
+          FROM order_items oi JOIN orders o ON o.id = oi.order_id
+         WHERE oi.sale_id = ?1 AND ${PAID_ORDER}
+         GROUP BY oi.book_id
+      )
+      SELECT b.title, si.percent_off AS off, COALESCE(sold.copies, 0) AS sold,
+             COALESCE(baseline.copies, 0) AS before, COALESCE(baseline.pence, 0) AS beforePence,
+             CASE WHEN b.status = 'live' AND b.deleted_at IS NULL
+                  THEN MAX(0, b.stock - b.reserved) ELSE 0 END AS left
+        FROM sale_items si JOIN books b ON b.id = si.book_id
+        LEFT JOIN baseline ON baseline.book_id = b.id
+        LEFT JOIN sold ON sold.book_id = b.id
+       WHERE si.sale_id = ?1
+       ORDER BY sold.copies DESC, b.title COLLATE NOCASE, b.id`,
+    ).bind(saleId),
+  ]);
+
+  const totals = during.results[0] as Pick<SaleResults, 'copies' | 'pence' | 'givenPence' | 'orders'>;
+  const perBook = books.results as (SaleResults['perBook'][number] & { beforePence: number })[];
+  return {
+    ...totals,
+    beforeCopies: perBook.reduce((sum, b) => sum + b.before, 0),
+    beforePence: perBook.reduce((sum, b) => sum + b.beforePence, 0),
+    perBook,
+    outOfStock: perBook.filter((b) => b.left === 0).length,
+  };
+}
+
+const saleClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/London',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+export function saleDateField(at: number | null): string {
+  return at === null ? '' : saleClock.format(new Date(at * 1000)).replace(' ', 'T');
+}
+
+function dateFromField(value: FormDataEntryValue | null): number | null {
+  if (value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return NaN;
+  const utc = Date.parse(value + 'Z') / 1000;
+  if (!Number.isFinite(utc)) return NaN;
+  // Test both London offsets. This rejects nonexistent times when the clocks
+  // go forward and chooses the earlier offset when a time occurs twice.
+  return [utc - 3600, utc].find((at) => saleDateField(at) === value) ?? NaN;
+}
+
+export async function saveSaleDates(id: number, form: FormData): Promise<boolean> {
+  const start = dateFromField(form.get('starts_at'));
+  const end = dateFromField(form.get('ends_at'));
+  if (Number.isNaN(start) || Number.isNaN(end) || (start !== null && end !== null && end <= start)) {
+    return false;
+  }
+  const result = await env.DB.prepare(
+    `UPDATE sales SET starts_at = CASE WHEN status = 'draft' THEN ?2 ELSE starts_at END,
+                      ends_at = ?3
+      WHERE id = ?1 AND status IN ('draft', 'live')
+        AND (status = 'draft' OR ?3 IS NULL OR ?3 > started_at)`,
+  ).bind(id, start, end).run();
+  return Boolean(result.meta.changes);
 }

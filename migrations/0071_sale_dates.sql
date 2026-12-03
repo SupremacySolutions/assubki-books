@@ -1,0 +1,2 @@
+ALTER TABLE sales ADD COLUMN starts_at INTEGER;
+ALTER TABLE sales ADD COLUMN ends_at INTEGER;

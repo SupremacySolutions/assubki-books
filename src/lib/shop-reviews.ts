@@ -15,6 +15,7 @@
  */
 
 import { env } from 'cloudflare:workers';
+import { currentMonth, monthBounds } from './invoice-month';
 
 /** Phrases for a good order (4-5 stars). Keys are stored; labels are shown. */
 export const GOOD_TAGS = [
@@ -202,11 +203,36 @@ export async function shopPendingCount(): Promise<number> {
   return row?.n ?? 0;
 }
 
+export async function reviewSummary() {
+  const { start, end } = monthBounds(currentMonth())!;
+  const [summaryResult, invitedResult] = await db().batch([
+    db().prepare(
+      `SELECT AVG(CASE WHEN status = 'published' THEN rating END) AS average,
+              COUNT(CASE WHEN status = 'published' THEN 1 END) AS published,
+              COUNT(CASE WHEN status = 'pending' THEN 1 END) AS waiting,
+              COUNT(CASE WHEN status = 'hidden' THEN 1 END) AS hidden,
+              COUNT(CASE WHEN created_at >= ?1 AND created_at < ?2 THEN 1 END) AS thisMonth
+         FROM shop_reviews`,
+    ).bind(start, end),
+    db().prepare(
+      `SELECT COUNT(*) AS asked,
+              COUNT(CASE WHEN s.id IS NOT NULL OR EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id) THEN 1 END) AS reviewed
+         FROM orders o LEFT JOIN shop_reviews s ON s.order_id = o.id
+        WHERE o.review_invited_at IS NOT NULL`,
+    ),
+  ]);
+  const summary = summaryResult.results[0] as {
+    average: number | null; published: number; waiting: number; hidden: number; thisMonth: number;
+  };
+  const { asked, reviewed } = invitedResult.results[0] as { asked: number; reviewed: number };
+  return { ...summary, askRate: asked ? reviewed / asked : null };
+}
+
 /**
  * Publish, hide or delete a shop review - and its book stars with it, so one
  * decision covers everything the customer sent.
  */
-export async function setShopReviewStatus(id: number, status: ShopReview['status']): Promise<void> {
+export async function setShopReviewStatus(id: number, status: ShopReview['status'], reply?: string): Promise<void> {
   await db().batch([
     db()
       .prepare(
@@ -218,10 +244,11 @@ export async function setShopReviewStatus(id: number, status: ShopReview['status
     db()
       .prepare(
         `UPDATE shop_reviews SET status = ?2,
+                reply = CASE WHEN ?3 IS NULL THEN reply ELSE NULLIF(?3, '') END,
                 published_at = CASE WHEN ?2 = 'published' THEN COALESCE(published_at, unixepoch()) ELSE published_at END
           WHERE id = ?1`,
       )
-      .bind(id, status),
+      .bind(id, status, reply ?? null),
   ]);
 }
 
