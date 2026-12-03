@@ -2243,6 +2243,24 @@ async function ownerSettings() {
   t.ok((await html(`/admin/orders/${next.ref}`)).includes('value="4.75"'),
     'the postage box offers what the last posted order used');
 
+  // --- the account used last is the one the next order opens on -------------
+  //
+  // The box always opened on the first account while the owner used the
+  // fifth, and the pinned "Confirm and send" never said which was chosen - a
+  // confirmation went out with the wrong bank details that way.
+  const usedBook = await makeBook();
+  const used = await placeOrder(usedBook.id, 'delivery');
+  await admin(`/api/admin/orders/${used.ref}/confirm`,
+    { postage: '4.75', payment_message: 'ACCOUNT-TWO the other account.', payment_slot: 'account_2' });
+  const laterBook = await makeBook();
+  const later = await placeOrder(laterBook.id, 'delivery');
+  const laterPage = await html(`/admin/orders/${later.ref}`);
+  t.ok(draftInBox(laterPage).includes('ACCOUNT-TWO') && !draftInBox(laterPage).includes('ACCOUNT-ONE'),
+    'the next order opens on the account used last');
+  t.ok(/data-next-account[^>]*>Second account</.test(laterPage),
+    'and the card beside Confirm and send names that account');
+  await db(`DELETE FROM settings WHERE key = 'payment_last_account'`);
+
   // --- one handle, set in one place -----------------------------------------
   await admin('/api/admin/settings', { contact_telegram: '@e2econtact' });
   const [home, contact, order] = await Promise.all([

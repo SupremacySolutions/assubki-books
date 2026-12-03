@@ -7,7 +7,8 @@ import { siblingOrders } from '../../../lib/orders';
 import {
   paymentOptions,
   collectionPlaces,
-  defaultMessage,
+  openingPayment,
+  composeMessage,
   CASH_SLOT,
   getSetting,
 } from '../../../lib/settings';
@@ -121,12 +122,11 @@ const isCash = Boolean(order.cash_payment);
 // Every part is fetched, not just the ones in force: picking another, or
 // ticking "paying in cash", rebuilds the box without a page load, so the other
 // wordings have to be here to build from.
-const [items, postageDefault, payments, places, opening, changes, orderCount, bookDetails] = await Promise.all([
+const [items, postageDefault, payments, places, changes, orderCount, bookDetails] = await Promise.all([
   getOrderItems(order.id),
   lastPostagePence(),
   paymentOptions(),
   isCollection ? collectionPlaces() : Promise.resolve([]),
-  defaultMessage(order.fulfilment, isCash),
   // Only for an order that has actually been amended, which is nearly none of
   // them - `amended_at` is on the order precisely so this table is not read on
   // every view of every order.
@@ -140,12 +140,18 @@ const [items, postageDefault, payments, places, opening, changes, orderCount, bo
 ]);
 
 // Which of each starts marked. A cash order starts on the cash wording, so bank
-// details are never the opening text on an order that is not paying by bank.
-const openPayment = isCash
-  ? payments.find((p) => p.slot === CASH_SLOT)
-  : payments.find((p) => p.slot !== CASH_SLOT);
-const activePayment = openPayment?.slot ?? null;
+// details are never the opening text on an order that is not paying by bank;
+// otherwise the account used last time, which is the usual one.
+const openPayment = await openingPayment(payments, isCash);
 const activePlace = places[0]?.slot ?? null;
+const opening = composeMessage({ place: places[0]?.body, payment: openPayment?.body });
+// What the box holds when the page opens: a message kept from an earlier,
+// failed send, or the drafts. Either way the card shows the same thing.
+const startingMessage = order.payment_message ?? opening;
+const pressedPayment = order.payment_message
+  ? payments.find((p) => order.payment_message!.includes(p.body)) ?? null
+  : openPayment ?? null;
+const startingAccount = pressedPayment && pressedPayment.slot !== CASH_SLOT ? pressedPayment : null;
 const suggestedPostage = order.postage_pence ?? (isCollection ? 0 : postageDefault);
 
 /*
@@ -1040,6 +1046,7 @@ const [strip, ...demotedFlags] = flags;
 
               {payments.length > 0 && (
                 <div class="mb-2">
+                  <p class="text-[12.5px] text-[#626a79] mb-1" data-account-heading>{isCash ? 'Paying in cash' : 'Which account they pay into'}</p>
                   <div class="flex flex-wrap items-center gap-2" data-draft-picker>
                     {/* Only one side of this is ever live. Ticking cash kills
                         the bank accounts and wakes the cash wording, and
@@ -1053,7 +1060,7 @@ const [strip, ...demotedFlags] = flags;
                         data-part-kind="payment"
                         data-cash-slot={d.slot === CASH_SLOT ? 'true' : 'false'}
                         disabled={d.slot === CASH_SLOT ? !isCash : isCash}
-                        aria-pressed={d.slot === activePayment ? 'true' : 'false'}
+                        aria-pressed={d.slot === pressedPayment?.slot ? 'true' : 'false'}
                         class="min-h-11 px-2.5 py-1 text-[13px] rounded-[3px] border border-[var(--color-rule)] cursor-pointer hover:border-[var(--color-navy)] aria-pressed:border-[var(--color-navy)] aria-pressed:bg-[var(--color-navy)] aria-pressed:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-[var(--color-rule)]"
                       >
                         {d.label}
@@ -1093,8 +1100,12 @@ const [strip, ...demotedFlags] = flags;
                 class="field font-[family-name:var(--font-body)] text-[14px] leading-relaxed"
                 data-payments={JSON.stringify(payments)}
                 data-places={JSON.stringify(places)}
-                >{order.payment_message ?? opening}</textarea
+                >{startingMessage}</textarea
               >
+              <input type="hidden" name="payment_slot" id="payment_slot" value={startingAccount?.slot ?? ''} />
+              <p data-message-empty hidden class="mt-1.5 text-[13px] font-medium text-[var(--color-outstock)]">
+                Write how they should pay before sending - the message is empty.
+              </p>
               <p class="mt-1.5 text-[13px] text-[#626a79]">
                 Edit the drafts in{' '}
                 <a href="/admin/settings" class="text-[var(--color-navy)] underline underline-offset-2">Settings</a>.
@@ -1329,6 +1340,21 @@ const [strip, ...demotedFlags] = flags;
     >
       {primaryStep?.needsPostage && <PostingFields slot="fields" form={`step-${primaryStep.action}`} />}
       {canConfirm && <p>They pay <strong data-next-total class="text-[var(--color-ink)]">{price(order.subtotal_pence + suggestedPostage)}</strong>{!isCollection && <span data-next-postage> · {price(suggestedPostage)} postage</span>}</p>}
+      {/* What is about to be sent, on the card whose button sends it. The
+          pickers and the message sit in a fold that is closed on a phone, and
+          "Confirm and send" went out from here without either being seen -
+          once with the wrong bank account. */}
+      {canConfirm && (
+        <p class="mt-1">
+          <span data-next-account-label>{isCash ? 'Paying in cash' : 'Paying into'}</span>{' '}
+          <strong data-next-account class:list={['text-[var(--color-ink)]', !isCash && !startingAccount && 'text-[var(--color-outstock)]']}>{isCash ? '' : startingAccount?.label ?? (startingMessage.trim() ? 'your own wording' : 'no account chosen')}</strong>
+        </p>
+      )}
+      {canConfirm && (
+        <p data-next-message class:list={['mt-1 text-[13px] leading-snug line-clamp-2 whitespace-pre-line break-words',!startingMessage.trim() && 'text-[var(--color-outstock)] font-medium']}>
+          {startingMessage.trim() || 'No message yet - open the payment details to write one.'}
+        </p>
+      )}
       {answeringCancel && <p>Use Change this order if you agree to cancel.</p>}
       {primaryStep?.hint && <p>{primaryStep.hint}</p>}
       {waitingForBooks && openOrder && <p>Confirm the order once every copy is here.</p>}
@@ -1427,7 +1453,51 @@ const [strip, ...demotedFlags] = flags;
       if (!message) return;
       const parts = [bodyOf('place', chosenOf('place')), bodyOf('payment', chosenOf('payment'))];
       message.value = parts.map((p) => p.trim()).filter(Boolean).join('\n\n');
+      paintChoice();
     };
+
+    /*
+     * The card beside "Confirm and send" says which account and what message
+     * are about to go, so neither has to be dug out of the folded options.
+     * The slot rides with the form so the next order opens on the same one.
+     */
+    const slotInput = document.querySelector('#payment_slot');
+    const nextAccount = document.querySelector('[data-next-account]');
+    const nextAccountLabel = document.querySelector('[data-next-account-label]');
+    const nextMessage = document.querySelector('[data-next-message]');
+    const accountHeading = document.querySelector('[data-account-heading]');
+    const messageEmpty = document.querySelector('[data-message-empty]');
+    const warn = ['text-[var(--color-outstock)]', 'font-medium'];
+    function paintChoice() {
+      if (!message) return;
+      const slot = chosenOf('payment');
+      const cash = slot === 'cash' || Boolean(document.querySelector('#confirm-order .toggle-cash-payment')?.checked);
+      const account = cash ? null : payments.find((p) => p.slot === slot && p.slot !== 'cash');
+      const text = message.value.trim();
+      if (slotInput) slotInput.value = account ? account.slot : '';
+      if (accountHeading) accountHeading.textContent = cash ? 'Paying in cash' : 'Which account they pay into';
+      if (nextAccountLabel) nextAccountLabel.textContent = cash ? 'Paying in cash' : 'Paying into';
+      if (nextAccount) {
+        nextAccount.textContent = cash ? '' : account ? account.label : text ? 'your own wording' : 'no account chosen';
+        nextAccount.classList.toggle('text-[var(--color-outstock)]', !cash && !account);
+      }
+      if (nextMessage) {
+        nextMessage.textContent = text || 'No message yet - open the payment details to write one.';
+        for (const c of warn) nextMessage.classList.toggle(c, !text);
+      }
+      if (messageEmpty && text) messageEmpty.hidden = true;
+    }
+    message?.addEventListener('input', paintChoice);
+
+    // Never send a confirmation with nothing in it: open the details and say so.
+    document.querySelector('#confirm-order')?.addEventListener('submit', (event) => {
+      if (!message || message.value.trim()) return;
+      event.preventDefault();
+      if (confirmOptions) confirmOptions.open = true;
+      if (messageEmpty) messageEmpty.hidden = false;
+      message.focus();
+      message.scrollIntoView({ block: 'center' });
+    });
 
     for (const button of document.querySelectorAll('[data-part-pick]')) {
       button.addEventListener('click', () => {

@@ -5,6 +5,7 @@ import { ATTENTION_WORD } from '../../../lib/attention';
 import { price } from '../../../lib/format';
 import { ORDER_BUCKET_LABELS, bucketOf, orderTiming, rowAction, type Bucket } from '../../../lib/order-buckets';
 import { portalLabel } from '../../../lib/order-status';
+import { openingPayment, paymentOptions } from '../../../lib/settings';
 
 const params = Astro.url.searchParams;
 const status = params.get('status');
@@ -26,13 +27,17 @@ const kind = reservationsOnly ? 'reservation'
 const includesReservations = kind === 'all' || kind === 'reservation';
 const bucket = selected ?? (status || reservationsOnly || q ? null : 'needs');
 
-const [orders, counts, shopCounts, reservationCounts, postageDefault] = await Promise.all([
+const [orders, counts, shopCounts, reservationCounts, postageDefault, payments] = await Promise.all([
   listOrders({ status, bucket, kind, q }),
   orderBucketCounts({ kind, q }),
   orderCounts(),
   orderCounts('reservation'),
   lastPostagePence(),
+  paymentOptions(),
 ]);
+// The account a quick confirmation pays into - the same one the order page
+// opens on - named beside the button so it is never sent blind.
+const quickAccount = (await openingPayment(payments, false))?.label ?? null;
 const clearable = (shopCounts.cancelled ?? 0) + (shopCounts.expired ?? 0)
   + (reservationCounts.cancelled ?? 0) + (reservationCounts.expired ?? 0);
 
@@ -196,8 +201,14 @@ const skipped = params.get('skipped');
                           value={((o.postage_pence ?? postageDefault) / 100).toFixed(2)} />
                       </label>
                       {o.payment_message && <input type="hidden" name="payment_message" value={o.payment_message} />}
+                      <p class="text-xs text-[#626a79]">
+                        {o.payment_message ? 'Sends the message written on the order'
+                          : o.cash_payment ? 'Paying in cash'
+                          : quickAccount ? <>Pays into <strong class="text-[var(--color-ink)]">{quickAccount}</strong></>
+                          : 'No payment wording in Settings yet'}
+                      </p>
                       <button class={classes} type="submit">Send confirmation</button>
-                      <a class="inline-flex items-center min-h-11 text-xs underline" href={href}>Edit payment details</a>
+                      <a class="inline-flex items-center min-h-11 text-xs underline" href={href}>Change account or message</a>
                     </form>
                   </>
                 ) : action.endpoint ? (
