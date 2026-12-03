@@ -42,8 +42,16 @@ export default async function () {
 
   const added = await admin('/api/admin/front-page', { section: 'arriving', show: 'arriving', add: root, add_shelf: '1' });
   t.ok(added.status === 303, 'a shelf can still be added through the layout form');
+  /*
+   * Earlier suites can leave a live book on the way; park them for the one
+   * check that needs "Arriving soon" empty, then put them back.
+   */
+  const onTheWay = (await db("SELECT id FROM books WHERE status = 'live' AND incoming > 0")).map((r) => r.id);
+  if (onTheWay.length) await db(`UPDATE books SET status = 'draft' WHERE id IN (${onTheWay.join(',')})`);
+  const dormant = await html('/admin/front-page');
+  if (onTheWay.length) await db(`UPDATE books SET status = 'live' WHERE id IN (${onTheWay.join(',')})`);
+  t.ok(visibleText(dormant).includes('Hiding itself: nothing on the way'), 'a dormant arrivals row explains why');
   const front = await html('/admin/front-page');
-  t.ok(visibleText(front).includes('Hiding itself: nothing on the way'), 'a dormant arrivals row explains why');
   t.ok(visibleText(front).includes('1 book in stock · 1 out of stock shown after them'), 'a shelf row states its stock mix');
   t.ok(front.includes('role="switch"') && front.includes('aria-label="Show Arriving soon"')
     && front.includes('aria-label="Preview of the front page"') && front.includes('data-undo'),
