@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { forgetDashboard } from './dashboard';
+import { forgetPortalCounts } from './portal-counts';
 
 /**
  * The conversation on an order.
@@ -220,11 +221,12 @@ export async function postMessage(input: PostInput): Promise<number | null> {
           SET ${side} = ${side} + 1,
               last_message_id = (SELECT MAX(id) FROM messages WHERE order_id = ?1),
               last_message_at = unixepoch(),
+              owner_dismissed_at = CASE WHEN ?2 = 'customer' THEN NULL ELSE owner_dismissed_at END,
               updated_at = unixepoch()
         WHERE id = ?1
           AND (SELECT MAX(id) FROM messages WHERE order_id = ?1)
               IS NOT (SELECT last_message_id FROM orders WHERE id = ?1)`,
-    ).bind(input.orderId),
+    ).bind(input.orderId, input.sender),
   ]);
 
   const row = (inserted.results as { id: number }[] | undefined)?.[0];
@@ -233,6 +235,7 @@ export async function postMessage(input: PostInput): Promise<number | null> {
   if (row && input.sender === 'customer') {
     forgetDashboard();
     forgetUnreadTotal();
+    forgetPortalCounts();
   }
   return row?.id ?? null;
 }
@@ -289,6 +292,7 @@ export async function markRead(
   if (side === 'owner') {
     forgetDashboard();
     forgetUnreadTotal();
+    forgetPortalCounts();
   }
 }
 
@@ -326,19 +330,50 @@ export function forgetUnreadTotal(): void {
   unreadCache = null;
 }
 
+/**
+ * Acknowledge the customer message shown on the page. A newer message must
+ * stay in the inbox, including one that arrived in the same second.
+ */
+export async function markNoReplyNeeded(orderId: number, throughId: number): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `UPDATE orders SET owner_dismissed_at = COALESCE(owner_dismissed_at, unixepoch()),
+                       unread_for_owner = 0,
+                       read_cursor_owner = MAX(read_cursor_owner, ?2)
+      WHERE id = ?1 AND last_message_id = ?2
+        AND EXISTS (SELECT 1 FROM messages WHERE id = ?2 AND order_id = ?1 AND sender = 'customer')`,
+  ).bind(orderId, throughId).run();
+  if (!result.meta.changes) return false;
+  forgetDashboard();
+  forgetUnreadTotal();
+  forgetPortalCounts();
+  return true;
+}
+
+const waitingForOwner = `o.owner_dismissed_at IS NULL
+  AND (o.unread_for_owner > 0 OR (m.sender = 'customer'
+        AND o.status NOT IN ('completed','cancelled','expired')))`;
+
+export async function inboxWaitingCount(): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM orders o JOIN messages m ON m.id = o.last_message_id
+      WHERE ${waitingForOwner}`,
+  ).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 export interface Conversation {
   ref: string;
   name: string;
   status: string;
   unread: number;
   lastAt: number;
-  telegram: boolean;
   /** The newest message, so the list can say who spoke last and what about. */
   lastSender: Sender;
+  yourTurn: number;
   lastBody: string | null;
   lastHadImage: number;
   lastVia: Via;
-  reservation: boolean;
+  reservation: number;
   fulfilment: string;
   cash: number;
 }
@@ -360,8 +395,7 @@ export async function inbox(view: InboxView, q: string | null = null): Promise<C
   const clauses = ['o.last_message_id IS NOT NULL'];
   const binds: unknown[] = [];
   if (view === 'waiting') {
-    clauses.push(`(o.unread_for_owner > 0 OR (m.sender = 'customer'
-                    AND o.status NOT IN ('completed','cancelled','expired')))`);
+    clauses.push(waitingForOwner);
   } else if (view === 'open') {
     clauses.push(`o.status NOT IN ('completed','cancelled','expired')`);
   }
@@ -372,7 +406,7 @@ export async function inbox(view: InboxView, q: string | null = null): Promise<C
   }
   const { results } = await env.DB.prepare(
     `SELECT o.ref, o.customer_name AS name, o.status, o.unread_for_owner AS unread,
-            o.last_message_at AS lastAt, o.telegram_chat_id IS NOT NULL AS telegram,
+            o.last_message_at AS lastAt, (${waitingForOwner}) AS yourTurn,
             o.shipment_id IS NOT NULL AS reservation, o.fulfilment,
             COALESCE(o.cash_payment, 0) AS cash,
             m.sender AS lastSender, m.body AS lastBody, m.had_image AS lastHadImage, m.via AS lastVia
@@ -384,7 +418,7 @@ export async function inbox(view: InboxView, q: string | null = null): Promise<C
   )
     .bind(...binds)
     .all<Conversation>();
-  return results.map((r) => ({ ...r, telegram: Boolean(r.telegram), reservation: Boolean(r.reservation) }));
+  return results;
 }
 
 // ---------------------------------------------------------------------------

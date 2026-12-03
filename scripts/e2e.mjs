@@ -5039,12 +5039,12 @@ async function messages() {
 
   // The inbox: every conversation in one place, waiting-on-you first.
   const inboxPage = await html('/admin/messages');
-  t.ok(inboxPage.includes(`/admin/orders/${order.ref}#thread`), 'the Messages inbox lists the conversation');
+  t.ok(inboxPage.includes(`open=${encodeURIComponent(order.ref)}#conversation`), 'the Messages inbox lists the conversation');
   t.ok(inboxPage.includes('second volume in stock'), 'with a preview of what they said');
   t.ok(/href="\/admin\/messages"[\s\S]{0,700}?Messages<\/span>[\s\S]{0,300}?unread<\/span>/.test(inboxPage),
     'and the Messages tab carries an unread badge');
   const found = await html(`/admin/messages?view=all&q=${encodeURIComponent(order.ref)}`);
-  t.ok(found.includes(`/admin/orders/${order.ref}#thread`), 'a conversation can be found by its reference');
+  t.ok(found.includes(`open=${encodeURIComponent(order.ref)}#conversation`), 'a conversation can be found by its reference');
 
   const portal = await html(`/admin/orders/${order.ref}`);
   t.ok(portal.includes('second volume in stock'), 'the owner reads it beside the books');
