@@ -1,0 +1,88 @@
+---
+/**
+ * A small "Translate" link under a review.
+ *
+ * Without script it opens Google Translate with the review's words. With
+ * script, a browser that can translate on the device (Chrome's Translator
+ * API) does it in place, into the reader's own language, with a way back to
+ * the original; any other browser opens Google Translate into that language.
+ * The words to translate are the element marked data-review-text inside the
+ * same data-review element.
+ */
+interface Props { text: string; class?: string }
+const { text, class: extra } = Astro.props;
+const href = `https://translate.google.com/?sl=auto&tl=en&op=translate&text=${encodeURIComponent(text)}`;
+---
+<a
+  href={href}
+  target="_blank"
+  rel="noopener noreferrer nofollow"
+  data-review-translate
+  class:list={['inline-flex min-h-11 items-center gap-1 text-[12.5px] text-[var(--color-navy)] hover:underline underline-offset-2', extra]}
+>
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></svg>
+  <span data-label>Translate</span>
+</a>
+
+<script>
+  type Translator = { translate(text: string): Promise<string> };
+  type Api = {
+    availability(o: object): Promise<string>;
+    create(o: object): Promise<unknown>;
+  };
+  const g = globalThis as unknown as { Translator?: Api; LanguageDetector?: Api };
+  const reader = (navigator.language || 'en').split('-')[0].toLowerCase();
+
+  async function inPlace(text: string): Promise<string | null> {
+    if (!g.Translator || !g.LanguageDetector) return null;
+    try {
+      const detector = await g.LanguageDetector.create({}) as { detect(t: string): Promise<{ detectedLanguage: string }[]> };
+      const source = (await detector.detect(text))[0]?.detectedLanguage;
+      if (!source || source === 'und' || source.split('-')[0] === reader) return null;
+      const pair = { sourceLanguage: source, targetLanguage: reader };
+      if ((await g.Translator.availability(pair)) === 'unavailable') return null;
+      const translator = await g.Translator.create(pair) as Translator;
+      return await translator.translate(text);
+    } catch {
+      return null;
+    }
+  }
+
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-review-translate]')) {
+    const url = new URL(link.href);
+    url.searchParams.set('tl', reader);
+    link.href = url.toString();
+    const target = link.closest('[data-review]')?.querySelector<HTMLElement>('[data-review-text]');
+    const label = link.querySelector<HTMLElement>('[data-label]');
+    if (!target || !label) continue;
+    const original = target.textContent ?? '';
+    let translated: string | null = null;
+    let showing = false;
+    let useLink = false;
+    link.addEventListener('click', async (event) => {
+      if (useLink) return; // the link opens Google Translate
+      if (showing) {
+        event.preventDefault();
+        target.textContent = original;
+        target.removeAttribute('lang');
+        label.textContent = 'Translate';
+        showing = false;
+        return;
+      }
+      if (!g.Translator) return; // the link opens Google Translate
+      event.preventDefault();
+      label.textContent = 'Translating…';
+      translated ??= await inPlace(original);
+      if (translated === null) {
+        /* A tab opened after waiting would be blocked, so the next tap opens it. */
+        useLink = true;
+        label.textContent = 'Translate with Google ↗';
+        return;
+      }
+      target.textContent = translated;
+      target.setAttribute('lang', reader);
+      label.textContent = 'Show original';
+      showing = true;
+    });
+  }
+</script>

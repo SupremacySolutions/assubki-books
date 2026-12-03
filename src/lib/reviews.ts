@@ -28,6 +28,8 @@ export interface Review {
   reply: string | null;
   created_at: number;
   published_at: number | null;
+  /** Two-letter code of where it was written from; null for older reviews. */
+  country: string | null;
 }
 
 export interface RatingSummary {
