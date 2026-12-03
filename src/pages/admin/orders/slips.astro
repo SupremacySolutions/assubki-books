@@ -1,0 +1,64 @@
+---
+import { packingSlipOrders } from '../../../lib/admin-db';
+import { SITE } from '../../../lib/format';
+import '../../../styles/global.css';
+
+const refs = [...new Set((Astro.url.searchParams.get('refs') ?? '').split(',').map((ref) => ref.trim()))]
+  .filter((ref) => ref && ref.length <= 80).slice(0, 200);
+const slips = await packingSlipOrders(refs);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Packing slips - {SITE.name}</title>
+  </head>
+  <body class="bg-[var(--color-paper)]">
+    <main class="max-w-[42rem] mx-auto p-4 sm:p-8">
+      <header class="print-tools flex flex-wrap items-center justify-between gap-3 mb-4">
+        <a class="btn btn-ghost min-h-11" href="/admin/orders">Back to orders</a>
+        {slips.length > 0 && <button class="btn btn-primary min-h-11" type="button" id="print-slips">Print packing slips</button>}
+      </header>
+      {slips.length === 0 && <p class="text-[#626a79]">No packing slips to print.</p>}
+      {slips.map(({ order, items }) => (
+        <section class="slip bg-white rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] mb-4 p-6 sm:p-8">
+          <p class="font-[family-name:var(--font-display)] text-2xl font-semibold">{SITE.name}</p>
+          <h1 class="text-lg font-semibold mt-2 mb-4">Packing slip · {order.ref}</h1>
+          <p class="font-semibold">{order.customer_name}</p>
+          <p class="whitespace-pre-line">{order.fulfilment === 'collection' ? 'Collecting' : order.address}</p>
+          <table class="w-full text-left my-5">
+            <thead><tr><th scope="col" class="py-2">Book</th><th scope="col" class="py-2 pl-3 text-right">Quantity</th></tr></thead>
+            <tbody>
+              {items.map((item) => (
+                <tr class="border-t border-[var(--color-rule-soft)]">
+                  <td class="py-2">{item.title_snapshot}</td><td class="py-2 pl-3 text-right">{item.qty}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {order.notes?.trim() && <><h2 class="font-semibold">Customer note</h2><p class="whitespace-pre-wrap">{order.notes}</p></>}
+        </section>
+      ))}
+    </main>
+  </body>
+</html>
+
+<style>
+  @page { margin: 15mm; }
+
+  @media print {
+    body { background: white; color: black; }
+    main, .slip { margin: 0; padding: 0; max-width: none; }
+    .slip { border: 0; }
+    .slip + .slip { break-before: page; }
+    .slip tr { break-inside: avoid; }
+    .print-tools { display: none; }
+  }
+</style>
+
+<script>
+  document.getElementById('print-slips')?.addEventListener('click', () => window.print());
+</script>
