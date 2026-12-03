@@ -331,3 +331,61 @@ export async function mailingsFor(preorderId: number): Promise<MailingSummary[]>
     .all<MailingSummary>();
   return results;
 }
+
+// ---------------------------------------------------------------------------
+// Arrival
+// ---------------------------------------------------------------------------
+
+/**
+ * Tell each pre-order list that its book has come in.
+ *
+ * A pre-order added to a shipment becomes a title on it
+ * (`preorders.shipment_title_id`). The first delivery that brings any copies
+ * of that title queues one email per registered person, in the ordinary
+ * pre-order letterhead, with a button to the shipment's page where the copies
+ * can be claimed. `arrival_mailed_at` is claimed in the same statement, so a
+ * second delivery or a retried receipt sends nothing more. The quarter-hourly
+ * sweep sends the queue, as it does every pre-order mailing.
+ */
+export async function queueArrivalMail(db: D1Database, bookIds: number[]): Promise<number> {
+  if (!bookIds.length) return 0;
+  const { results: lists } = await db
+    .prepare(
+      `UPDATE preorders SET arrival_mailed_at = unixepoch(), updated_at = unixepoch()
+        WHERE shipment_title_id IN (SELECT value FROM json_each(?1))
+          AND arrival_mailed_at IS NULL
+          AND EXISTS (SELECT 1 FROM preorder_interest WHERE preorder_id = preorders.id)
+        RETURNING id, title,
+          (SELECT s.id FROM books b JOIN shipments s ON s.id = b.shipment_id
+            WHERE b.id = preorders.shipment_title_id) AS shipment_id,
+          (SELECT s.slug FROM books b JOIN shipments s ON s.id = b.shipment_id
+            WHERE b.id = preorders.shipment_title_id) AS shipment_slug`,
+    )
+    .bind(JSON.stringify(bookIds))
+    .all<{ id: number; title: string; shipment_id: number | null; shipment_slug: string | null }>();
+
+  let queued = 0;
+  for (const list of lists) {
+    const mail = defaultMail(list);
+    const link = list.shipment_id ? `${SITE.url}/shipments/${list.shipment_slug ?? list.shipment_id}` : null;
+    const mailing = await db
+      .prepare(
+        `INSERT INTO preorder_mailings (preorder_id, subject, message, link, recipients)
+         SELECT ?1, ?2, ?3, ?4, COUNT(*) FROM preorder_interest WHERE preorder_id = ?1
+         HAVING COUNT(*) > 0
+         RETURNING id, recipients`,
+      )
+      .bind(list.id, mail.subject, mail.message, link)
+      .first<{ id: number; recipients: number }>();
+    if (!mailing) continue;
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO preorder_mail_queue (mailing_id, interest_id)
+         SELECT ?, id FROM preorder_interest WHERE preorder_id = ? ORDER BY id`,
+      )
+      .bind(mailing.id, list.id)
+      .run();
+    queued += mailing.recipients;
+  }
+  return queued;
+}
