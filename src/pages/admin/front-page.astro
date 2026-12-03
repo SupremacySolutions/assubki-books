@@ -2,7 +2,10 @@
 import Admin from '../../layouts/Admin.astro';
 import { getSetting } from '../../lib/settings';
 import { shelfTree } from '../../lib/shelves';
-import { FIXED_SECTIONS, parseLayout, shelfIdOf } from '../../lib/home-layout';
+import { arrivingBooks, listBooks, saleBookCount, saleBooks, shelfBooks } from '../../lib/db';
+import { liveSale } from '../../lib/sales';
+import { imageUrl } from '../../lib/format';
+import { describeSection, FIXED_SECTIONS, parseLayout, shelfIdOf } from '../../lib/home-layout';
 
 /*
  * Read straight from the database rather than through the front page's cache:
@@ -11,27 +14,45 @@ import { FIXED_SECTIONS, parseLayout, shelfIdOf } from '../../lib/home-layout';
  */
 const [raw, tree] = await Promise.all([getSetting('home_layout'), shelfTree()]);
 
-// Each top-level shelf followed by its own children, as on the Shelves page.
-const shelves: { id: number; name: string; path: string; total: number; child: boolean }[] = [];
-for (const top of tree) {
-  shelves.push({ id: top.id, name: top.name, path: top.path, total: top.total_books, child: false });
-  for (const c of top.children) {
-    shelves.push({ id: c.id, name: c.name, path: c.path, total: c.total_books, child: true });
-  }
-}
+const shelves = tree.flatMap(function flatten(shelf): { id: number; name: string; path: string; total: number; child: boolean }[] {
+  return [
+    { id: shelf.id, name: shelf.name, path: shelf.path, total: shelf.total_books, child: shelf.parent_id !== null },
+    ...shelf.children.flatMap(flatten),
+  ];
+});
 const shelfById = new Map(shelves.map((s) => [s.id, s]));
+const [newest, arriving, sale] = await Promise.all([shelfBooks(60), arrivingBooks(10), liveSale()]);
+const [onSale, onSaleTotal] = sale ? await Promise.all([saleBooks(5), saleBookCount()]) : [[], 0];
 
-const layout = parseLayout(raw || null, shelves).map((section) => {
+const layout = await Promise.all(parseLayout(raw || null, shelves).map(async (section) => {
   const fixed = FIXED_SECTIONS.find((f) => f.id === section.id);
-  if (fixed) return { ...section, label: fixed.label, about: fixed.about, isShelf: false };
+  if (fixed) {
+    const books = section.id === 'new' ? newest.filter((book) => book.available > 0).slice(0, 10) : arriving.slice(0, 5);
+    const preview = section.id === 'shelves' ? [] : books;
+    return {
+      ...section,
+      label: fixed.label,
+      ...describeSection(section.id, { total: section.id === 'shelves' ? shelves.length : preview.length }),
+      preview,
+      isShelf: false,
+    };
+  }
+
   const shelf = shelfById.get(shelfIdOf(section.id)!)!;
+  const { books, total, inStock } = await listBooks({ categoryPath: shelf.path, perPage: 10 });
   return {
     ...section,
     label: shelf.name,
-    about: `A row of covers from this shelf · ${shelf.total} ${shelf.total === 1 ? 'title' : 'titles'}`,
+    ...describeSection(section.id, { total: inStock, out: total - inStock }),
+    preview: books.filter((book) => book.available > 0),
     isShelf: true,
   };
-});
+}));
+const previewRows = [
+  { id: 'sale', label: 'Sale', show: onSale.length > 0, hidingItself: false, preview: onSale },
+  ...layout,
+  { id: 'ordering', label: 'How ordering works', show: true, hidingItself: false, preview: [] },
+];
 const onPage = new Set(layout.map((s) => s.id));
 const addable = shelves.filter((s) => !onPage.has(`shelf:${s.id}`));
 
@@ -43,7 +64,7 @@ const SAVED: Record<string, string> = {
 };
 ---
 
-<Admin title="Front page" sub="What customers see under the search box, and in what order">
+<Admin title="Front page" sub="Drag to reorder the rows customers see. Switch off a row to hide it.">
   {
     saved && (
       <p
@@ -55,149 +76,184 @@ const SAVED: Record<string, string> = {
     )
   }
 
-  <p class="mb-6 text-[14.5px] text-[var(--color-ink-soft)] max-w-2xl leading-relaxed">
-    Drag a section by its handle, or use the arrows, to change the order. Untick one to hide it
-    without losing its place. A section with nothing in it - no shipment on the way, an empty
-    shelf - hides itself.{' '}
-    <a href="/" target="_blank" rel="noopener" class="text-[var(--color-navy)] underline underline-offset-2">
-      View the front page
-    </a>
-  </p>
-
-  <form method="post" action="/api/admin/front-page" id="layoutForm" class="max-w-3xl">
-    <ol class="space-y-2" data-layout>
-      {/* Not movable, and said so, so the owner is not left wondering why the
-          sale is missing from the list. */}
-      <li class="flex items-center gap-3 px-4 py-3 rounded-[var(--radius-panel)] border border-dashed border-[var(--color-rule)] text-[14px] text-[var(--color-ink-faint)]">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="shrink-0"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-        <span><strong class="font-medium text-[var(--color-ink-soft)]">Sale</strong> - always first while one is running</span>
-      </li>
-
-      {
-        layout.map((section, i) => (
-          <li
-            data-section={section.id}
-            class:list={[
-              'layout-row flex items-center gap-2 sm:gap-3 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] pl-1.5 pr-2 sm:pr-3 py-2.5',
-              !section.show && 'is-hidden',
-            ]}
-          >
-            <input type="hidden" name="section" value={section.id} />
-            <button
-              type="button"
-              class="drag-handle hidden shrink-0 cursor-grab touch-none p-2 text-[var(--color-ink-faint)] hover:text-[var(--color-navy)]"
-              aria-label={`Drag ${section.label}`}
-              data-drag
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" />
-                <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
-                <circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
-              </svg>
-            </button>
-
-            <label class="flex min-w-0 flex-1 items-start gap-2.5 cursor-pointer select-none py-1">
-              <input
-                type="checkbox"
-                name="show"
-                value={section.id}
-                checked={section.show}
-                class="w-4 h-4 mt-1 shrink-0 accent-[var(--color-navy)]"
-                data-show
-              />
-              <span class="min-w-0">
-                <span class="block text-[15px] font-medium">
-                  {section.label}
-                  <span class="hidden-tag ml-1.5 text-[12px] font-normal text-[var(--color-ink-faint)]">· hidden</span>
-                </span>
-                <span class="block text-[13px] text-[var(--color-ink-faint)] leading-snug">{section.about}</span>
-              </span>
-            </label>
-
-            {/* Submit buttons, so the order can be changed with scripting off;
-                the script turns them into instant moves. */}
-            <div class="flex shrink-0 items-center">
-              <button
-                type="submit"
-                name="move"
-                value={`${section.id}|up`}
-                class="move-btn p-2 rounded-full text-[var(--color-navy)] hover:bg-[var(--color-paper)] disabled:opacity-25 disabled:pointer-events-none"
-                aria-label={`Move ${section.label} up`}
-                disabled={i === 0}
-                data-move="up"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
-              </button>
-              <button
-                type="submit"
-                name="move"
-                value={`${section.id}|down`}
-                class="move-btn p-2 rounded-full text-[var(--color-navy)] hover:bg-[var(--color-paper)] disabled:opacity-25 disabled:pointer-events-none"
-                aria-label={`Move ${section.label} down`}
-                disabled={i === layout.length - 1}
-                data-move="down"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </button>
-              {section.isShelf && (
-                <button
-                  type="submit"
-                  name="remove"
-                  value={section.id}
-                  class="ml-0.5 p-2 rounded-full text-[var(--color-ink-faint)] hover:text-[var(--color-outstock)] hover:bg-[var(--color-paper)]"
-                  aria-label={`Remove the ${section.label} row from the front page`}
-                  title="Remove this row"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-                </button>
-              )}
-            </div>
+  <form method="post" action="/api/admin/front-page" id="layoutForm">
+    <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(14rem,17rem)]">
+      <div class="min-w-0">
+        <ol class="space-y-2" data-layout>
+          {/* Not movable, and said so, so the owner is not left wondering why the
+              sale is missing from the list. */}
+          <li class="flex items-center gap-3 px-4 py-3 rounded-[var(--radius-panel)] border border-dashed border-[var(--color-rule)] text-[14px] text-[#626a79]">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="shrink-0"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            <span><strong class="block font-semibold text-[var(--color-ink)]">Sale</strong>
+              {sale && onSaleTotal > 0 ? `${sale.name} · ${onSaleTotal} books · ` : 'Hiding itself: no sale running · '}always first while one is running
+            </span>
+            <input class="sr-only" type="checkbox" role="switch" aria-label="Sale always follows the live sale" checked={onSale.length > 0} disabled />
+            <span aria-hidden="true" class:list={['track relative ml-auto h-7 w-12 shrink-0 rounded-full', onSale.length ? 'bg-[#7589a8]' : 'bg-[#8a91a0]']}></span>
           </li>
-        ))
-      }
 
-      <li class="flex items-center gap-3 px-4 py-3 rounded-[var(--radius-panel)] border border-dashed border-[var(--color-rule)] text-[14px] text-[var(--color-ink-faint)]">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="shrink-0"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-        <span><strong class="font-medium text-[var(--color-ink-soft)]">How ordering works</strong> - always last</span>
-      </li>
-    </ol>
+          {
+            layout.map((section, i) => (
+              <li
+                data-section={section.id}
+                class:list={[
+                  'layout-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 sm:gap-2 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] pl-1.5 pr-2 sm:pr-3 py-2.5',
+                  (!section.show || section.hidingItself) && 'is-dimmed',
+                ]}
+              >
+                <input type="hidden" name="section" value={section.id} />
+                <button
+                  type="button"
+                  class="drag-handle hidden shrink-0 cursor-grab touch-none size-11 place-items-center text-[#626a79] hover:text-[var(--color-navy)]"
+                  aria-label={`Drag to move ${section.label}`}
+                  data-drag
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" />
+                    <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+                    <circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
+                  </svg>
+                </button>
 
-    {
-      addable.length > 0 && (
-        <div class="mt-6 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-          <label for="addShelf" class="block text-[14px] font-medium mb-1.5">Add a row for another shelf</label>
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="addShelf" name="add" class="field !w-auto max-w-full min-w-0 flex-1">
-              {addable.map((s) => (
-                <option value={s.id}>{`${s.child ? '\u00a0\u00a0\u00a0' : ''}${s.name} (${s.total})`}</option>
-              ))}
-            </select>
-            <button type="submit" name="add_shelf" value="1" class="btn btn-ghost">Add row</button>
-          </div>
+                <div class="col-start-2 min-w-0">
+                  <p class="break-words text-[15px] font-semibold">{section.label}</p>
+                  <p class:list={['text-[13px] leading-snug', section.hidingItself ? 'text-[#6b4f0e]' : 'text-[#626a79]']}>
+                    <span data-off hidden={section.show}>Switched off by you{!section.hidingItself && ' · '}</span>
+                  <span data-now hidden={!section.show && section.hidingItself}>{section.now}</span>
+                  </p>
+                </div>
+                <label class="switch col-start-3 flex min-h-11 min-w-12 cursor-pointer items-center">
+                  <input type="checkbox" role="switch" name="show" value={section.id} checked={section.show}
+                    aria-label={`Show ${section.label}`} class="peer sr-only" data-show />
+                  <span aria-hidden="true" class="track relative h-7 w-12 rounded-full bg-[#8a91a0] peer-checked:bg-[var(--color-navy)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"></span>
+                </label>
+
+                {/* Submit buttons, so the order can be changed with scripting off;
+                    the script turns them into instant moves. */}
+                <div class="col-start-2 col-span-2 flex shrink-0 items-center justify-end">
+                  <button
+                    type="submit"
+                    name="move"
+                    value={`${section.id}|up`}
+                    class="move-btn grid size-11 place-items-center rounded-full text-[var(--color-navy)] hover:bg-[var(--color-paper)] disabled:opacity-25 disabled:pointer-events-none"
+                    aria-label={`Move ${section.label} up`}
+                    disabled={i === 0}
+                    data-move="up"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+                  </button>
+                  <button
+                    type="submit"
+                    name="move"
+                    value={`${section.id}|down`}
+                    class="move-btn grid size-11 place-items-center rounded-full text-[var(--color-navy)] hover:bg-[var(--color-paper)] disabled:opacity-25 disabled:pointer-events-none"
+                    aria-label={`Move ${section.label} down`}
+                    disabled={i === layout.length - 1}
+                    data-move="down"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                  {section.isShelf && (
+                    <button
+                      type="submit"
+                      name="remove"
+                      value={section.id}
+                      class="ml-0.5 grid size-11 place-items-center rounded-full text-[#626a79] hover:text-[var(--color-outstock)] hover:bg-[var(--color-paper)]"
+                      aria-label={`Remove the ${section.label} row from the front page`}
+                      title="Remove this row"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))
+          }
+
+          <li class="flex items-center gap-3 px-4 py-3 rounded-[var(--radius-panel)] border border-dashed border-[var(--color-rule)] text-[14px] text-[#626a79]">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="shrink-0"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            <span><strong class="block font-semibold text-[var(--color-ink)]">How ordering works</strong>Always last</span>
+            <input class="sr-only" type="checkbox" role="switch" aria-label="How ordering works is always shown" checked disabled />
+            <span aria-hidden="true" class="track relative ml-auto h-7 w-12 shrink-0 rounded-full bg-[#7589a8]"></span>
+          </li>
+        </ol>
+
+        {
+          addable.length > 0 && (
+            <div class="mt-3 p-4 bg-white border border-dashed border-[var(--color-rule)] rounded-[var(--radius-panel)]">
+              <label for="addShelf" class="block text-[14px] font-medium mb-1.5">Add a row for another shelf</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="addShelf" name="add" class="field !w-auto max-w-full min-w-0 min-h-11 flex-1">
+                  {addable.map((s) => (
+                    <option value={s.id}>{`${s.child ? '\u00a0\u00a0\u00a0' : ''}${s.name} (${s.total})`}</option>
+                  ))}
+                </select>
+                <button type="submit" name="add_shelf" value="1" class="btn btn-ghost min-h-11">Add row</button>
+              </div>
+            </div>
+          )
+        }
+
+      </div>
+      <aside aria-label="Preview of the front page" class="w-full max-w-sm rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-3.5">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-sm font-semibold">Preview</h2>
+          <a href="/" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] underline-offset-2 hover:underline">Open the shop ↗</a>
         </div>
-      )
-    }
+        <div class="overflow-hidden rounded-[var(--radius-field)] border border-[var(--color-rule-soft)] bg-[var(--color-paper)]">
+          <div class="bg-[var(--color-navy-deep)] px-3 py-4 font-[family-name:var(--font-display)] text-sm text-white">As-Subkī Books</div>
+          <ol class="space-y-2 p-2.5" data-preview>
+            {previewRows.map((row) => (
+              <li data-preview-id={row.id} data-auto-hidden={String(row.hidingItself)} hidden={!row.show || row.hidingItself}>
+                <p class="text-[11px] font-semibold">{row.label}</p>
+                <div class="mt-1 grid grid-cols-4 gap-1" aria-hidden="true">
+                  {row.preview.length > 0 ? row.preview.slice(0, 4).map((book) => {
+                    const src = imageUrl(book.image_key, 'thumb');
+                    return src
+                      ? <img src={src} alt="" loading="lazy" class="h-10 w-full rounded-sm bg-white object-contain" />
+                      : <span class="h-10 rounded-sm bg-[var(--color-rule)]"></span>;
+                  }) : Array.from({ length: 4 }, () => <span class="h-3 rounded-sm bg-[var(--color-rule)]"></span>)}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </aside>
+    </div>
 
-    {/* Stays in reach at the foot of the screen while the list is long, and
-        says so when there is something to save. */}
-    <div class="save-bar sticky bottom-0 z-10 mt-6 -mx-5 md:mx-0 px-5 md:px-0 py-3 bg-[var(--color-paper)]/95 backdrop-blur border-t border-[var(--color-rule-soft)] md:border-0 flex items-center gap-3">
-      <button type="submit" class="btn btn-primary">Save front page</button>
-      <span class="text-[13.5px] text-[var(--color-ink-faint)]" data-dirty hidden>Unsaved changes</span>
+    <div class="save-bar sticky z-10 mt-6 flex flex-wrap items-center justify-end gap-2 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-3 shadow-sm">
+      <span class="mr-auto text-sm text-[#626a79]" data-dirty role="status" hidden>Unsaved changes</span>
+      <button type="button" class="btn btn-ghost min-h-11" data-undo hidden>Undo</button>
+      <button type="submit" class="btn btn-primary min-h-11" data-save>Save front page</button>
     </div>
   </form>
 
   <style>
-    .layout-row.is-hidden {
+    [data-undo][hidden] { display: none; }
+    .save-bar {
+      bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    }
+    @media (min-width: 48rem) {
+      .save-bar { bottom: 0; }
+    }
+    .layout-row.is-dimmed {
       background: var(--color-paper);
     }
-    .layout-row.is-hidden label > span {
-      opacity: 0.6;
+    .track::after {
+      content: '';
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
     }
-    .layout-row:not(.is-hidden) .hidden-tag {
-      display: none;
+    input:checked + .track::after {
+      transform: translateX(20px);
     }
     :global(.js) .drag-handle {
-      display: block;
+      display: grid;
     }
     .layout-row.is-dragging {
       position: relative;
@@ -228,11 +284,44 @@ const SAVED: Record<string, string> = {
 
     if (form && list) {
       let dirty = false;
-      const markDirty = () => {
-        dirty = true;
-        if (dirtyNote) dirtyNote.hidden = false;
-      };
+      const undo = form.querySelector<HTMLButtonElement>('[data-undo]');
+      const preview = form.querySelector<HTMLOListElement>('[data-preview]');
       const rows = () => [...list.querySelectorAll<HTMLLIElement>('li[data-section]')];
+      const toggle = (row: HTMLLIElement) => row.querySelector<HTMLInputElement>('[data-show]')!;
+      const saved = rows().map((row) => ({ row, show: toggle(row).checked }));
+
+      const update = () => {
+        const current = rows();
+        dirty = current.some((row, index) => row !== saved[index].row || toggle(row).checked !== saved[index].show);
+        if (dirtyNote) dirtyNote.hidden = !dirty;
+        if (undo) undo.hidden = !dirty;
+        const ordering = preview?.querySelector('[data-preview-id="ordering"]') ?? null;
+        current.forEach((row) => {
+          const item = preview?.querySelector<HTMLElement>(`[data-preview-id="${row.dataset.section}"]`);
+          const show = toggle(row).checked;
+          const autoHidden = item?.dataset.autoHidden === 'true';
+          row.classList.toggle('is-dimmed', !show || autoHidden);
+          const off = row.querySelector<HTMLElement>('[data-off]');
+          if (off) off.hidden = show;
+          const now = row.querySelector<HTMLElement>('[data-now]');
+          if (now) now.hidden = !show && autoHidden;
+          if (item) {
+            item.hidden = !show || autoHidden;
+            preview?.insertBefore(item, ordering);
+          }
+        });
+      };
+
+      undo?.addEventListener('click', () => {
+        const last = list.lastElementChild;
+        for (const { row, show } of saved) {
+          list.insertBefore(row, last);
+          toggle(row).checked = show;
+        }
+        refresh();
+        update();
+        form.querySelector<HTMLButtonElement>('[data-save]')?.focus();
+      });
 
       // First row cannot go up, last cannot go down.
       const refresh = () => {
@@ -258,7 +347,7 @@ const SAVED: Record<string, string> = {
         if (button.dataset.move === 'up' && at > 0) list.insertBefore(row, all[at - 1]);
         if (button.dataset.move === 'down' && at < all.length - 1) list.insertBefore(row, all[at + 1].nextSibling);
         refresh();
-        markDirty();
+        update();
         // Keep the keyboard on the arrow that was pressed, unless it has just
         // become disabled at the end of the list - then the other one.
         const again = button.disabled
@@ -270,8 +359,7 @@ const SAVED: Record<string, string> = {
       list.addEventListener('change', (event) => {
         const box = event.target as HTMLInputElement;
         if (!box.matches('[data-show]')) return;
-        box.closest('li')?.classList.toggle('is-hidden', !box.checked);
-        markDirty();
+        update();
       });
 
       list.addEventListener('pointerdown', (event) => {
@@ -302,7 +390,7 @@ const SAVED: Record<string, string> = {
           row.classList.remove('is-dragging');
           if (moved) {
             refresh();
-            markDirty();
+            update();
           }
         };
         /*

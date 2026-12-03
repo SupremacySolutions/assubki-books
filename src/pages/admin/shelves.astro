@@ -1,30 +1,39 @@
 ---
 import Admin from '../../layouts/Admin.astro';
-import { shelfTree } from '../../lib/shelves';
+import { price } from '../../lib/format';
+import { shelfStats } from '../../lib/shelf-stats';
+import { shelfTree, type ShelfNode } from '../../lib/shelves';
 import ShelfRow from '../../components/admin/ShelfRow.astro';
 
-const tree = await shelfTree();
+const [tree, stats] = await Promise.all([shelfTree(), shelfStats()]);
 const params = Astro.url.searchParams;
 const saved = params.get('saved');
 const problem = params.get('e');
 
 const PROBLEMS: Record<string, string> = {
+  move: 'The shelf could not be moved all the way. The current order is shown below.',
   cycle: 'A shelf cannot sit inside itself.',
   'not-found': 'That shelf no longer exists.',
 };
 
-const totalShelves = tree.reduce((n, t) => n + 1 + t.children.length, 0);
+const rows: { shelf: ShelfNode; depth: number; index: number; lastIndex: number }[] = [];
+const flatten = (siblings: ShelfNode[], depth: number) => {
+  siblings.forEach((shelf, index) => {
+    rows.push({ shelf, depth, index, lastIndex: siblings.length - 1 });
+    flatten(shelf.children, depth + 1);
+  });
+};
+flatten(tree, 0);
 
-// Built from the tree rather than sorted by path, so the picker reads in the
-// same order as the page: each top-level shelf followed by its own children.
-const parentOptions: { id: number; label: string }[] = [];
-for (const top of tree) {
-  parentOptions.push({ id: top.id, label: top.name });
-  for (const child of top.children) parentOptions.push({ id: child.id, label: `   ${child.name}` });
-}
+const parentOptions = rows.map(({ shelf, depth }) => ({
+  id: shelf.id,
+  label: `   `.repeat(depth) + shelf.name,
+}));
+const maxSold = Math.max(1, ...Array.from(stats.values(), ({ soldPence }) => soldPence));
+
 ---
 
-<Admin title="Shelves" sub={`${tree.length} top level, ${totalShelves} in total`}>
+<Admin title="Shelves" sub={`${tree.length} top level, ${rows.length} in total`}>
   {
     saved && (
       <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
@@ -40,20 +49,14 @@ for (const top of tree) {
     )
   }
 
-  <p class="mb-6 text-[14.5px] text-[var(--color-ink-soft)] max-w-2xl leading-relaxed">
-    Shelves are how customers browse, and how a listing is filed. Renaming one changes its web
-    address too; links to the old address are sent on to the new one. The order here is the
-    order customers see.
-  </p>
-
-  <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-5 mb-8">
-    <h2 class="font-[family-name:var(--font-display)] text-[19px] font-semibold mb-3">Add a shelf</h2>
-    <form method="post" action="/api/admin/shelves/create" class="flex flex-wrap gap-3 items-end">
+  <details class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] mb-5">
+    <summary class="cursor-pointer min-h-11 px-4 py-3 font-medium text-[var(--color-navy)]">Add a shelf</summary>
+    <form method="post" action="/api/admin/shelves/create" class="flex flex-wrap gap-3 items-end px-4 pb-4">
       <div class="flex-1 min-w-[200px]">
         <label for="newName" class="block text-[13px] font-medium mb-1.5 text-[var(--color-ink-soft)]">
           Name
         </label>
-        <input id="newName" name="name" required maxlength="80" class="field" placeholder="e.g. Tajweed" />
+        <input id="newName" name="name" required maxlength="80" class="field min-h-11" placeholder="e.g. Tajweed" />
       </div>
       <!-- The shelf names are long, and a content-sized select carries its
            longest option as a minimum width. Without room to shrink, that
@@ -62,57 +65,165 @@ for (const top of tree) {
         <label for="newParent" class="block text-[13px] font-medium mb-1.5 text-[var(--color-ink-soft)]">
           Sits under
         </label>
-        <select id="newParent" name="parent" class="field !w-auto max-w-full">
+        <select id="newParent" name="parent" class="field !w-auto max-w-full min-h-11">
           <option value="">Nothing, a top-level shelf</option>
-          {parentOptions.map((o) => <option value={o.id} set:html={o.label} />)}
+          {parentOptions.map((o) => <option value={o.id}>{o.label}</option>)}
         </select>
       </div>
-      <button type="submit" class="btn btn-primary">Add shelf</button>
+      <button type="submit" class="btn btn-primary min-h-11">Add shelf</button>
     </form>
-  </section>
+  </details>
 
-  <div class="space-y-4">
-    {
-      tree.map((top, topIndex) => (
-        <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden">
-          {/* Top-level shelf: tinted header band, so a parent never reads as
-              just another row in a flat list. */}
-          <div class="bg-[var(--color-paper)] border-b border-[var(--color-rule)] p-4">
-            <ShelfRow
-              shelf={top}
-              isTop={true}
-              index={topIndex}
-              lastIndex={tree.length - 1}
-              parentOptions={parentOptions}
-            />
-          </div>
-
-          {top.children.length > 0 && (
-            <ul class="divide-y divide-[var(--color-rule-faint)]">
-              {top.children.map((child, childIndex) => (
-                <li class="p-4 ps-8 relative">
-                  {/* A rule down the left ties children to their parent. */}
-                  <span
-                    class="absolute left-4 top-0 bottom-0 w-px bg-[var(--color-rule)]"
-                    aria-hidden="true"
-                  />
-                  <ShelfRow
-                    shelf={child}
-                    isTop={false}
-                    index={childIndex}
-                    lastIndex={top.children.length - 1}
-                    parentOptions={parentOptions}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))
-    }
+  <div class="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white">
+    <div aria-hidden="true" class="shelf-grid hidden lg:grid bg-[var(--color-paper)] px-4 py-3 text-[13px] text-[#626a79]">
+      <span>Shelf</span><span>On sale</span><span>Out of stock</span><span>Sold, last 30 days</span>
+    </div>
+    <ul class="divide-y divide-[var(--color-rule-soft)]" data-shelves>
+      {rows.map(({ shelf, depth, index, lastIndex }) => {
+        const { live, out, soldPence } = stats.get(shelf.id) ?? { live: 0, out: 0, soldPence: 0 };
+        return (
+          <li data-shelf={shelf.id} data-parent={shelf.parent_id ?? ''} class:list={[depth > 0 && 'bg-[var(--color-paper)]/40']}>
+            <div class="shelf-grid grid items-center gap-y-2 px-3 py-2.5 sm:px-4">
+              <div class="flex min-w-0 flex-wrap items-center gap-x-1.5" style={`padding-inline-start:${Math.min(depth, 3) * 12}px`}>
+                <button type="button" data-drag aria-label={`Drag to move ${shelf.name}`} class="hidden size-11 shrink-0 cursor-grab touch-none place-items-center text-[#626a79]">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" />
+                    <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+                    <circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
+                  </svg>
+                </button>
+                <h2 class:list={['min-w-0 break-words', depth === 0 ? 'font-semibold' : 'text-[#626a79]']}>{shelf.name}</h2>
+                {live + out === 0 && <span class="rounded-full bg-[#f6ecd2] px-2 py-0.5 text-xs font-semibold text-[#6b4f0e]">Empty: nothing on it</span>}
+              </div>
+              <dl class="contents text-sm tabular-nums">
+                <div><dt class="text-xs text-[#626a79] lg:sr-only">On sale</dt><dd>{live}</dd></div>
+                <div><dt class="text-xs text-[#626a79] lg:sr-only">Out of stock</dt><dd class:list={[out > 0 && 'font-semibold text-[#9a1c12]']}>{out}</dd></div>
+                <div class="col-span-2 lg:col-span-1">
+                  <dt class:list={['text-xs text-[#626a79]', depth > 0 ? 'sr-only' : 'lg:sr-only']}>Sold, last 30 days</dt>
+                  {depth > 0 ? (
+                    <dd class="text-[#626a79]">counted on the shelf above</dd>
+                  ) : (
+                    <dd class="flex items-center gap-2">
+                      <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-rule-soft)]" aria-hidden="true">
+                        <span class="block h-full rounded-full bg-[var(--color-navy)]" style={`width:${soldPence / maxSold * 100}%`}></span>
+                      </span>
+                      {price(soldPence)}
+                    </dd>
+                  )}
+                </div>
+              </dl>
+              <a href={`/catalogue/${shelf.path}`} class="shelf-books inline-flex min-h-11 items-center justify-self-end text-sm text-[var(--color-navy)]">Books<span class="sr-only"> on {shelf.name}</span></a>
+            </div>
+            <details class="shelf-editor px-3 sm:px-4">
+              <summary class="w-fit min-h-11 cursor-pointer py-2.5 text-sm text-[var(--color-navy)]">Edit<span class="sr-only"> {shelf.name}</span></summary>
+              <div class="min-w-0 pb-4">
+                <ShelfRow shelf={shelf} isTop={depth === 0} index={index} lastIndex={lastIndex} parentOptions={parentOptions} />
+              </div>
+            </details>
+          </li>
+        );
+      })}
+    </ul>
   </div>
+  <p role="status" class="mt-3 text-sm text-[#626a79]" data-move-status></p>
+  <p class="mt-3 text-sm text-[#626a79]">Sold counts each sale once, against the top shelf its book is filed under, before postage and discounts.</p>
+
+  <style>
+    .shelf-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 0.75rem;
+    }
+    .shelf-grid > :first-child {
+      grid-column: 1 / -1;
+    }
+    .shelf-books {
+      grid-column: 2;
+    }
+    :global(.js) [data-drag] {
+      display: grid;
+    }
+    [data-shelf].drop-target {
+      box-shadow: inset 0 3px var(--color-navy);
+    }
+    .shelf-editor :global(button), .shelf-editor :global(select), .shelf-editor :global(input:not([type="hidden"])), .shelf-editor :global(summary) {
+      min-height: 44px;
+    }
+    .shelf-editor :global(.text-\[var\(--color-ink-faint\)\]) {
+      color: #626a79;
+    }
+    @media (min-width: 64rem) {
+      .shelf-grid {
+        grid-template-columns: minmax(0, 2fr) 5rem 6rem minmax(9rem, 1.5fr) 3rem;
+      }
+      .shelf-grid > :first-child, .shelf-books {
+        grid-column: auto;
+      }
+    }
+  </style>
 
   <script>
+    const list = document.querySelector<HTMLElement>('[data-shelves]');
+    const status = document.querySelector<HTMLElement>('[data-move-status]');
+    let saving = false;
+
+    list?.addEventListener('keydown', (event) => {
+      const handle = (event.target as Element).closest('[data-drag]');
+      if (!handle || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowUp' ? 'up' : 'down';
+      const input = handle.closest('[data-shelf]')?.querySelector<HTMLInputElement>(`input[name="direction"][value="${direction}"]`);
+      input?.form?.querySelector<HTMLButtonElement>('button')?.click();
+    });
+
+    list?.addEventListener('pointerdown', (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('[data-drag]');
+      const row = button?.closest<HTMLLIElement>('[data-shelf]');
+      if (!button || !row || saving || !event.isPrimary || event.button !== 0) return;
+
+      const siblings = [...list.querySelectorAll<HTMLLIElement>('[data-shelf]')]
+        .filter((sibling) => sibling.dataset.parent === row.dataset.parent);
+      let target: HTMLLIElement | undefined;
+      button.setPointerCapture(event.pointerId);
+
+      const highlight = (e: PointerEvent) => {
+        target?.classList.remove('drop-target');
+        target = siblings.find((sibling) => {
+          const { top, bottom } = sibling.getBoundingClientRect();
+          return e.clientY >= top && e.clientY <= bottom;
+        });
+        if (target !== row) target?.classList.add('drop-target');
+      };
+
+      const finish = async (e: PointerEvent) => {
+        button.removeEventListener('pointermove', highlight);
+        button.removeEventListener('pointerup', finish);
+        button.removeEventListener('lostpointercapture', finish);
+        target?.classList.remove('drop-target');
+        if (e.type !== 'pointerup' || !target || target === row) return;
+
+        saving = true;
+        if (status) status.textContent = 'Moving shelf…';
+        const distance = siblings.indexOf(target) - siblings.indexOf(row);
+        try {
+          for (let step = 0; step < Math.abs(distance); step++) {
+            const response = await fetch('/api/admin/shelves/move', {
+              method: 'POST',
+              body: new URLSearchParams({ id: row.dataset.shelf!, direction: distance < 0 ? 'up' : 'down' }),
+            });
+            if (!response.ok || new URL(response.url).pathname !== '/admin/shelves') throw new Error('Move failed');
+          }
+        } catch {
+          window.location.assign('/admin/shelves?e=move');
+          return;
+        }
+        window.location.reload();
+      };
+
+      button.addEventListener('pointermove', highlight);
+      button.addEventListener('pointerup', finish, { once: true });
+      button.addEventListener('lostpointercapture', finish, { once: true });
+    });
+
     for (const form of document.querySelectorAll<HTMLFormElement>('[data-delete-shelf]')) {
       form.addEventListener('submit', (event) => {
         const name = form.dataset.deleteShelf ?? 'this shelf';
