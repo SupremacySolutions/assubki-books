@@ -39,6 +39,14 @@ try {
   writeFileSync(join(temp, '.e2e-owned'), token, { mode: 0o600 });
   // A readiness response must come from OUR build, not an unrelated listener.
   writeFileSync(join(temp, 'src/pages/e2e-owner.ts'), `export const prerender=false; export const GET=()=>new Response(${JSON.stringify(token)},{headers:{'Cache-Control':'no-store'}});`);
+  /*
+   * The sweeper's owner passes (src/lib/owner-sweep.ts), runnable by the suite.
+   * The sweeper is a second Worker this run does not start, so this disposable
+   * route calls the same function against the same local D1. It exists only in
+   * this temporary copy, guarded by the run's own token, and takes a `now` so
+   * the eight o'clock summary and quiet hours can be tested at any hour.
+   */
+  writeFileSync(join(temp, 'src/pages/e2e-owner-sweep.ts'), `import { env } from 'cloudflare:workers'; import { ownerSweep } from '../lib/owner-sweep'; export const prerender=false; export const POST=async({request,url})=>{ if(request.headers.get('x-e2e-token')!==${JSON.stringify(token)}) return new Response('no',{status:403}); const now=url.searchParams.get('now'); const r=await ownerSweep(env.DB, now?new Date(now):new Date()); return Response.json(r); };`);
   writeFileSync(join(temp, '.dev.vars'), `ADMIN_PASSWORD=e2e-local-only\nCOOKIE_SECRET=e2e-cookie-secret-at-least-32-characters\nEMAIL_DRY_RUN=1\nTELEGRAM_DRY_RUN=1\nPUSH_DRY_RUN=1\nRESEND_API_KEY=local-test\nTELEGRAM_BOT_TOKEN=local-test\nTELEGRAM_WEBHOOK_SECRET=e2e-local-hook\nOWNER_EMAIL=owner@example.invalid\nTEST_CUSTOMER_EMAIL=customer@example.invalid\nTEST_TELEGRAM_CHAT_ID=5253230054\n`, { mode: 0o600 });
   console.log(`Disposable E2E environment: ${temp}`);
   mkdirSync(join(root, '.cache'), { recursive: true });

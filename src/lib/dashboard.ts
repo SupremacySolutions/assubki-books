@@ -365,9 +365,18 @@ async function read(days: number): Promise<Dashboard> {
      * tile opens whoever wrote last.
      */
     env.DB.prepare(
-      `SELECT ref, customer_name AS name, unread_for_owner AS n, last_message_at AS at
-         FROM orders WHERE unread_for_owner > 0
-        ORDER BY last_message_at DESC, id DESC`,
+      /*
+       * `at` is when the oldest message the owner has not read arrived - the
+       * first customer message past the owner's read cursor - not the newest
+       * message, which made a conversation unanswered for two days look an
+       * hour old the moment the customer wrote again.
+       */
+      `SELECT o.ref, o.customer_name AS name, o.unread_for_owner AS n,
+              COALESCE((SELECT MIN(m.created_at) FROM messages m
+                         WHERE m.order_id = o.id AND m.sender = 'customer' AND m.id > o.read_cursor_owner),
+                       o.last_message_at) AS at
+         FROM orders o WHERE o.unread_for_owner > 0
+        ORDER BY o.last_message_at DESC, o.id DESC`,
     ),
     /*
      * The oldest item in each of the three shop queues, so a box can name who
