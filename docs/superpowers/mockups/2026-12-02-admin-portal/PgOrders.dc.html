@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orders — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0">
+    <div style="max-width: 1160px; margin: 0 auto; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 18px">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+        <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 30px; font-weight: 600">Orders</h1>
+        <label style="flex: 0 1 380px; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border: 1px solid #ddd9d1; border-radius: 10px; background: #ffffff; color: #626a79">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" aria-label="Search orders" placeholder="Name, order number, phone or book" style="flex: 1; min-width: 0; border: 0; font: inherit; font-size: 14px; outline: none; background: transparent">
+        </label>
+      </div>
+
+      <!-- One row of status chips replaces two halves and eight tabs -->
+      <div role="tablist" aria-label="Order status" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="7">
+          <a href="#" role="tab" aria-selected="{{ c.selected }}" style="{{ c.style }}"><span style="{{ c.dot }}"></span>{{ c.label }}<span style="font-variant-numeric: tabular-nums; opacity: 0.8">{{ c.n }}</span></a>
+        </sc-for>
+        <label style="margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #4a5568">
+          <input type="checkbox" checked style="width: 18px; height: 18px; accent-color: #184485">Include reservations
+        </label>
+      </div>
+
+      <!-- Bulk bar, shown once something is ticked -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: #0e2a55; color: #ffffff; font-size: 14px">
+        <span><strong>2 ticked</strong> · both paid, to post</span>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: #ffffff; color: #0e2a55; font-weight: 500">Mark posted</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid rgba(255,255,255,0.4); border-radius: 8px; background: transparent; color: #ffffff">Print packing slips</button>
+        <button type="button" style="margin-left: auto; height: 36px; padding: 0 10px; border: 0; background: transparent; color: #c3ccde">Clear</button>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e6e2d9; border-radius: 12px; overflow-x: auto">
+        <table style="width: 100%; min-width: 820px; border-collapse: collapse; font-size: 14px">
+          <thead>
+            <tr style="text-align: left; font-size: 12px; color: #4a5568; background: #fbfaf7">
+              <th style="width: 44px; padding: 10px 0 10px 16px"><input type="checkbox" aria-label="Tick all on this page" style="width: 18px; height: 18px"></th>
+              <th style="padding: 10px 8px; font-weight: 500">Customer</th>
+              <th style="padding: 10px 8px; font-weight: 500">Books</th>
+              <th style="padding: 10px 8px; font-weight: 500">Status</th>
+              <th style="padding: 10px 8px; font-weight: 500">Waiting</th>
+              <th style="padding: 10px 8px; font-weight: 500; text-align: right">Total</th>
+              <th style="padding: 10px 16px 10px 8px; font-weight: 500; text-align: right">Next step</th>
+            </tr>
+          </thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="9">
+              <tr style="border-top: 1px solid #f0eee9; background: {{ r.bg }}">
+                <td style="padding: 12px 0 12px 16px"><input type="checkbox" aria-label="Tick {{ r.name }}" checked="{{ r.ticked }}" style="width: 18px; height: 18px"></td>
+                <td style="padding: 12px 8px">
+                  <a href="#" style="font-weight: 500; color: #101828">{{ r.name }}</a>
+                  <span style="display: block; font-size: 12.5px; color: #626a79">{{ r.ref }}{{ r.extra }}</span>
+                </td>
+                <td style="padding: 12px 8px; color: #4a5568">{{ r.books }}</td>
+                <td style="padding: 12px 8px"><span style="{{ r.pill }}">{{ r.status }}</span></td>
+                <td style="{{ r.waitStyle }}">{{ r.wait }}</td>
+                <td style="padding: 12px 8px; text-align: right; font-variant-numeric: tabular-nums">{{ r.total }}</td>
+                <td style="padding: 8px 16px 8px 8px; text-align: right"><button type="button" style="{{ r.btn }}">{{ r.action }}</button></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #626a79">Finished, cancelled and lapsed orders are under “Done”. Orders that came to nothing clear themselves after 30 days.</p>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z', listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01', shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16', front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5', reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'
+    };
+    var active = 'Orders';
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge) {
+      var on = label === active;
+      return { label: label, icon: I[icon], badge: badge || null, current: on ? 'page' : 'false', style: item + (on ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var g = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: g, items: [mk('Dashboard', 'home'), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+
+    var tone = {
+      red: { dot: '#b42318', pill: 'background: #fbe4dd; color: #9a1c12' },
+      amber: { dot: '#d9a23a', pill: 'background: #f6ecd2; color: #6b4f0e' },
+      blue: { dot: '#184485', pill: 'background: #dde3ee; color: #0e2a55' },
+      green: { dot: '#2f6b46', pill: 'background: #e2efe6; color: #24563a' },
+      grey: { dot: '#9aa1ad', pill: 'background: #eeede9; color: #4a5568' }
+    };
+    var chips = [
+      ['Needs you', 10, 'red', true], ['To confirm', 3, 'red'], ['Awaiting payment', 3, 'amber'], ['To post', 4, 'amber'],
+      ['Reserved', 5, 'blue'], ['On its way', 9, 'green'], ['Done', 212, 'grey']
+    ].map(function (c) {
+      var sel = !!c[3];
+      return { label: c[0], n: c[1], selected: sel ? 'true' : 'false',
+        dot: 'width: 8px; height: 8px; border-radius: 50%; background: ' + tone[c[2]].dot,
+        style: 'display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 999px; font-size: 14px; text-decoration: none; ' + (sel ? 'background: #184485; color: #ffffff; border: 1px solid #184485' : 'background: #ffffff; color: #101828; border: 1px solid #e6e2d9') };
+    });
+
+    var primary = 'height: 36px; min-width: 112px; padding: 0 14px; border-radius: 8px; border: 0; background: #184485; color: #ffffff; font-size: 13.5px; font-weight: 500';
+    var secondary = 'height: 36px; min-width: 112px; padding: 0 14px; border-radius: 8px; border: 1px solid #184485; background: #ffffff; color: #184485; font-size: 13.5px; font-weight: 500';
+    var rows = [
+      ['Ibrahim S.', 'ASB-4815', '', '2 · post', 'To confirm', 'red', 'hold ran out', true, '£41.00', 'Confirm', 1],
+      ['Yusuf A.', 'ASB-4821', ' · Telegram', '3 · post', 'To confirm', 'red', '4h left', true, '£58.50', 'Confirm', 1],
+      ['Amina D.', 'ASB-4823', '', '1 · collect', 'To confirm', 'red', '41h left', false, '£12.00', 'Confirm', 1],
+      ['Hafsa R.', 'ASB-4810', ' · 1 new message', '2 · post', 'Awaiting payment', 'amber', '4 days', false, '£72.00', 'Mark paid', 0],
+      ['Zainab H.', 'ASB-4806', '', '1 · post', 'Awaiting payment', 'amber', '4 days', false, '£24.00', 'Mark paid', 0],
+      ['Omar F.', 'ASB-4802', ' · cash', '3 · collect', 'Awaiting payment', 'amber', '9 days', true, '£90.00', 'Mark paid', 0],
+      ['Bilal M.', 'ASB-4804', '', '4 · post', 'To post', 'amber', 'paid yesterday', false, '£96.40', 'Mark posted', 0, true],
+      ['Sumayyah K.', 'ASB-4799', '', '2 · post', 'To post', 'amber', 'paid 2 days ago', false, '£38.00', 'Mark posted', 0, true],
+      ['Khalid N.', 'ASB-4797', '', '1 · collect', 'To post', 'amber', 'ready Mon', false, '£16.50', 'Collected', 0]
+    ].map(function (r) {
+      var ticked = !!r[11];
+      return { name: r[0], ref: r[1], extra: r[2], books: r[3], status: r[4], wait: r[6], total: r[8], action: r[9], ticked: ticked,
+        bg: ticked ? '#f4f6fb' : '#ffffff',
+        pill: 'display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; ' + tone[r[5]].pill,
+        waitStyle: 'padding: 12px 8px; font-size: 13.5px; white-space: nowrap; ' + (r[7] ? 'color: #9a1c12; font-weight: 500' : 'color: #4a5568'),
+        btn: r[10] ? primary : secondary };
+    });
+
+    return { nav: nav, chips: chips, rows: rows };
+  }
+}
+</script>
+</body>
+</html>

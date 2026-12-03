@@ -67,7 +67,7 @@ export const POST: APIRoute = async ({ params }) => {
       ? `UPDATE orders SET pay_by = unixepoch() + ?1 * 86400, lapsed_at = NULL,
                            updated_at = unixepoch()
           WHERE id = ?2 AND status IN ('requested', 'awaiting_payment')`
-      : `UPDATE orders SET expires_at = unixepoch() + ${HOLD_HOURS * 3600}, lapsed_at = NULL,
+      : `UPDATE orders SET expires_at = unixepoch() + ${HOLD_HOURS * 3600}, lapsed_at = NULL, hold_warned_at = NULL,
                            updated_at = unixepoch()
           WHERE id = ?2 AND status = 'requested'`,
   )

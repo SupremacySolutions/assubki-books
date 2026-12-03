@@ -74,21 +74,38 @@ npx wrangler secret put ADMIN_PASSWORD
 npx wrangler secret put ADMIN_SESSION_SECRET   # any long random string
 ```
 
-**Better - Cloudflare Access.** Email one-time codes, no password to leak, and
-you can revoke a person rather than rotating a shared secret:
+**Live since 2 December 2026 - Cloudflare Access with Google.** The shop's
+Google account (and the developer's) sign in with Google; nothing else gets in.
 
-1. Zero Trust dashboard → Access → Applications → **Add a self-hosted
-   application**, domain `assubkibooks.co.uk`, path `admin`.
-2. Add a policy allowing the owner's email address.
-3. Copy the **Application Audience (AUD) tag**.
+1. Google Cloud (any account) → Google Auth Platform → Clients → **Web
+   application**. Authorised JavaScript origin
+   `https://still-band-b7e1.cloudflareaccess.com`; redirect URI
+   `https://still-band-b7e1.cloudflareaccess.com/cdn-cgi/access/callback`.
+   While the consent screen is in Testing, add every allowed address under
+   **Audience → Test users**.
+2. Zero Trust → Integrations → Identity providers → **Google**, with that
+   client's ID and secret.
+3. Zero Trust → Access controls → Applications → self-hosted app **"As-Subki
+   shop portal"**: destinations `assubkibooks.co.uk/admin` and
+   `assubkibooks.co.uk/api/admin`, login method Google only (instant auth),
+   session duration 1 month, policy "Shop owner" = Emails allow-list.
+4. Copy the **Application Audience (AUD) tag**.
 
-| Secret | Example |
+| Secret | Value |
 |---|---|
-| `ACCESS_TEAM_DOMAIN` | `supremacy.cloudflareaccess.com` |
+| `ACCESS_TEAM_DOMAIN` | `still-band-b7e1.cloudflareaccess.com` |
 | `ACCESS_AUD` | the AUD tag |
 
+The worker lives in the Support Cloudflare account; if wrangler defaults to
+another account, prefix commands with
+`CLOUDFLARE_ACCOUNT_ID=a7bafdf9f1a31187a2c073c6a1dc059e`.
+
 The moment `ACCESS_AUD` is set, the password path stops working - deliberately,
-so there are never two ways in. Delete `ADMIN_PASSWORD` afterwards.
+so there are never two ways in. `ADMIN_PASSWORD` has been deleted.
+`ADMIN_SESSION_SECRET` stays: it is no longer a way in, but it signs the
+owner's "Connect this chat" Telegram link and salts the anonymous visitor key
+for search misses and visit counts. Without it those quietly break. To add a person, add their email to the "Shop owner" policy
+(and as a Google test user while the client is in Testing).
 
 ## 4. Google Books cover lookup
 

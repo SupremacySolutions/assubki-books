@@ -1,0 +1,198 @@
+---
+/*
+ * Settings › Phone notifications.
+ *
+ * Only what needs the owner arrives on their phone: orders, messages,
+ * payment screenshots, holds about to run out, and problems customers would
+ * notice, plus one morning summary. Figures and stats stay on the dashboard.
+ *
+ * Every switch is a real checkbox in a real form, so the choices save without
+ * script too; `src/scripts/owner-push.ts` saves each one as it changes and
+ * does the turning on and off, which only a browser can.
+ */
+import { env } from 'cloudflare:workers';
+import { ownerDevices, ownerPrefs } from '../../../lib/owner-push';
+
+const [prefs, devices] = await Promise.all([ownerPrefs(), ownerDevices().catch(() => [])]);
+const key = (env as unknown as { VAPID_PUBLIC_KEY?: string }).VAPID_PUBLIC_KEY ?? '';
+
+const groups = [
+  {
+    title: 'Straight away',
+    note: 'Someone is waiting on you.',
+    items: [
+      { kind: 'new_order', label: 'New order to confirm', sub: 'Name, books and total. Tap to confirm.', on: prefs.kinds.new_order },
+      { kind: 'message', label: 'Customer message', sub: 'The first line of what they wrote.', on: prefs.kinds.message },
+      { kind: 'payment_proof', label: 'Payment screenshot sent', sub: 'So you can mark it paid and pack it.', on: prefs.kinds.payment_proof },
+      { kind: 'hold_ending', label: 'Hold about to run out', sub: '6 hours before a 48-hour hold ends.', on: prefs.kinds.hold_ending },
+      { kind: 'customer_problem', label: 'Something customers would notice', sub: 'Emails failing, customers not told, shop closed.', on: prefs.kinds.customer_problem },
+    ],
+  },
+  {
+    title: 'Morning summary · 8:00',
+    note: 'One notification, only if there is something in it.',
+    items: [
+      { kind: 'summary', label: 'Orders to post and payments to chase', sub: '“4 to post · £186 unpaid across 3 orders”', on: prefs.kinds.summary },
+      { name: 'summaryReviews', label: 'Reviews to publish', sub: 'Only when one is waiting.', on: prefs.summaryReviews },
+      { name: 'summaryOutOfStock', label: 'Books that ran out yesterday', sub: 'Live books whose last copy went in the past day.', on: prefs.summaryOutOfStock },
+    ],
+  },
+  {
+    title: 'Telegram',
+    note: 'You already get these on Telegram.',
+    items: [
+      { name: 'muteTelegram', label: 'Stop the same alerts on Telegram', sub: 'While a phone has notifications on, so a new order does not arrive twice. Messages stay on Telegram, where replying answers the customer.', on: prefs.muteTelegram },
+    ],
+  },
+] as { title: string; note: string; items: { kind?: string; name?: string; label: string; sub: string; on: boolean }[] }[];
+
+const since = (unix: number) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(new Date(unix * 1000));
+---
+
+<section data-owner-push data-key={key} data-endpoints={JSON.stringify(devices.map((d) => d.endpoint))} class="flex flex-col gap-5" aria-labelledby="push-title">
+  <div>
+    <h2 id="push-title" class="font-[family-name:var(--font-display)] text-[22px] font-semibold">Phone notifications</h2>
+    <p class="mt-1 text-[14px] text-[#4a5568] leading-relaxed">Only what needs you. Figures and stats stay on the dashboard.</p>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-3 p-3.5 rounded-[12px] bg-white border border-[var(--color-rule-soft)]">
+    <span class="w-10 h-10 rounded-[10px] bg-[#e2efe6] text-[#24563a] grid place-items-center shrink-0" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0" /></svg>
+    </span>
+    <p class="flex-[1_1_200px] min-w-0 text-[15px] font-medium" data-push-status aria-live="polite">
+      Checking this device…
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" data-push-on hidden class="min-h-11 px-4 rounded-[var(--radius-field)] bg-[var(--color-navy)] text-white text-[14px] font-medium">Turn on for this device</button>
+      <button type="button" data-push-test hidden class="min-h-11 px-3 rounded-[var(--radius-field)] border border-[#ddd9d1] bg-white text-[var(--color-navy)] text-[13.5px] font-medium">Send a test</button>
+      <button type="button" data-push-off hidden class="min-h-11 px-3 rounded-[var(--radius-field)] text-[#4a5568] text-[13.5px] underline underline-offset-2">Turn off here</button>
+    </div>
+  </div>
+
+  <form method="post" action="/api/admin/push" data-push-prefs class="flex flex-col gap-5">
+    {groups.map((g, gi) => (
+      <section class="flex flex-col gap-2" aria-labelledby={`push-g${gi}`}>
+        <div>
+          <h3 id={`push-g${gi}`} class="text-[12px] tracking-[0.08em] uppercase text-[#4a5568]">{g.title}</h3>
+          <p class="mt-0.5 text-[13px] text-[#626a79]">{g.note}</p>
+        </div>
+        <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[12px] overflow-hidden">
+          {g.items.map((i, n) => (
+            <li class:list={['flex items-center gap-3 px-3.5 py-3', n > 0 && 'border-t border-[#f0eee9]']}>
+              <label for={`push-${i.kind ?? i.name}`} class="flex-1 min-w-0 cursor-pointer">
+                <span class="block text-[14.5px] font-medium">{i.label}</span>
+                <span class="block mt-0.5 text-[12.5px] text-[#626a79] leading-snug">{i.sub}</span>
+              </label>
+              <input
+                type="checkbox"
+                role="switch"
+                class="switch"
+                id={`push-${i.kind ?? i.name}`}
+                name={i.kind ? `kind_${i.kind}` : i.name}
+                data-kind={i.kind}
+                checked={i.on}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+
+    <section class="flex flex-col gap-2" aria-labelledby="push-quiet">
+      <h3 id="push-quiet" class="text-[12px] tracking-[0.08em] uppercase text-[#4a5568]">Quiet hours</h3>
+      <div class="flex flex-wrap items-end gap-3 p-3.5 bg-white border border-[var(--color-rule-soft)] rounded-[12px]">
+        <label class="flex flex-col gap-1 text-[13px] text-[#4a5568]">
+          From
+          <input type="time" name="quietFrom" value={prefs.quietFrom} class="field !w-32 min-h-11" />
+        </label>
+        <label class="flex flex-col gap-1 text-[13px] text-[#4a5568]">
+          Until
+          <input type="time" name="quietTo" value={prefs.quietTo} class="field !w-32 min-h-11" />
+        </label>
+        <p class="flex-[1_1_220px] text-[13px] text-[#626a79]">Held until morning, apart from a hold about to run out. London time.</p>
+      </div>
+    </section>
+
+    <p class="flex items-center gap-3 text-[13px] text-[#626a79]">
+      <noscript><button type="submit" class="btn btn-primary">Save</button></noscript>
+      <span data-saved hidden class="text-[#24563a] font-medium">Saved</span>
+    </p>
+  </form>
+
+  <section class="flex flex-col gap-2" aria-labelledby="push-never">
+    <h3 id="push-never" class="text-[12px] tracking-[0.08em] uppercase text-[#4a5568]">Never sent</h3>
+    <p class="text-[13.5px] text-[#4a5568] leading-relaxed">
+      Visitor numbers, takings, Google figures, running-low stock and searches. These wait for you on
+      the dashboard or in the morning summary.
+    </p>
+  </section>
+
+  <section class="flex flex-col gap-2" aria-labelledby="push-devices">
+    <h3 id="push-devices" class="text-[12px] tracking-[0.08em] uppercase text-[#4a5568]">Devices with notifications on</h3>
+    {devices.length === 0 ? (
+      <p class="text-[13.5px] text-[#626a79]">None yet. Turn them on above, on the phone you want them on.</p>
+    ) : (
+      <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[12px] overflow-hidden" data-devices>
+        {devices.map((d, n) => (
+          <li class:list={['flex flex-wrap items-center gap-3 px-3.5 py-3', n > 0 && 'border-t border-[#f0eee9]']} data-device={d.id}>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[14.5px] font-medium">{d.label}</span>
+              <span class="block mt-0.5 text-[12.5px] text-[#626a79]">
+                On since {since(d.created_at)}
+                {d.failures > 0 ? ` · ${d.failures} failed ${d.failures === 1 ? 'send' : 'sends'}` : ''}
+              </span>
+            </span>
+            <button type="button" data-device-remove={d.id} class="min-h-11 px-3 rounded-[var(--radius-field)] border border-[#ddd9d1] bg-white text-[13.5px] text-[#9a1c12]" aria-label={`Stop notifications on ${d.label}`}>
+              Stop on this device
+            </button>
+          </li>
+        ))}
+      </ul>
+    )}
+    <p class="text-[13px] text-[#626a79]">
+      Signing a device out of the portal is under <a href="/admin/settings?s=signin" class="text-[var(--color-navy)] underline underline-offset-2">Sign-in and devices</a>.
+    </p>
+  </section>
+</section>
+
+<style>
+  .switch {
+    appearance: none;
+    flex-shrink: 0;
+    position: relative;
+    width: 48px;
+    height: 28px;
+    margin: 8px 0;
+    border-radius: 999px;
+    background: #c9ccd3;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: left 0.15s;
+  }
+  .switch:checked {
+    background: #184485;
+  }
+  .switch:checked::after {
+    left: 23px;
+  }
+  .switch:focus-visible {
+    outline: 2px solid #184485;
+    outline-offset: 2px;
+  }
+</style>
+
+<script>
+  import '../../../scripts/owner-push.ts';
+</script>

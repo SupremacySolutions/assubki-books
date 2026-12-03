@@ -1,744 +1,464 @@
 ---
 import Admin from '../../layouts/Admin.astro';
-import { orderCounts, listOrders } from '../../lib/admin-db';
+import { ICON } from '../../components/admin/icons';
 import { price } from '../../lib/format';
-import { botConfigured } from '../../lib/telegram';
-import { emailConfigured, lastEmailError, fromAddress } from '../../lib/email';
-import { lastNotifyError } from '../../lib/notify';
-import { dashboard, shopDay } from '../../lib/dashboard';
-import { stuckNotices } from '../../lib/shipment-notify';
-import { d1Usage, usageLevel, compact, D1_DAILY_ROW_LIMIT } from '../../lib/d1-usage';
-import { env } from 'cloudflare:workers';
+import { dashboard } from '../../lib/dashboard';
 import { sharedTitleGroups } from '../../lib/db';
+import { needBoxes, needsHeadline } from '../../lib/needs';
+import { warningInput } from '../../lib/portal-status';
+import { dashboardBanners } from '../../lib/warnings';
+import { trafficSummary } from '../../lib/traffic';
+import { SOURCE_LABEL } from '../../lib/traffic-source';
+import { searchConsoleSummary } from '../../lib/search-console';
+import { pushPromptDismissed } from '../../lib/owner-push';
+import { env } from 'cloudflare:workers';
 
-const [counts, pending, emailError, notifyError, stuck] = await Promise.all([
-  orderCounts(),
-  listOrders('requested'),
-  lastEmailError(),
-  lastNotifyError(),
-  stuckNotices(env.DB),
+/*
+ * The owner's dashboard: what needs them now, then how the shop is doing.
+ *
+ * Everything here earns its place by changing what the owner does next. The
+ * six boxes replace the old tiles and the "Requests waiting" list: each names
+ * the oldest thing waiting and opens straight to it, in one colour language -
+ * red overdue, amber waiting, green all clear, always with the word. Below
+ * them, the period figures, visitors and Google, what sells and what people
+ * looked for and could not find, and the catalogue's to-do list.
+ *
+ * Gone on purpose: the collected/posted donut and the cash/transfer split
+ * (now one line under Orders), Taken per shelf (on the Shelves page), the long
+ * explanations, and the database-rows banner (the shop is on the paid plan,
+ * which has no daily cap to run into).
+ */
+const asked = Number(Astro.url.searchParams.get('d'));
+const days = asked === 7 || asked === 90 ? asked : 30;
+
+const [d, banners, traffic, gsc, twins, promptDismissed] = await Promise.all([
+  dashboard(days),
+  warningInput({ fresh: true }).then(dashboardBanners),
+  trafficSummary(days),
+  searchConsoleSummary(days),
+  sharedTitleGroups(),
+  pushPromptDismissed().catch(() => true),
 ]);
+/* The public half of the push key, for the phone prompt below. */
+const pushKey = (env as unknown as { VAPID_PUBLIC_KEY?: string }).VAPID_PUBLIC_KEY ?? '';
 
-/* Outside Cloudflare's edge, and the only thing here that is. It returns null
-   rather than throwing, so a metrics API having a bad morning cannot take the
-   dashboard with it. */
-const usage = await d1Usage();
-const level = usage ? usageLevel(usage.rowsRead) : 'calm';
+const boxes = needBoxes(d);
+const headline = needsHeadline(boxes);
+const todayLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(new Date());
 
-const days = Astro.url.searchParams.get('d') === '90' ? 90 : 30;
-const d = await dashboard(days);
-/* Listings Google cannot tell apart by their title - see `sharedTitleGroups`. */
-const twins = await sharedTitleGroups();
+const STATE = {
+  overdue: { card: 'bg-[#fdf3ef] border-[#e7b9a3] shadow-[inset_4px_0_0_#b42318]', chip: 'bg-[#b42318] text-white', value: 'text-[#b42318]', link: 'text-[#9a1c12]', icon: 'M12 7v6M12 17h.01' },
+  waiting: { card: 'bg-white border-[#e6d3a6] shadow-[inset_4px_0_0_#d9a23a]', chip: 'bg-[#f6ecd2] text-[#6b4f0e]', value: 'text-[var(--color-ink)]', link: 'text-[var(--color-navy)]', icon: 'M12 7v5l3 2' },
+  clear: { card: 'bg-white border-[var(--color-rule-soft)] shadow-[inset_4px_0_0_#2f6b46]', chip: 'bg-[#e2efe6] text-[#24563a]', value: 'text-[#626a79]', link: 'text-[var(--color-navy)]', icon: 'M5 12l5 5 9-10' },
+} as const;
+
+/* Period figures, each against the same number of days before. */
+const pct = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
+const takenChange = pct(d.revenuePence, d.previousPence);
+const ordersChange = pct(d.orders, d.previousOrders);
+const fulfilled = d.collection + d.posted;
+const collectedPct = fulfilled ? Math.round((d.collection / fulfilled) * 100) : 0;
+const cashPct = d.cash + d.transfer ? Math.round((d.cash / (d.cash + d.transfer)) * 100) : 0;
+const conversion = traffic && traffic.uniques > 0 ? (d.orders / traffic.uniques) * 100 : null;
+const visitorsChange = traffic ? pct(traffic.uniques, traffic.previousUniques) : null;
+
+type Kpi = { label: string; value: string; change: number | null; note: string };
+const kpis: Kpi[] = [
+  {
+    label: 'Visitors',
+    value: traffic ? traffic.uniques.toLocaleString('en-GB') : '–',
+    change: visitorsChange,
+    note: traffic ? 'people, counted fresh each day' : 'No visitors counted yet',
+  },
+  { label: 'Taken', value: price(d.revenuePence), change: takenChange, note: 'paid, with postage' },
+  {
+    label: 'Orders',
+    value: String(d.orders),
+    change: ordersChange,
+    note: fulfilled ? `${collectedPct}% collected · ${cashPct}% cash` : 'one per checkout',
+  },
+  {
+    label: 'Conversion',
+    value: conversion === null ? '–' : `${conversion.toFixed(1)}%`,
+    change: null,
+    note: conversion === null ? 'needs visitor figures' : 'of visitors paid',
+  },
+  { label: 'Average order', value: d.orders > 0 ? price(d.averagePence) : '–', change: null, note: 'per checkout' },
+  {
+    label: 'Returning customers',
+    value: d.customers === 0 ? '–' : d.customers < 10 ? `${d.repeatCustomers} of ${d.customers}` : `${d.repeatPct}%`,
+    change: null,
+    note: d.customers === 0 ? 'no paying customers yet' : `of ${d.customers} customers, all time`,
+  },
+];
+
+/* One column per day: visitors as bars, takings as a line. */
+const dayList = Array.from({ length: days }, (_, i) => new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+const takenByDay = new Map(d.daily.map((p) => [p.day, p.pence]));
+const visitsByDay = new Map((traffic?.daily ?? []).map((p) => [p.day, p.uniques]));
+const series = dayList.map((day) => ({ day, pence: takenByDay.get(day) ?? 0, visits: visitsByDay.get(day) ?? 0 }));
+const peakVisits = Math.max(1, ...series.map((s) => s.visits));
+const peakPence = Math.max(1, ...series.map((s) => s.pence));
+const W = 600;
+const H = 200;
+const line = series
+  .map((s, i) => `${(((i + 0.5) * W) / series.length).toFixed(1)},${(H - (s.pence / peakPence) * (H - 10)).toFixed(1)}`)
+  .join(' ');
+const bestDay = Math.max(0, ...series.map((s) => s.pence));
+const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+/* Sources, as shares of the period's visitors. */
+const sourceTotal = traffic ? traffic.sources.reduce((s, x) => s + x.uniques, 0) : 0;
+const sourceTop = traffic ? Math.max(1, ...traffic.sources.map((s) => s.uniques)) : 1;
+const countryTotal = traffic ? traffic.countries.reduce((s, x) => s + x.uniques, 0) : 0;
+const regionName = new Intl.DisplayNames(['en-GB'], { type: 'region' });
+const countryName = (code: string) => {
+  if (code === 'XX') return 'Unknown';
+  if (code === 'GB') return 'UK';
+  if (code === 'US') return 'US';
+  try {
+    return regionName.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
+/* Path to an order: the last step is real money, from the orders themselves. */
+const funnel = traffic
+  ? [
+      { step: 'Visited the shop', n: traffic.funnel.visited },
+      { step: 'Opened a book', n: traffic.funnel.openedBook },
+      { step: 'Added to basket', n: traffic.funnel.basket },
+      { step: 'Sent a request', n: traffic.funnel.request },
+      { step: 'Paid', n: d.orders },
+    ]
+  : [];
+const funnelTop = Math.max(1, ...funnel.map((f) => f.n));
+
+/* What sells, beside how often it is looked at, and what is looked at and gone. */
+const views = traffic?.bookViews ?? {};
+const viewedGone = d.outOfStockLive
+  .map((b) => ({ ...b, views: views[b.id] ?? 0 }))
+  .filter((b) => b.views >= 5)
+  .sort((a, b) => b.views - a.views)
+  .slice(0, 3);
+
 const work = d.backlog;
-
-// A key being present is not the same as email working: an unverified sending
-// domain rejects every message. `emailError` is what the provider last said.
-const warnings = [
-  !emailConfigured() && 'Email is not configured, so customers are not being emailed. Add RESEND_API_KEY and ORDER_FROM.',
-  emailConfigured() && emailError &&
-    `Email is failing, so customers are not being reached. Sending as ${fromAddress()} was rejected: “${emailError}”`,
-  !botConfigured() && 'Telegram is not configured, so new listings cannot be posted to the channel. Add TELEGRAM_BOT_TOKEN.',
-  // A message that never left is invisible unless something says so.
-  notifyError && `A customer was not told their order changed: ${notifyError}`,
-  /*
-   * A reservation is never expired while its arrival notice is unsent, and the
-   * notice retries for as long as it takes. So a customer nobody can reach
-   * keeps their copies indefinitely - correct, since it is the shop's failure
-   * and not theirs, but invisible without this. The shipment page says the
-   * same thing; this is here because nobody opens a shipment page for weeks.
-   */
-  stuck.orders > 0 &&
-    `${stuck.orders} ${stuck.orders === 1 ? 'customer has' : 'customers have'} not been told ` +
-    `their reserved books arrived, so those copies stay reserved and cannot lapse` +
-    `${stuck.lastError ? `. Last error: ${stuck.lastError}` : '.'}`,
-  /*
-   * The number that took the shop down twice, on the page the owner opens.
-   *
-   * 24 and 25 September: D1 passed its five million rows a day and refused
-   * every query for an hour, and both times the first anyone knew was a
-   * customer seeing a closed sign. It only speaks up past halfway, because a
-   * warning that is always there is furniture.
-   */
-  usage && level !== 'calm' &&
-    `The database has read ${compact(usage.rowsRead)} of its ${compact(D1_DAILY_ROW_LIMIT)} rows today` +
-    `${level === 'urgent' ? ' and will stop answering if it runs out' : ''}` +
-    `. It resets at midnight UTC.`,
-].filter(Boolean) as string[];
-
-// Only surface work that exists. A row reading "0 listings with no photo" is
-// not information, it is furniture.
-const jobs = [
+const tidy = [
   { n: work.outOfStock, label: 'out of stock', href: '/admin/books?filter=out-of-stock&live=1' },
   { n: work.lowStock, label: 'running low', href: '/admin/books?filter=low-stock&live=1' },
   { n: work.noImage, label: 'without a photo', href: '/admin/books?filter=no-photo&live=1' },
-  // Next to "without a photo" on purpose: a cover too small to fill the box is
-  // the same job, and reads worse on the shop than an honest blank would.
-  { n: work.thinImage, label: 'with a photo too small to print well', href: '/admin/books?filter=thin-photo&live=1' },
+  { n: work.thinImage, label: 'photo too small', href: '/admin/books?filter=thin-photo&live=1' },
   { n: work.noDescription, label: 'without a description', href: '/admin/books?filter=no-description&live=1' },
   { n: work.noCategory, label: 'not on a shelf', href: '/admin/books?filter=no-subject&live=1' },
   { n: work.unposted, label: 'never announced', href: '/admin/books?filter=not-announced&live=1' },
-  { n: work.repost, label: 'back in stock, to repost in the channel', href: '/admin/books?filter=repost&live=1' },
-].filter((j) => j.n > 0);
+  { n: work.repost, label: 'back in stock, to repost', href: '/admin/books?filter=repost&live=1' },
+  { n: twins.length, label: 'listed twice', href: '#twins' },
+].filter((c) => c.n > 0);
 
-const totalOrders = Object.values(counts).reduce((a, b) => a + b, 0);
-
-/*
- * The first few, then a count.
- *
- * Every waiting request was listed, so a busy week put thirteen rows between
- * the tiles and every figure below them. The tile already says how many; the
- * list is for picking the next one up.
- */
-const SHOW_WAITING = 6;
-const waitingShown = pending.slice(0, SHOW_WAITING);
-const waitingMore = pending.length - waitingShown.length;
-
-// The chart is drawn from the days that actually have orders, padded out so a
-// quiet week does not compress the shape of a busy one.
-// Keyed by the shop's own calendar day, the same clock the query buckets by -
-// UTC put a sale just after midnight in summer on the day before.
-const span = Array.from({ length: days }, (_, i) => {
-  const key = shopDay(days - 1 - i);
-  const found = d.daily.find((x) => x.day === key);
-  return { day: key, pence: found?.pence ?? 0, orders: found?.orders ?? 0 };
-});
-const peak = Math.max(1, ...span.map((p) => p.pence));
-const peakOrders = Math.max(1, ...span.map((p) => p.orders));
-const W = 560;
-const H = 150;
-const x = (i: number) => (i / Math.max(1, span.length - 1)) * W;
-const y = (pence: number) => H - (pence / peak) * (H - 16);
-const line = span.map((p, i) => `${x(i).toFixed(1)},${y(p.pence).toFixed(1)}`).join(' ');
-const area = `${line} ${W},${H} 0,${H}`;
-const change =
-  d.previousPence > 0 ? Math.round(((d.revenuePence - d.previousPence) / d.previousPence) * 100) : null;
-const fulfilled = d.collection + d.posted;
-const collectionPct = fulfilled > 0 ? Math.round((d.collection / fulfilled) * 100) : 0;
-const paid = d.cash + d.transfer;
-const cashPct = paid > 0 ? Math.round((d.cash / paid) * 100) : 0;
-// The donut is one stroke with a gap, so the arc is just a dash length.
-const R = 54;
-const CIRC = 2 * Math.PI * R;
-const bestPeak = Math.max(1, ...d.bestSellers.map((b) => b.qty));
-const shelfPeak = Math.max(1, ...d.byShelf.map((s) => s.pence));
+const card = 'bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]';
+const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
 ---
-
 <Admin title="Dashboard" showHeading={false}>
-  {/* The greeting and the one action, on one line. "All listings" and
-      "View the shop" repeated the bar above and pushed the first number a
-      screen's worth of buttons down a phone. */}
-  <div class="reveal mb-6 flex flex-wrap items-end justify-between gap-4">
-    <section class="border-l-2 border-[var(--color-navy)] pl-4">
-      {/* An H1, not a paragraph styled like one: the page had no top-level
-          heading, so its outline began at H2 and assistive technology had
-          nothing to announce it by. */}
-      <h1 class="eyebrow">Owner dashboard</h1>
-      <p class="mt-1 font-[family-name:var(--font-display)] text-[22px] font-semibold">Welcome back.</p>
-      <p class="mt-1 text-[14.5px] text-[var(--color-ink-soft)]">Here is what needs your attention today.</p>
-    </section>
-    <a href="/admin/books/new" class="btn btn-primary w-full sm:w-auto">
-      <span aria-hidden="true" class="text-[18px] leading-none -mt-px">+</span>
-      Add a listing
-    </a>
-  </div>
-  {
-    warnings.length > 0 && (
-      <div class="mb-6 space-y-2">
-        {warnings.map((w) => (
-          <p class="p-3 bg-[var(--color-outstock)]/10 border border-[var(--color-outstock)]/30 rounded-[var(--radius-field)] text-[14px] text-[var(--color-outstock)]">
-            {w}
-          </p>
-        ))}
-      </div>
-    )
-  }
-
-  <div class="reveal mb-8" data-delay="1">
-  {/* What needs the owner today, before anything historical.
-      Each tile is a two-row subgrid - label, then everything under it - so
-      where a label wraps ("Awaiting payment", two across on a phone or six
-      across on a wide screen) the figures beside it drop with it and stay
-      level, and rows where nothing wraps keep no spare line.
-
-      Five, and all of them "now". The takings tile used to sit in this row
-      under a 30/90-day switch that changed nothing else in it, so the switch
-      looked as though it filtered the work queue. It moved down to the
-      period section, with the switch. */}
-  <div class="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-5">
-    <a
-      href="/admin/orders?status=requested"
-      class:list={[
-        'lift col-span-2 lg:col-span-1 grid grid-rows-subgrid row-span-2 gap-0 bg-white border rounded-[var(--radius-panel)] p-3.5 sm:p-4 hover:border-[var(--color-navy)]',
-        d.toConfirm > 0 ? 'border-[var(--color-navy)] border-l-[3px]' : 'border-[var(--color-rule-soft)]',
-      ]}
-    >
-      <p class="eyebrow">To confirm</p>
+  <div class="flex flex-col gap-7">
+    <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.toConfirm}</p>
-      {/* A lapsed hold is not "waiting", it is overdue and holding stock, so it
-          gets its own line rather than being folded into the count above. */}
-      {d.lapsed > 0 && (
-        <p class="mt-1.5 text-[12.5px] font-medium text-[var(--color-outstock)]">
-          {d.lapsed} past the 48 hours
-        </p>
-      )}
-      <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
-        {d.oldestWaitingHours === null
-          ? 'nothing waiting'
-          : d.oldestWaitingHours < 1
-            /* "oldest 0h ago" reads as a bug rather than as good news. */
-            ? 'all within the hour'
-            /* Days past two: "1443h ago" had to be divided in the head. */
-            : d.oldestWaitingHours < 48
-              ? `oldest ${d.oldestWaitingHours}h ago`
-              : `oldest ${Math.floor(d.oldestWaitingHours / 24)} days ago`}
-      </p>
+        <p class="text-[13px] text-[var(--color-ink-soft)]">{todayLabel} · figures refresh about once a minute</p>
+        <h1 class="mt-1 font-[family-name:var(--font-display)] text-[26px] md:text-[30px] font-semibold leading-tight">{headline}</h1>
       </div>
-    </a>
-    <a href="/admin/orders?status=awaiting_payment" class="lift grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4 hover:border-[var(--color-navy)]">
-      <p class="eyebrow">Awaiting payment</p>
-      <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{price(d.awaitingPence)}</p>
-      <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
-        across {d.awaitingPayment} {d.awaitingPayment === 1 ? 'order' : 'orders'}
-      </p>
-      </div>
-    </a>
-    <a href="/admin/orders?status=paid" class="lift grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4 hover:border-[var(--color-navy)]">
-      <p class="eyebrow">To post</p>
-      <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.toPost}</p>
-      <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">paid, not sent</p>
-      </div>
-    </a>
-    {/*
-      * Reservations, which the tiles beside this one deliberately leave out.
-      *
-      * They are counted apart because they are worked through apart: nothing
-      * to pack until a box lands, and a deadline that only starts then. Before
-      * this they were folded into "To confirm", which then disagreed with the
-      * page it opens - that page shows one half at a time.
-      */}
-    <a
-      href="/admin/orders?kind=reservations"
-      class:list={[
-        'lift grid grid-rows-subgrid row-span-2 gap-0 bg-white border rounded-[var(--radius-panel)] p-3.5 sm:p-4 hover:border-[var(--color-navy)]',
-        d.reservationsLapsed > 0
-          ? 'border-[var(--color-outstock)] border-l-[3px]'
-          : d.reservationsToConfirm > 0
-            ? 'border-[var(--color-navy)] border-l-[3px]'
-            : 'border-[var(--color-rule-soft)]',
-      ]}
-    >
-      <p class="eyebrow">Reservations</p>
-      <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.reservations}</p>
-      {/* Overdue and still holding copies, so it gets its own line - the same
-          treatment the 48-hour holds get in the tile beside it. */}
-      {d.reservationsLapsed > 0 && (
-        <p class="mt-1.5 text-[12.5px] font-medium text-[var(--color-outstock)]">
-          {d.reservationsLapsed} past the week to reply
-        </p>
-      )}
-      <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
-        {d.reservations === 0
-          ? 'none waiting on a delivery'
-          : d.reservationsToConfirm > 0
-            ? `${d.reservationsToConfirm} to confirm`
-            : 'all confirmed'}
-      </p>
-      </div>
-    </a>
-
-    {/*
-      * Customers waiting on an answer. Opens the newest conversation rather
-      * than a list: answering it takes it off this count, and the next tap
-      * lands on the one after.
-      */}
-    <a
-      href={d.unread.orders === 1 && d.unread.newest ? `/admin/orders/${d.unread.newest.ref}#thread` : '/admin/messages'}
-      class:list={[
-        'lift grid grid-rows-subgrid row-span-2 gap-0 bg-white border rounded-[var(--radius-panel)] p-3.5 sm:p-4 hover:border-[var(--color-navy)]',
-        d.unread.messages > 0 ? 'border-[var(--color-navy)] border-l-[3px]' : 'border-[var(--color-rule-soft)]',
-      ]}
-    >
-      <p class="eyebrow">Messages</p>
-      <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.unread.messages}</p>
-      <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
-        {d.unread.newest === null
-          ? 'nothing unread'
-          : d.unread.orders === 1
-            ? `unread from ${d.unread.newest.name}`
-            : `across ${d.unread.orders} orders, newest from ${d.unread.newest.name}`}
-      </p>
-      </div>
-    </a>
-  </div>
-  </div>
-
-  {/* The orders waiting on a reply, straight under the tiles that count them.
-      They sat below every chart, which on a phone was three screens of
-      history between the owner and the one list that needs them today. */}
-  <section class="reveal mb-8" data-delay="3">
-    <div class="flex items-baseline justify-between mb-3">
-      <h2 class="font-[family-name:var(--font-display)] text-[20px] font-semibold">
-        Requests waiting
-      </h2>
-      <a href="/admin/orders" class="text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2">
-        All orders →
-      </a>
-    </div>
-
-    {
-      pending.length === 0 ? (
-        <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
-          {totalOrders === 0
-            ? 'No orders yet. When someone sends a request it appears here and in your inbox.'
-            : 'Nothing waiting on you. New requests appear here and in your inbox.'}
-        </p>
-      ) : (
-        <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)] overflow-hidden">
-          {waitingShown.map((o) => {
-            /* A hold whose time is up has lapsed whether or not the sweep has
-               got round to stamping it - it read "0h left" for days when the
-               cron worker was not running. */
-            const isLapsed =
-              o.lapsed_at !== null || (o.expires_at !== null && Date.now() >= o.expires_at * 1000);
-            const hoursLeft = !isLapsed && o.expires_at
-              ? Math.max(0, Math.round((o.expires_at * 1000 - Date.now()) / 3_600_000))
-              : null;
-            return (
-              <li>
-                <a href={`/admin/orders/${o.ref}`} class="group flex items-center gap-3 sm:gap-4 p-4 hover:bg-[var(--color-paper)] transition-colors">
-                  <div class="min-w-0 flex-1">
-                    <p class="text-[15px] font-medium truncate">
-                      {o.customer_name}
-                      <span class="ml-2 text-[13px] font-normal text-[var(--color-ink-faint)]">{o.ref}</span>
-                    </p>
-                    <p class="text-[13.5px] text-[var(--color-ink-faint)] truncate">
-                      {o.item_count} {o.item_count === 1 ? 'book' : 'books'} · {o.fulfilment}
-                      {o.telegram_chat_id ? ' · on Telegram' : ''}
-                    </p>
-                  </div>
-                  <div class="text-right shrink-0">
-                    <p class="price text-[15px]">{price(o.subtotal_pence)}</p>
-                    {hoursLeft !== null && (
-                      <p
-                        class:list={[
-                          'text-[12.5px] tabular-nums',
-                          hoursLeft <= 6 ? 'text-[var(--color-outstock)]' : 'text-[var(--color-ink-faint)]',
-                        ]}
-                      >
-                        {hoursLeft}h left
-                      </p>
-                    )}
-                    {isLapsed && (
-                      <p class="text-[12.5px] font-medium text-[var(--color-outstock)]">
-                        hold ran out
-                      </p>
-                    )}
-                  </div>
-                </a>
-              </li>
-            );
-          })}
-          {waitingMore > 0 && (
-            <li>
-              <a href="/admin/orders?status=requested" class="block p-3.5 text-center text-[14px] text-[var(--color-navy)] hover:bg-[var(--color-paper)] transition-colors">
-                {waitingMore} more waiting &rarr;
-              </a>
-            </li>
-          )}
-        </ul>
-      )
-    }
-  </section>
-
-  {/*
-    * Everything that depends on the period, under the switch that sets it.
-    */}
-  <section class="reveal mb-10" data-delay="3" aria-labelledby="period-heading">
-    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-      <h2 id="period-heading" class="font-[family-name:var(--font-display)] text-[20px] font-semibold">
-        The last {days} days
-      </h2>
-      <div class="inline-flex gap-0.5 p-0.5 rounded-[var(--radius-pill)] bg-white border border-[var(--color-rule-soft)] text-[13.5px]" role="group" aria-label="Period">
-      <a
-        href="/admin"
-        aria-current={days === 30 ? 'true' : undefined}
-        class:list={['px-4 py-2.5 sm:px-3.5 sm:py-1.5 rounded-[var(--radius-pill)] transition-colors duration-200', days === 30 ? 'bg-[var(--color-navy)] text-white' : 'text-[var(--color-navy)] hover:bg-[var(--color-paper)]']}
-      >30 days</a>
-      <a
-        href="/admin?d=90"
-        aria-current={days === 90 ? 'true' : undefined}
-        class:list={['px-4 py-2.5 sm:px-3.5 sm:py-1.5 rounded-[var(--radius-pill)] transition-colors duration-200', days === 90 ? 'bg-[var(--color-navy)] text-white' : 'text-[var(--color-navy)] hover:bg-[var(--color-paper)]']}
-      >90 days</a>
-      </div>
-    </div>
-
-    {/* The money, and the two figures behind it. Repeat customers sits here
-        too, though it is counted all time - it says so under the number. */}
-    <div class="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-    <div class="col-span-2 lg:col-span-1 grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4">
-      <p class="eyebrow">Taken</p>
-      <div>
-      <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{price(d.revenuePence)}</p>
-      <p class="mt-1.5 text-[12.5px]">
-        {change === null ? (
-          <span class="text-[var(--color-ink-faint)]">no earlier period to compare</span>
-        ) : (
-          <span class:list={[change >= 0 ? 'text-[var(--color-instock)]' : 'text-[var(--color-outstock)]']}>
-            {change >= 0 ? '▲' : '▼'} {Math.abs(change)}% on the {days} days before
-          </span>
-        )}
-      </p>
-      </div>
-    </div>
-      <div class="grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4">
-        <p class="eyebrow">Orders</p>
-        <div>
-        <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.orders}</p>
-        {/* A basket split into shelf books and reserved books is one checkout,
-            and counted as one here - it was two, which halved the average. */}
-        <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">paid, one per checkout</p>
-        </div>
-      </div>
-      <div class="grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4">
-        <p class="eyebrow">Average order</p>
-        <div>
-        <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">{d.orders > 0 ? price(d.averagePence) : '–'}</p>
-        <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">{d.orders > 0 ? 'per checkout, with postage' : 'nothing paid yet'}</p>
-        </div>
-      </div>
-      <div class="col-span-2 lg:col-span-1 grid grid-rows-subgrid row-span-2 gap-0 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-3.5 sm:p-4">
-        <p class="eyebrow">Repeat customers</p>
-        <div>
-        {/* A percentage of two people is not a statistic. Below ten customers
-            the count itself is the honest figure. */}
-        <p class="text-[24px] sm:text-[30px] font-semibold leading-none mt-2 tabular-nums">
-          {d.customers === 0 ? '–' : d.customers < 10 ? `${d.repeatCustomers} of ${d.customers}` : `${d.repeatPct}%`}
-        </p>
-        <p class="mt-1.5 text-[12.5px] text-[var(--color-ink-faint)]">
-          {d.customers === 0 ? 'no paying customers yet' : d.customers < 10 ? 'customers have ordered more than once, all time' : `of ${d.customers} customers came back, all time`}
-        </p>
-        </div>
-      </div>
-    </div>
-
-    {
-      /* An empty period is one line, not four empty panels. */
-      d.revenuePence === 0 && fulfilled === 0 ? (
-        <p class="mt-3 p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[14px] text-[var(--color-ink-soft)]">
-          Nothing paid in the last {days} days, so there is no chart, best seller or shelf breakdown to show yet.
-          {days === 30 && <> <a href="/admin?d=90" class="text-[var(--color-navy)] underline underline-offset-2">Look at 90 days</a>.</>}
-        </p>
-      ) : (
-        <>
-          <div class="grid gap-3 lg:grid-cols-[1.9fr_1fr] mt-3 [&>*]:min-w-0">
-    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4">
-      <p class="eyebrow mb-1">Taken per day</p>
-      {d.revenuePence > 0 ? (
-        <>
-          <svg viewBox={`0 0 ${W} ${H + 18}`} width="100%" height="168" role="img"
-               aria-label={`Daily takings over the last ${days} days, ${price(d.revenuePence)} in total`}>
-            <g stroke="#eceae4" stroke-width="1">
-              <line x1="0" y1={H * 0.25} x2={W} y2={H * 0.25} />
-              <line x1="0" y1={H * 0.5} x2={W} y2={H * 0.5} />
-              <line x1="0" y1={H * 0.75} x2={W} y2={H * 0.75} />
-            </g>
-            <polygon points={area} fill="#184485" fill-opacity="0.09" />
-            <polyline points={line} fill="none" stroke="#184485" stroke-width="2.2" stroke-linejoin="round" />
-            {span.map((p, i) => (
-              p.orders > 0 && (
-                <rect
-                  x={x(i) - 1.6}
-                  y={H + 2}
-                  width="3.2"
-                  height={Math.max(2, (p.orders / peakOrders) * 14)}
-                  fill="#c8a24a"
-                />
-              )
-            ))}
-          </svg>
-          <div class="flex gap-4 text-[11.5px] text-[var(--color-ink-faint)] mt-1">
-            <span><span class="inline-block w-2.5 h-2.5 rounded-[2px] bg-[var(--color-navy)] align-[-1px] mr-1"></span>Taken · peak {price(peak)} in a day</span>
-            <span><span class="inline-block w-2.5 h-2.5 rounded-[2px] bg-[#c8a24a] align-[-1px] mr-1"></span>Orders</span>
-          </div>
-        </>
-      ) : (
-        <p class="py-10 text-center text-[14px] text-[var(--color-ink-faint)]">
-          Nothing taken in this period yet.
-        </p>
-      )}
-    </div>
-
-    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4">
-      <p class="eyebrow mb-1">How it goes out</p>
-      {fulfilled > 0 ? (
-        <>
-          <svg viewBox="0 0 140 140" width="100%" height="132" style="max-width:132px;margin:8px auto 0;display:block"
-               role="img" aria-label={`${collectionPct}% of orders collected`}>
-            <circle cx="70" cy="70" r={R} fill="none" stroke="#eceae4" stroke-width="18" />
-            <circle
-              cx="70" cy="70" r={R} fill="none" stroke="#184485" stroke-width="18"
-              stroke-dasharray={`${(CIRC * collectionPct) / 100} ${CIRC}`}
-              transform="rotate(-90 70 70)"
-            />
-            <text x="70" y="67" text-anchor="middle" font-size="24" font-weight="650" fill="#1a1a18">{collectionPct}%</text>
-            <text x="70" y="84" text-anchor="middle" font-size="9.5" fill="#6b6b66">collected</text>
-          </svg>
-          <p class="text-center text-[12.5px] text-[var(--color-ink-faint)] mt-2">
-            {d.collection} collected · {d.posted} posted
-          </p>
-          <p class="text-center text-[12.5px] text-[var(--color-ink-faint)] mt-1 pt-2 border-t border-[var(--color-rule)]">
-            {cashPct}% paid in cash · {100 - cashPct}% by transfer
-          </p>
-        </>
-      ) : (
-        <p class="py-10 text-center text-[14px] text-[var(--color-ink-faint)]">No orders yet.</p>
-      )}
-    </div>
-          </div>
-          <div class="grid gap-3 lg:grid-cols-2 mt-3 [&>*]:min-w-0">
-    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4">
-      <p class="eyebrow mb-2.5">Selling best</p>
-      {d.bestSellers.length > 0 ? (
-        <ul class="space-y-2">
-          {d.bestSellers.map((b) => (
-            <li>
-              <div class="flex justify-between gap-3 text-[13px]">
-                <span class="min-w-0 break-words">{b.title}</span>
-                <span class="text-[var(--color-ink-faint)] tabular-nums shrink-0">{b.qty}</span>
-              </div>
-              <div class="h-1.5 bg-[var(--color-paper)] rounded-full mt-1 overflow-hidden">
-                <div class="h-full bg-[var(--color-navy)] rounded-full" style={`width:${(b.qty / bestPeak) * 100}%`}></div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p class="text-[13.5px] text-[var(--color-ink-faint)]">Nothing sold in this period.</p>
-      )}
-    </div>
-
-    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4">
-      <p class="eyebrow mb-1">Taken per shelf</p>
-      {/* Said plainly, because a book can sit on more than one shelf and the
-          owner should know which shelf a sale was counted against. */}
-      <p class="text-[12px] text-[var(--color-ink-faint)] mb-2.5 leading-relaxed">
-        Each sale counted once, against the top-level shelf its title is filed under. Postage and
-        order discounts are not included, so these add up to a little less than Taken.
-      </p>
-      {d.byShelf.length > 0 ? (
-        <ul class="space-y-2">
-          {d.byShelf.map((s) => (
-            <li>
-              <div class="flex justify-between gap-3 text-[13px]">
-                <span class="min-w-0 break-words">{s.name}</span>
-                <span class="text-[var(--color-ink-faint)] tabular-nums shrink-0">{price(s.pence)}</span>
-              </div>
-              <div class="h-1.5 bg-[var(--color-paper)] rounded-full mt-1 overflow-hidden">
-                <div class="h-full bg-[#c8a24a] rounded-full" style={`width:${(s.pence / shelfPeak) * 100}%`}></div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p class="text-[13.5px] text-[var(--color-ink-faint)]">Nothing sold in this period.</p>
-      )}
-    </div>
-
-          </div>
-        </>
-      )
-    }
-
-  {/*
-    * The nearest thing on this page to a customer speaking.
-    *
-    * Every other panel counts what the shop did. These are people who came
-    * looking for something and left with nothing - a purchase request that,
-    * until now, vanished the moment the results page rendered empty. Full
-    * width rather than a third of a row, because the useful thing is the
-    * words, and a title truncated to a card column is no use for deciding
-    * whether to order a book.
-    */}
-  <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4 mt-3">
-    <p class="eyebrow mb-1">Looked for, not found</p>
-    <p class="text-[12.5px] text-[var(--color-ink-faint)] mb-3 leading-relaxed">
-      What customers searched the shop for and found nothing, most asked first - each one a book
-      somebody wanted. Each person counts once however often they searched, robots and AI crawlers
-      are left out, so are your own searches, and spellings of one title are counted together.
-    </p>
-    {d.misses.length > 0 ? (
-      /* One column on a phone, sized to the screen rather than to the longest
-         search: a column sized to its content let one long search push the
-         whole dashboard wider than the phone. */
-      <ul class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-[13px]">
-        {d.misses.map((m) => (
-          <li class="min-w-0">
-            <div class="flex items-baseline justify-between gap-3">
-              {/* Straight to the catalogue search, so the owner can see for
-                  themselves what the customer saw. */}
-              <a
-                href={`/catalogue?q=${encodeURIComponent(m.terms)}`}
-                class="min-w-0 truncate text-[var(--color-navy)] hover:underline underline-offset-2"
-              >{m.terms}</a>
-              <span class="tabular-nums shrink-0 text-[var(--color-ink-faint)]">
-                {m.times} {m.times === 1 ? 'person' : 'people'}
-              </span>
-            </div>
-            {m.also && m.also.length > 0 && (
-              <p class="truncate text-[12px] text-[var(--color-ink-faint)]">
-                also as {m.also.join(', ')}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <p class="text-[13.5px] text-[var(--color-ink-faint)]">
-        Every search in this period found something.
-      </p>
-    )}
-    {/* Set aside rather than hidden: worth knowing that a want was met. */}
-    {d.answered.length > 0 && (
-      <details class="mt-3 pt-3 border-t border-[var(--color-rule-faint)] text-[13px]">
-        <summary class="cursor-pointer text-[var(--color-ink-soft)] select-none">
-          {d.answered.length} earlier {d.answered.length === 1 ? 'search now finds' : 'searches now find'} a book
-        </summary>
-        <ul class="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-          {d.answered.map((m) => (
-            <li class="min-w-0 flex items-baseline justify-between gap-3">
-              <a
-                href={`/catalogue?q=${encodeURIComponent(m.terms)}`}
-                class="min-w-0 truncate text-[var(--color-navy)] hover:underline underline-offset-2"
-              >{m.terms}</a>
-              <span class="tabular-nums shrink-0 text-[var(--color-ink-faint)]">
-                {m.times} {m.times === 1 ? 'person' : 'people'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </details>
-    )}
-    {/* The half of this that can actually be answered. A miss is anonymous; a
-        request has somebody waiting on the other end of it. */}
-    {d.requests > 0 && (
-      <p class="mt-3 pt-3 border-t border-[var(--color-rule-faint)] text-[13px]">
-        <a href="/admin/requests" class="text-[var(--color-navy)] hover:underline underline-offset-2">
-          {d.requests} {d.requests === 1 ? 'person has' : 'people have'} asked you to find
-          something &rarr;
+      <div class="grid grid-cols-3 md:flex gap-2 w-full md:w-auto" role="group" aria-label="Quick actions">
+        <a href="/admin/books/new" class="inline-flex flex-col md:flex-row items-center justify-center gap-1.5 md:gap-2 min-h-11 px-3 md:px-[18px] py-2 rounded-[var(--radius-field)] bg-[var(--color-navy)] text-white text-[12.5px] md:text-[14.5px] font-medium no-underline hover:bg-[var(--color-navy-hover)]">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d={ICON.plus} /></svg>
+          Add a listing
         </a>
-      </p>
-    )}
-  </div>
+        <a href="/admin/shipments" class="inline-flex flex-col md:flex-row items-center justify-center gap-1.5 md:gap-2 min-h-11 px-3 md:px-4 py-2 rounded-[var(--radius-field)] bg-white border border-[var(--color-rule)] text-[var(--color-ink)] text-[12.5px] md:text-[14px] no-underline">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" class="md:hidden"><path d={ICON.shipments} /></svg>
+          Receive a shipment
+        </a>
+        <a href="/admin/sales/new" class="inline-flex flex-col md:flex-row items-center justify-center gap-1.5 md:gap-2 min-h-11 px-3 md:px-4 py-2 rounded-[var(--radius-field)] bg-white border border-[var(--color-rule)] text-[var(--color-ink)] text-[12.5px] md:text-[14px] no-underline">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" class="md:hidden"><path d={ICON.sales} /></svg>
+          New sale
+        </a>
+      </div>
+    </div>
 
-  {/*
-    * Same title, more than one listing.
-    *
-    * Two pages under one title compete for one search, and Google splits what
-    * it knows between them - so neither ranks as the one page would. Some are
-    * the same book entered twice and want merging; some are honestly
-    * different editions, and the book page already names the publisher or
-    * the volumes in its title to tell those apart. Folded behind a summary:
-    * it is housekeeping, not news.
-    */}
-  {twins.length > 0 && (
-    <details class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4 mt-3 text-[13px]">
-      <summary class="cursor-pointer select-none">
-        <span class="eyebrow">Same title, more than one listing</span>
-        <span class="ml-2 text-[var(--color-ink-faint)] tabular-nums">{twins.length}</span>
-      </summary>
-      <p class="mt-2 mb-3 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
-        Listings whose English or Arabic title is the same. Where they are one book, move what is
-        worth keeping into one and delete the other; where they are different editions, a
-        publisher or volume count that differs is enough - the page puts it in its title.
-      </p>
-      <ul class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-        {twins.map((group) => (
-          <li class="min-w-0 border-t border-[var(--color-rule-faint)] pt-2">
-            {group.map((b) => (
-              <div class="flex items-baseline justify-between gap-3 min-w-0">
-                <a href={`/admin/books/${b.id}`} class="min-w-0 truncate text-[var(--color-navy)] hover:underline underline-offset-2">
-                  {b.title}
-                  {b.native && <span class="ar ml-1.5 text-[var(--color-ink-soft)]" lang="ar">{b.native}</span>}
-                </a>
-                <span class="shrink-0 truncate max-w-[45%] text-[12px] text-[var(--color-ink-faint)]">
-                  {[b.publisher, (b.volumes ?? 1) > 1 ? `${b.volumes} vols` : null].filter(Boolean).join(' · ') || 'no publisher'}
+    {banners.length > 0 && (
+      <div class="flex flex-col gap-2">
+        {banners.map((b) => (
+          <div role="alert" class="flex flex-wrap items-center gap-3 px-4 py-3 rounded-[var(--radius-field)] bg-[#fbeee8] border border-[#e7b9a3] text-[#7a2a0e] text-[14px]">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18h.01" /></svg>
+            <span class="flex-[1_1_320px]">{b.text}</span>
+            <a href={b.href} class="font-medium text-[#7a2a0e] underline underline-offset-2">{b.action}</a>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* Phone only, once. Hidden until the script has checked this browser
+        is not already taking notifications; "Not now" puts it away for good. */}
+    {!promptDismissed && pushKey && (
+      <div data-push-prompt data-key={pushKey} hidden class="md:hidden">
+        <div class="flex gap-3 items-start px-3.5 py-3 rounded-[10px] bg-[#eef1f7] border border-[#c3ccde] text-[13.5px] leading-snug">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#184485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0 mt-0.5"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0" /></svg>
+          <div class="flex-1">
+            <p class="font-semibold">Get new orders on this phone</p>
+            <p class="mt-0.5 mb-2 text-[#4a5568]" data-push-note aria-live="polite">Only orders, messages and real problems. You choose which.</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-push-on class="min-h-11 px-3.5 rounded-[8px] bg-[var(--color-navy)] text-white font-medium">Turn on</button>
+              <button type="button" data-push-dismiss class="min-h-11 px-3 text-[#4a5568]">Not now</button>
+              <a href="/admin/settings?s=notifications" class="inline-flex items-center min-h-11 px-1 text-[var(--color-navy)] underline underline-offset-2">Choose which</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+
+    <section aria-labelledby="needs" class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="needs" class="font-[family-name:var(--font-display)] text-[20px] md:text-[22px] font-semibold">Needs you now</h2>
+        <p class="hidden md:flex gap-3.5 text-[12.5px] text-[var(--color-ink-soft)]">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#b42318]"></span>Overdue</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#d9a23a]"></span>Waiting on you</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#2f6b46]"></span>All clear</span>
+        </p>
+      </div>
+      <div class="grid gap-2 md:gap-3 md:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
+        {boxes.map((b) => (
+          <a href={b.href} data-need={b.kind} data-state={b.state} class:list={['lift flex md:flex-col items-center md:items-stretch gap-3 md:gap-1.5 min-h-[76px] md:min-h-[188px] px-4 py-3 md:pl-5 md:pr-[18px] md:py-4 rounded-[var(--radius-panel)] border no-underline', STATE[b.state].card]}>
+            <div class="flex-1 min-w-0 md:flex-none flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-2.5">
+                <p class="text-[14.5px] md:text-[14px] font-medium text-[var(--color-ink)]">{b.label}</p>
+                <span class:list={['inline-flex items-center gap-1 px-2 py-px rounded-full text-[11.5px] font-semibold shrink-0', STATE[b.state].chip]}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={STATE[b.state].icon} /></svg>
+                  {b.word}
                 </span>
               </div>
-            ))}
-          </li>
+              <p class:list={['hidden md:block text-[32px] font-semibold leading-tight tabular-nums', STATE[b.state].value]}>{b.value}</p>
+              <p class="text-[13px] md:text-[13.5px] text-[var(--color-ink-soft)] truncate">{b.line1}</p>
+              <p class:list={['text-[12.5px] md:text-[13px]', b.urgent ? 'text-[#9a1c12] font-medium' : 'text-[#626a79]']}>{b.line2}</p>
+            </div>
+            <span aria-hidden="true" class:list={['md:hidden shrink-0 text-[22px] font-semibold tabular-nums', STATE[b.state].value]}>{b.value}</span>
+            <span class:list={['hidden md:block mt-auto pt-2.5 border-t border-[var(--color-rule-faint)] text-[13.5px] font-medium', STATE[b.state].link]}>{b.cta} →</span>
+          </a>
         ))}
-      </ul>
-    </details>
-  )}
+      </div>
+    </section>
 
-
-    <p class="mt-4 text-[12.5px] text-[var(--color-ink-faint)]">
-      Figures refresh about once a minute.
-    </p>
-  </section>
-
-  <section class="reveal" data-delay="4">
-    <h2 class="font-[family-name:var(--font-display)] text-[20px] font-semibold mb-3">
-      Catalogue to tidy
-    </h2>
-
-    {/* Stock, not takings: it was in the period section, where the 30/90
-        switch looked as if it applied to it. */}
-    {d.lowStock.length > 0 && (
-    <div class="mb-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4">
-      <p class="eyebrow mb-2.5">Running low</p>
-      {d.lowStock.length > 0 ? (
-        <ul class="space-y-1.5 text-[13px]">
-          {d.lowStock.map((b) => (
-            <li class="flex justify-between gap-3">
-              <a href={`/admin/books?q=${encodeURIComponent(b.title)}`} class="min-w-0 break-words text-[var(--color-navy)] hover:underline underline-offset-2">
-                {b.title}
-              </a>
-              <span
-                class:list={['tabular-nums shrink-0', b.left <= 1 ? 'text-[var(--color-outstock)]' : 'text-[var(--color-ink-faint)]']}
-              >{b.left} left</span>
-            </li>
+    <section aria-labelledby="period" class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="period" class="font-[family-name:var(--font-display)] text-[20px] md:text-[22px] font-semibold">How the shop is doing</h2>
+        <div class="grid grid-cols-3 md:inline-flex w-full md:w-auto gap-0.5 p-0.5 rounded-[var(--radius-pill)] bg-white border border-[var(--color-rule-soft)] text-[13.5px]" role="group" aria-label="Period">
+          {[7, 30, 90].map((p) => (
+            <a
+              href={p === 30 ? '/admin' : `/admin?d=${p}`}
+              aria-current={days === p ? 'true' : undefined}
+              class:list={['px-4 py-2.5 md:py-1.5 text-center rounded-[var(--radius-pill)] no-underline transition-colors', days === p ? 'bg-[var(--color-navy)] text-white' : 'text-[var(--color-navy)] hover:bg-[var(--color-paper)]']}
+            >{p} days</a>
           ))}
-        </ul>
-      ) : (
-        <p class="text-[13.5px] text-[var(--color-ink-faint)]">Nothing down to its last copies.</p>
-      )}
-    </div>
-    )}
+        </div>
+      </div>
 
-    {
-      jobs.length === 0 ? (
-        <p class="p-5 bg-[var(--color-instock)]/8 border border-[var(--color-instock)]/25 rounded-[var(--radius-panel)] text-[15px] text-[var(--color-instock)]">
-          Nothing to handle at the moment. Every listing has a photo, a description and a shelf,
-          and all of them have been announced.
-        </p>
+      <div class="grid grid-cols-2 md:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2 md:gap-2.5">
+        {kpis.map((k) => (
+          <div class={`${card} px-3.5 py-3 md:px-4 md:py-3.5 flex flex-col gap-1`}>
+            <p class="text-[13px] text-[var(--color-ink-soft)]">{k.label}</p>
+            <p class="text-[22px] md:text-[24px] font-semibold leading-tight tabular-nums">{k.value}</p>
+            {k.change !== null && (
+              <p class:list={['text-[12.5px] font-medium', k.change >= 0 ? 'text-[var(--color-instock)]' : 'text-[var(--color-outstock)]']}>
+                {k.change >= 0 ? '▲' : '▼'} {Math.abs(k.change)}%<span class="sr-only"> on the {days} days before</span>
+              </p>
+            )}
+            <p class="text-[12px] text-[#626a79]">{k.note}</p>
+          </div>
+        ))}
+      </div>
+
+      <div class="flex flex-wrap gap-4 mt-1">
+        <section aria-labelledby="trend" class={`${card} flex-[2_1_520px] min-w-0 p-4 md:px-[18px] flex flex-col gap-2.5`}>
+          <h3 id="trend" class={h3}>{traffic ? 'Visitors and takings per day' : 'Taken per day'}</h3>
+          {d.revenuePence > 0 || traffic ? (
+            <>
+              <div class="relative h-[150px] md:h-[200px] mt-1" role="img" aria-label={`Over the last ${days} days: ${price(d.revenuePence)} taken${traffic ? ` and ${traffic.uniques} visitors` : ''}.`}>
+                {traffic && (
+                  <div class="absolute inset-0 flex items-end gap-[2px]">
+                    {series.map((s) => <div class="flex-1 rounded-t-[2px] bg-[var(--color-wash-soft)]" style={`height:${Math.round((s.visits / peakVisits) * 100)}%`}></div>)}
+                  </div>
+                )}
+                <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height="100%" class="absolute inset-0" aria-hidden="true">
+                  <polyline points={line} fill="none" stroke="#184485" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                </svg>
+              </div>
+              <div class="flex justify-between text-[11.5px] text-[#626a79]">
+                <span>{shortDate(dayList[0])}</span><span>{shortDate(dayList[dayList.length - 1])}</span>
+              </div>
+              <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-[var(--color-ink-soft)]">
+                {traffic && <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[2px] bg-[var(--color-wash)]"></span>Visitors · busiest {peakVisits}</span>}
+                <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-0.5 bg-[var(--color-navy)]"></span>Taken · best day {price(bestDay)}</span>
+              </div>
+            </>
+          ) : (
+            <p class="py-10 text-center text-[14px] text-[var(--color-ink-soft)]">
+              Nothing taken in the last {days} days yet.{days < 90 && <> <a href="/admin?d=90">Look at 90 days</a>.</>}
+            </p>
+          )}
+        </section>
+
+        <section aria-labelledby="sources" class={`${card} flex-[1_1_280px] min-w-0 p-4 md:px-[18px] flex flex-col gap-3`}>
+          <h3 id="sources" class={h3}>Where visitors come from</h3>
+          {traffic && sourceTotal > 0 ? (
+            <>
+              <ul class="flex flex-col gap-2.5 list-none m-0 p-0">
+                {traffic.sources.map((s) => (
+                  <li>
+                    <div class="flex justify-between text-[13.5px]"><span>{SOURCE_LABEL[s.source] ?? s.source}</span><span class="text-[var(--color-ink-soft)] tabular-nums">{Math.round((s.uniques / sourceTotal) * 100)}%</span></div>
+                    <div class="h-1.5 mt-1 bg-[var(--color-rule-faint)] rounded-full overflow-hidden"><div class="h-full bg-[var(--color-navy)] rounded-full" style={`width:${Math.round((s.uniques / sourceTop) * 100)}%`}></div></div>
+                  </li>
+                ))}
+              </ul>
+              <p class="pt-2.5 border-t border-[var(--color-rule-faint)] text-[12.5px] text-[var(--color-ink-soft)]">
+                {Math.round(traffic.phoneShare * 100)}% on a phone
+                {countryTotal > 0 && <> · {traffic.countries.slice(0, 3).map((c) => `${countryName(c.code)} ${Math.round((c.uniques / countryTotal) * 100)}%`).join(', ')}</>}
+              </p>
+            </>
+          ) : (
+            <p class="text-[13.5px] text-[var(--color-ink-soft)] leading-relaxed">
+              No visitors counted yet. Visits are counted anonymously from the day this went live, and the first figures appear here within a few minutes of people browsing.
+            </p>
+          )}
+        </section>
+      </div>
+
+      {(gsc || traffic) && (
+        <div class="grid gap-4 md:grid-cols-[repeat(auto-fit,minmax(420px,1fr))]">
+          {gsc && (
+            <section aria-labelledby="google" class={`${card} p-4 md:px-[18px] flex flex-col gap-3`}>
+              <div class="flex items-baseline justify-between"><h3 id="google" class={h3}>From Google search</h3><span class="text-[12px] text-[#626a79]">Search Console</span></div>
+              <div class="grid grid-cols-3 gap-2">
+                <div><p class="text-[12.5px] text-[var(--color-ink-soft)]">Clicks</p><p class="text-[20px] font-semibold tabular-nums">{gsc.clicks.toLocaleString('en-GB')}</p></div>
+                <div><p class="text-[12.5px] text-[var(--color-ink-soft)]">Seen in results</p><p class="text-[20px] font-semibold tabular-nums">{gsc.impressions >= 10000 ? `${(gsc.impressions / 1000).toFixed(1)}k` : gsc.impressions.toLocaleString('en-GB')}</p></div>
+                <div><p class="text-[12.5px] text-[var(--color-ink-soft)]">Click rate</p><p class="text-[20px] font-semibold tabular-nums">{(gsc.ctr * 100).toFixed(1)}%</p></div>
+              </div>
+              <div class="flex gap-2">
+                <div class="flex-1 px-2.5 py-2 rounded-[var(--radius-field)] bg-[var(--color-paper)] text-[12.5px]"><span class="text-[var(--color-ink-soft)]">English searches</span><br /><strong class="text-[15px]">{(gsc.englishCtr * 100).toFixed(1)}%</strong> click</div>
+                <div class="flex-1 px-2.5 py-2 rounded-[var(--radius-field)] bg-[var(--color-paper)] text-[12.5px]"><span class="text-[var(--color-ink-soft)]">Arabic searches</span><br /><strong class="text-[15px]">{(gsc.arabicCtr * 100).toFixed(1)}%</strong> click</div>
+              </div>
+              {gsc.topQueries.length > 0 && (
+                <ul class="list-none m-0 p-0 flex flex-col gap-1.5 text-[13.5px]">
+                  {gsc.topQueries.map((q) => (
+                    <li class="flex justify-between gap-2.5"><span class="min-w-0 truncate" dir="auto">{q.query}</span><span class="shrink-0 text-[var(--color-ink-soft)] tabular-nums">{q.clicks} clicks</span></li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {traffic && (
+            <section aria-labelledby="funnel" class={`${card} p-4 md:px-[18px] flex flex-col gap-3`}>
+              <h3 id="funnel" class={h3}>Path to an order</h3>
+              <ol class="list-none m-0 p-0 flex flex-col gap-2.5">
+                {funnel.map((f, i) => (
+                  <li class="grid grid-cols-[minmax(0,130px)_minmax(0,1fr)_auto] items-center gap-2.5 text-[13.5px]">
+                    <span>{f.step}</span>
+                    <span class="h-2.5 bg-[var(--color-rule-faint)] rounded-[3px] overflow-hidden"><span class="block h-full bg-[var(--color-navy)] rounded-[3px]" style={`width:${Math.max(2, Math.round((f.n / funnelTop) * 100))}%`}></span></span>
+                    <span class="text-right tabular-nums"><strong>{f.n.toLocaleString('en-GB')}</strong>{i > 0 && funnel[i - 1].n > 0 && <span class="text-[var(--color-ink-soft)]"> {Math.round((f.n / funnel[i - 1].n) * 100)}%</span>}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </div>
+      )}
+
+      <div class="grid gap-4 md:grid-cols-[repeat(auto-fit,minmax(420px,1fr))]">
+        <section aria-labelledby="best" class={`${card} p-4 md:px-[18px] flex flex-col gap-3`}>
+          <h3 id="best" class={h3}>Selling best</h3>
+          {d.bestSellers.length > 0 ? (
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-[13.5px]">
+                {/* Each figure gets its own fixed, padded column, so on a phone
+                    the numbers and their headings cannot run into each other. */}
+                <thead><tr class="text-left text-[12px] text-[var(--color-ink-soft)]"><th class="font-medium pb-1.5 pr-2">Book</th>{traffic && <th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3.5rem]">Views</th>}<th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3rem]">Sold</th><th class="font-medium pb-1.5 pl-3 text-right whitespace-nowrap w-[3rem]">Left</th></tr></thead>
+                <tbody>
+                  {d.bestSellers.map((b) => (
+                    <tr class="border-t border-[var(--color-rule-faint)]">
+                      <td class="py-2 pr-2 break-words [overflow-wrap:anywhere]">{b.bookId ? <a href={`/admin/books/${b.bookId}`}>{b.title}</a> : b.title}</td>
+                      {traffic && <td class="py-2 pl-3 text-right text-[var(--color-ink-soft)] tabular-nums whitespace-nowrap">{b.bookId ? views[b.bookId] ?? 0 : '–'}</td>}
+                      <td class="py-2 pl-3 text-right font-semibold tabular-nums whitespace-nowrap">{b.qty}</td>
+                      <td class:list={['py-2 pl-3 text-right tabular-nums whitespace-nowrap', b.left !== null && b.left <= 2 ? 'text-[var(--color-outstock)] font-semibold' : 'text-[var(--color-ink-soft)]']}>{b.left ?? '–'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p class="text-[13.5px] text-[var(--color-ink-soft)]">Nothing sold in this period.</p>
+          )}
+          {viewedGone.length > 0 && (
+            <div class="px-3 py-2.5 rounded-[var(--radius-field)] bg-[#fbf5e6] text-[13px]">
+              <p class="font-semibold text-[#6b4f0e] mb-1">Viewed often, out of stock</p>
+              <p class="text-[var(--color-ink-soft)]">
+                {viewedGone.map((b, i) => <>{i > 0 && ' · '}<a href={`/admin/books/${b.id}`}>{b.title}</a> ({b.views} views)</>)}
+                {' · '}<a href="/admin/shipments">Add to the next shipment →</a>
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="misses" class={`${card} p-4 md:px-[18px] flex flex-col gap-3`}>
+          <div class="flex items-baseline justify-between"><h3 id="misses" class={h3}>Looked for, not found</h3><span class="text-[12px] text-[#626a79]">people, not searches</span></div>
+          {d.misses.length > 0 ? (
+            <ul class="list-none m-0 p-0 flex flex-col">
+              {d.misses.slice(0, 6).map((m) => (
+                <li class="flex justify-between gap-3 py-2 border-t border-[var(--color-rule-faint)] text-[13.5px]">
+                  <a href={`/catalogue?q=${encodeURIComponent(m.terms)}`} class="min-w-0 break-words" dir="auto">{m.terms}</a>
+                  <span class="shrink-0 text-[var(--color-ink-soft)] tabular-nums">{m.times} {m.times === 1 ? 'person' : 'people'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="text-[13.5px] text-[var(--color-ink-soft)]">Every search in this period found something.</p>
+          )}
+          {d.requests > 0 && (
+            <a href="/admin/requests" class="mt-auto text-[13.5px]">{d.requests} {d.requests === 1 ? 'request' : 'requests'} to find a book →</a>
+          )}
+        </section>
+      </div>
+    </section>
+
+    <section aria-labelledby="tidy" class="flex flex-col gap-3">
+      <h2 id="tidy" class="font-[family-name:var(--font-display)] text-[20px] md:text-[22px] font-semibold">Catalogue to tidy</h2>
+      {tidy.length > 0 ? (
+        <div class="flex flex-wrap gap-2">
+          {tidy.map((c) => (
+            <a href={c.href} class="inline-flex items-center gap-2 min-h-11 md:min-h-10 px-3.5 rounded-full bg-white border border-[var(--color-rule-soft)] text-[var(--color-ink)] text-[13.5px] no-underline hover:border-[var(--color-navy)]">
+              <strong class="tabular-nums">{c.n}</strong>{c.label}
+            </a>
+          ))}
+        </div>
       ) : (
-        <>
-          <p class="text-[14.5px] text-[var(--color-ink-soft)] mb-4 max-w-2xl">
-            Each of these opens the listings already filtered, so you can work through one at a
-            time. They disappear as you clear them.
-          </p>
-          <ul class="grid gap-2.5 sm:grid-cols-2">
-            {jobs.map((job) => (
-              <li>
-                <a
-                  href={job.href}
-                  class="lift group flex items-baseline gap-3 p-3.5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] hover:border-[var(--color-navy)]"
-                >
-                  <span class="text-[22px] font-semibold tabular-nums">{job.n}</span>
-                  <span class="flex-1 text-[14.5px] text-[var(--color-ink-soft)]">{job.label}</span>
-                  <span aria-hidden="true" class="text-[var(--color-ink-faint)] transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--color-navy)]">→</span>
-                </a>
+        <p class="text-[14px] text-[var(--color-ink-soft)]">Every listing on sale has a photo, a description and a shelf.</p>
+      )}
+      {twins.length > 0 && (
+        <details id="twins" class={`${card} p-4 text-[13px]`}>
+          <summary class="cursor-pointer select-none"><span class="font-medium">Same title, more than one listing</span> <span class="text-[var(--color-ink-soft)] tabular-nums">{twins.length}</span></summary>
+          <p class="mt-2 mb-3 text-[12.5px] text-[var(--color-ink-soft)] leading-relaxed">Where they are one book, keep the better listing and delete the other; where they are different editions, a different publisher or volume count is enough.</p>
+          <ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 list-none m-0 p-0">
+            {twins.map((group) => (
+              <li class="min-w-0 border-t border-[var(--color-rule-faint)] pt-2">
+                {group.map((b) => (
+                  <p class="flex items-baseline justify-between gap-3">
+                    <a href={`/admin/books/${b.id}`} class="min-w-0 break-words [overflow-wrap:anywhere]">{b.title}{b.native && <span class="ar block w-fit max-w-full text-[var(--color-ink-soft)]" lang="ar">{b.native}</span>}</a>
+                    <span class="shrink-0 truncate max-w-[45%] text-[12px] text-[var(--color-ink-soft)]">{[b.publisher, (b.volumes ?? 1) > 1 ? `${b.volumes} vols` : null].filter(Boolean).join(' · ') || 'no publisher'}</span>
+                  </p>
+                ))}
               </li>
             ))}
           </ul>
-        </>
-      )
-    }
-  </section>
+        </details>
+      )}
+    </section>
+  </div>
 </Admin>
+
+<script>
+  import '../../scripts/owner-push.ts';
+</script>

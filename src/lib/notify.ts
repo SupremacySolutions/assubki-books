@@ -19,6 +19,7 @@
 
 import { lineTotal } from './multibuy';
 import { env } from 'cloudflare:workers';
+import { pushToOwner, telegramMutedFor } from './owner-push';
 import type { CreatedOrder } from './orders';
 import { price, SITE } from './format';
 import {
@@ -265,7 +266,19 @@ export async function notifyOrderPlaced(input: PlacedInput): Promise<void> {
    * Telegram answers that customer - it is the alert the owner is most likely
    * to answer, and it used to bounce back as "I could not tell which order".
    */
-  const telegramOwner = ownerChatId && botConfigured()
+  /*
+   * The owner's phone, if they turned notifications on. While it is taking
+   * them, they may ask for the Telegram new-order alert to be skipped so the
+   * same order does not arrive twice; message alerts stay on Telegram, where
+   * replying answers the customer.
+   */
+  const books = input.order.items.reduce((n, item) => n + item.qty, 0);
+  const ownerPush = pushToOwner('new_order', {
+    title: 'New order to confirm',
+    body: `${input.name} · ${books} ${books === 1 ? 'book' : 'books'} · ${price(input.order.subtotalPence)} · ${input.fulfilment === 'collection' ? 'to collect' : 'to post'}`,
+    url: `/admin/orders/${input.order.ref}`,
+  });
+  const telegramOwner = ownerChatId && botConfigured() && !(await telegramMutedFor('new_order'))
     ? sendMessageId(
         ownerChatId,
         [
@@ -286,6 +299,7 @@ export async function notifyOrderPlaced(input: PlacedInput): Promise<void> {
     deliver({ to: ownerAddress(), replyTo: input.email, ...ownerPlaced(input) }),
     telegramOwner,
     telegramCustomer,
+    ownerPush,
   ]);
   for (const r of results) {
     if (r.status === 'rejected') console.error('[notify] placed channel failed', r.reason);
@@ -982,10 +996,14 @@ export async function notifyCancelDeclined(input: {
  * caller's .catch wrote a line to a log nobody reads and the portal went on
  * saying everything was fine for two days.
  */
-export async function lastNotifyError(): Promise<string | null> {
-  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'last_notify_error'`)
-    .first<{ value: string }>();
-  return row?.value ?? null;
+export async function lastNotifyError(): Promise<{ message: string; at: number } | null> {
+  const row = await env.DB.prepare(
+    `SELECT value, updated_at FROM settings WHERE key = 'last_notify_error'`,
+  ).first<{ value: string; updated_at: number | null }>();
+  if (!row) return null;
+  /* `at` lets the dashboard stop shouting about a failure nobody can act on
+     any more: one older than a day is history, and Health still shows it. */
+  return { message: row.value, at: (row.updated_at ?? 0) * 1000 };
 }
 
 async function recordNotifyFailure(reason: string): Promise<void> {
@@ -1276,6 +1294,16 @@ async function tellOwner(input: {
 
   const line = preview(input.body, input.hasImage);
 
+  // The owner's phone too, when it has notifications on. Never instead of
+  // Telegram or email: a push service taking a message says nothing about
+  // whether a phone showed it. Started now and awaited at the end, so a slow
+  // push service never holds up Telegram. pushToOwner never throws.
+  const phone = pushToOwner('message', {
+    title: `Message from ${input.name}`,
+    body: `“${line.slice(0, 120)}”`,
+    url: `/admin/orders/${input.ref}#thread`,
+  });
+
   /*
    * Telegram, then email if it did not go.
    *
@@ -1337,6 +1365,7 @@ async function tellOwner(input: {
   }
   // Surfaced rather than swallowed: `notifyNewMessage` records it against
   // `settings.last_notify_error`, which is what the dashboard reads.
+  await phone;
   if (!reached) throw new Error(`no channel reached the owner about ${input.ref}`);
 }
 

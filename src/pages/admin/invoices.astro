@@ -11,71 +11,96 @@ import { price } from '../../lib/format';
 import { invoiceDate } from '../../lib/invoice';
 import {
   currentMonth,
-  invoicesForMonth,
   invoiceStateOf,
   monthBounds,
+  monthTotals,
+  shiftMonth,
 } from '../../lib/invoice-month';
 
 export const prerender = false;
 
 const asked = Astro.url.searchParams.get('month') ?? '';
 const month = monthBounds(asked) ? asked : currentMonth();
-const rows = (await invoicesForMonth(month)) ?? [];
-
-const live = rows.filter((r) => invoiceStateOf(r) !== 'void');
-const paidPence = live.filter((r) => invoiceStateOf(r) === 'paid').reduce((n, r) => n + r.total_pence, 0);
-const owedPence = live.filter((r) => invoiceStateOf(r) === 'due').reduce((n, r) => n + r.total_pence, 0);
-const postagePence = live.reduce((n, r) => n + r.postage_pence, 0);
-
-const [y, m] = month.split('-').map(Number);
-const label = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-GB', {
-  month: 'long', year: 'numeric', timeZone: 'UTC',
+const totals = await monthTotals(month);
+const { rows, owed, previous } = totals;
+const monthLabel = (value: string, year: boolean) => new Date(`${value}-15T12:00:00Z`).toLocaleDateString('en-GB', {
+  month: 'long', year: year ? 'numeric' : undefined, timeZone: 'UTC',
 });
-const shift = (by: number) => {
-  const d = new Date(Date.UTC(y, m - 1 + by, 15));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-};
+const label = monthLabel(month, true);
+const previousLabel = monthLabel(shiftMonth(month, -1), false);
+const metrics = [
+  { key: 'paidPence', label: 'Paid', format: price },
+  { key: 'owedPence', label: 'Still owed', format: price },
+  { key: 'postagePence', label: 'Of which postage', format: price },
+  { key: 'invoices', label: 'Invoices', format: String },
+] as const;
 const isCurrent = month === currentMonth();
 ---
 
-<Admin title="Invoices">
+<Admin title="Invoices" showHeading={false}>
   <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
     <div class="flex items-center gap-2">
-      <a href={`/admin/invoices?month=${shift(-1)}`} class="btn btn-ghost !py-1.5 !text-[13.5px]" aria-label="Previous month">&larr;</a>
-      <h2 class="text-[20px] font-semibold min-w-[11rem] text-center">{label}</h2>
+      <a href={`/admin/invoices?month=${shiftMonth(month, -1)}`} class="btn btn-ghost h-11 w-11 !p-0" aria-label="Previous month">&larr;</a>
+      <h1 class="font-[family-name:var(--font-display)] text-xl font-semibold text-center sm:text-3xl">{label}</h1>
       {!isCurrent && (
-        <a href={`/admin/invoices?month=${shift(1)}`} class="btn btn-ghost !py-1.5 !text-[13.5px]" aria-label="Next month">&rarr;</a>
+        <a href={`/admin/invoices?month=${shiftMonth(month, 1)}`} class="btn btn-ghost h-11 w-11 !p-0" aria-label="Next month">&rarr;</a>
       )}
     </div>
-    <a href={`/admin/invoices.csv?month=${month}`} class="btn btn-primary !py-2 !text-[14px]">
+    <a href={`/admin/invoices.csv?month=${month}`} class="btn btn-ghost min-h-11 !text-[14px]">
       Download spreadsheet (CSV)
     </a>
   </div>
 
-  <div class="grid gap-3 sm:grid-cols-3 mb-6">
-    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-      <p class="eyebrow">Paid</p>
-      <p class="mt-2 text-[24px] font-semibold leading-none tabular-nums" data-month-paid={paidPence}>{price(paidPence)}</p>
-    </div>
-    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-      <p class="eyebrow">Still owed</p>
-      <p class="mt-2 text-[24px] font-semibold leading-none tabular-nums">{price(owedPence)}</p>
-    </div>
-    <div class="p-4 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-      <p class="eyebrow">Of which postage</p>
-      <p class="mt-2 text-[24px] font-semibold leading-none tabular-nums">{price(postagePence)}</p>
-    </div>
-  </div>
+  <dl class="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+    {metrics.map(({ key, label, format }) => {
+      const delta = totals[key] - previous[key];
+      return (
+        <div class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-3 sm:p-4">
+          <dt class="text-sm text-[#626a79]">{label}</dt>
+          <dd class="text-[24px] font-semibold tabular-nums" data-month-paid={key === 'paidPence' ? totals.paidPence : undefined}>{format(totals[key])}</dd>
+          <dd class="text-xs text-[#626a79]">
+            {delta === 0
+              ? `Same as ${previousLabel}`
+              : `${delta > 0 ? '▲' : '▼'} ${format(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} than ${previousLabel}`}
+          </dd>
+        </div>
+      );
+    })}
+  </dl>
+
+  {owed.length > 0 && (
+    <section class="mb-4 rounded-[var(--radius-panel)] border border-[#e6d3a6] border-l-4 border-l-[#d9a23a] bg-white p-4" aria-labelledby="still-owed">
+      <h2 id="still-owed" class="font-[family-name:var(--font-display)] text-xl font-semibold">Still owed</h2>
+      <ul class="mt-2 divide-y divide-[var(--color-rule-faint)]">
+        {owed.map((order) => (
+          <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
+            <div class="min-w-0 flex-[1_1_12rem]">
+              <a href={`/admin/orders/${order.ref}`} class="inline-flex min-h-11 items-center break-words font-medium text-[var(--color-navy)] underline">{order.name}</a>
+              <span class="ml-2 text-xs text-[#626a79]">{order.ref}</span>
+            </div>
+            <span class:list={['rounded-full px-2 py-1 text-xs font-medium', order.days > 7 ? 'bg-[#fbe4dd] text-[#9a1c12]' : 'bg-[#f6ecd2] text-[#6b4f0e]']}>
+              {order.days > 7 ? 'Overdue · ' : ''}owed {order.days} {order.days === 1 ? 'day' : 'days'}
+            </span>
+            <strong class="tabular-nums">{price(order.pence)}</strong>
+            <form method="post" action={`/api/admin/orders/${order.ref}/remind`} data-invoice-reminder>
+              <button class="btn btn-ghost min-h-11 !px-3 !text-sm">Send a reminder</button>
+            </form>
+            <p role="status" class="basis-full empty:hidden text-sm text-[#626a79]" data-reminder-result></p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
 
   {rows.length === 0 ? (
     <p class="text-[14.5px] text-[var(--color-ink-soft)]">
       No orders were confirmed in {label}. An invoice is dated the day the total is sent.
     </p>
   ) : (
-    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-x-auto relative">
-      <table class="w-full text-[14px] border-collapse">
+    <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-x-auto relative" tabindex="0" role="region" aria-label="Invoices">
+      <table class="w-full min-w-[36rem] text-[14px] border-collapse">
         <thead>
-          <tr class="text-left border-b border-[var(--color-rule)] text-[var(--color-ink-faint)]">
+          <tr class="text-left border-b border-[var(--color-rule)] text-[#626a79]">
             <th class="px-4 py-2.5 font-medium">Invoice</th>
             <th class="px-4 py-2.5 font-medium">Date</th>
             <th class="px-4 py-2.5 font-medium">Customer</th>
@@ -89,19 +114,17 @@ const isCurrent = month === currentMonth();
             return (
               <tr class="border-b border-[var(--color-rule-soft)] last:border-0">
                 <td class="px-4 py-2.5">
-                  <a href={`/admin/orders/${r.ref}/invoice`} class="text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums">{r.ref}</a>
+                  <a href={`/admin/orders/${r.ref}/invoice`} class="inline-flex min-h-11 items-center whitespace-nowrap text-[var(--color-navy)] hover:underline underline-offset-2 tabular-nums">{r.ref}</a>
                 </td>
                 <td class="px-4 py-2.5 whitespace-nowrap">{invoiceDate(r.confirmed_at)}</td>
                 <td class="px-4 py-2.5">{r.customer_name}</td>
                 <td class="px-4 py-2.5 text-right tabular-nums">{price(r.total_pence)}</td>
-                <td
-                  class:list={[
-                    'px-4 py-2.5',
-                    state === 'paid' && 'text-[var(--color-instock)]',
-                    state === 'void' && 'text-[var(--color-ink-faint)] line-through',
-                  ]}
-                >
-                  {state === 'paid' ? 'Paid' : state === 'void' ? 'Cancelled' : 'Owed'}
+                <td class="px-4 py-2.5">
+                  <span class:list={[
+                    'rounded-full px-2.5 py-1 text-xs font-semibold',
+                    state === 'paid' ? 'bg-[#e2efe6] text-[#24563a]'
+                      : state === 'due' ? 'bg-[#f6ecd2] text-[#6b4f0e]' : 'bg-[var(--color-paper)] text-[#626a79]',
+                  ]}>{state === 'paid' ? 'Paid' : state === 'void' ? 'Cancelled' : 'Owed'}</span>
                 </td>
               </tr>
             );
@@ -110,8 +133,39 @@ const isCurrent = month === currentMonth();
       </table>
     </div>
   )}
-  <p class="mt-4 text-[12.5px] text-[var(--color-ink-faint)]">
+  <p class="mt-4 text-[12.5px] text-[#626a79]">
     Each invoice is dated the day the total was sent to the customer. Cancelled orders stay in the
     list, marked, so no invoice number goes missing from the run.
   </p>
 </Admin>
+
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-invoice-reminder]')) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = form.querySelector('button');
+      const status = form.closest('li')?.querySelector('[data-reminder-result]');
+      if (!button || !status || button.disabled) return;
+
+      button.disabled = true;
+      status.textContent = 'Sending…';
+      try {
+        const response = await fetch(form.action, { method: 'POST', body: new FormData(form) });
+        const result = await response.json() as { sent?: boolean; reason?: string };
+        if (result.sent) {
+          status.textContent = 'Reminder sent.';
+        } else if (result.reason === 'too_soon') {
+          status.textContent = 'A reminder was already sent in the last 24 hours.';
+        } else if (result.reason === 'not_awaiting') {
+          status.textContent = 'This order is no longer awaiting payment.';
+        } else {
+          status.textContent = 'The reminder could not be sent. Please try again.';
+          button.disabled = false;
+        }
+      } catch {
+        status.textContent = 'The reminder could not be sent. Please try again.';
+        button.disabled = false;
+      }
+    });
+  }
+</script>

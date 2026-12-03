@@ -112,3 +112,35 @@ export function parseLayout(raw: string | null | undefined, shelves: { id: numbe
   for (const f of FIXED_SECTIONS) add(f.id, true);
   return out;
 }
+
+export function describeSection(
+  id: SectionId,
+  { total, out = 0 }: { total: number; out?: number },
+): { now: string; hidingItself: boolean } {
+  if (id === 'shelves') {
+    return { now: `The index of ${total} ${total === 1 ? 'shelf' : 'shelves'}`, hidingItself: false };
+  }
+
+  const books = `${total} ${total === 1 ? 'book' : 'books'}`;
+  if (id === 'new') {
+    return total > 0
+      ? { now: `${books} with a cover and copies on the shelf`, hidingItself: false }
+      : { now: 'Hiding itself: no in-stock books with covers', hidingItself: true };
+  }
+  if (id === 'arriving') {
+    return total > 0
+      ? { now: `${books} on the way`, hidingItself: false }
+      : { now: 'Hiding itself: nothing on the way', hidingItself: true };
+  }
+  /*
+   * A shelf row on the public page lists in-stock books first and fills the
+   * rest with ones that are out of stock (listBooks' order), and only hides
+   * itself when the shelf has no books at all - so that is what this says.
+   */
+  if (total > 0) {
+    return { now: `${books} in stock${out > 0 ? ` · ${out} out of stock shown after them` : ''}`, hidingItself: false };
+  }
+  return out > 0
+    ? { now: `Nothing in stock: shows ${out} out of stock`, hidingItself: false }
+    : { now: 'Hiding itself: no books on this shelf', hidingItself: true };
+}

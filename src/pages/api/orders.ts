@@ -8,6 +8,7 @@ import { formatAddress } from '../../lib/address';
 import { forgetDashboard } from '../../lib/dashboard';
 import { takePublicAction } from '../../lib/public-throttle';
 import { readJson } from '../../lib/request-body';
+import { recordHit } from '../../lib/traffic';
 
 export const prerender = false;
 
@@ -238,6 +239,9 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
     // The channel post drops by what was just held, and says "View listing"
     // once nothing is left to order.
     await syncChannelSoon(locals, origin, [...new Set(placed.flatMap((made) => made.items.map((i) => i.bookId)))]);
+
+    // The "sent a request" step of the portal's path-to-an-order figures.
+    await recordHit(request, { k: 'request', p: '/checkout' }).catch(() => false);
 
     return Response.json({
       ok: true,

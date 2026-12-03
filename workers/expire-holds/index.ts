@@ -29,6 +29,9 @@ import { drainArrivalNotices } from '../../src/lib/shipment-notify';
 import { drainPreorderMail } from '../../src/lib/preorder-mail';
 import { SITE } from '../../src/lib/format';
 import { syncChannelStock } from '../../src/lib/publish';
+import { pullSearchConsole } from '../../src/lib/search-console';
+import { ownerSweep } from '../../src/lib/owner-sweep';
+import { runSaleSchedule } from '../../src/lib/sale-schedule';
 
 interface Env {
   DB: D1Database;
@@ -36,6 +39,59 @@ interface Env {
   SWEEP_SECRET?: string;
   /** Only the sweep below touches it; the hold release needs no bucket. */
   UPLOADS?: R2Bucket;
+  /** Search Console pull (src/lib/search-console.ts); unset means no pull. */
+  GSC_SERVICE_ACCOUNT?: string;
+  GSC_SITE?: string;
+}
+
+/*
+ * The portal's own passes, run by the timer and by the manual trigger alike:
+ * the daily Search Console pull and the owner's phone notifications. Each
+ * guards itself, so running it every quarter-hour is the
+ * point rather than a cost.
+ */
+async function portalPasses(env: Env): Promise<void> {
+  /*
+   * Once a day, the three days Google has most likely finished: three, four
+   * and five days ago. A day Google had not finalised on its first pull comes
+   * back empty, and is asked for again on the next two days rather than being
+   * marked done with nothing in it. Rows are upserted, so asking twice is
+   * harmless.
+   */
+  const gsc = await stage('search console', async () => {
+    const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const done = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'gsc_pulled_day'`).first<{ value: string }>();
+    if (done?.value === day) return null;
+    let stored = 0;
+    for (const back of [3, 4, 5]) {
+      const d = new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+      const n = await pullSearchConsole(env.DB, env, d);
+      if (n === null) return null;
+      stored += n;
+    }
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('gsc_pulled_day', ?, unixepoch())
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
+    ).bind(day).run();
+    return { day, stored };
+  });
+  if (gsc) console.log(`pulled ${gsc.stored} Google search row(s) for the three days up to ${gsc.day}`);
+
+  // Sales with their own start and end dates.
+  const sales = await stage('sale dates', () => runSaleSchedule(env.DB));
+  if (sales && (sales.ended || sales.started)) {
+    console.log(`sales: ${sales.ended} ended on their date, ${sales.started} started on theirs`);
+  }
+
+  // The owner's phone: held notifications, holds about to run out, problems
+  // customers would notice, and the eight o'clock summary.
+  const owner = await stage('owner notifications', () => ownerSweep(env.DB));
+  if (owner && (owner.flushed || owner.holdsWarned || owner.problems || owner.summary)) {
+    console.log(
+      `owner: ${owner.flushed} held sent, ${owner.holdsWarned} hold(s) warned, ` +
+        `${owner.problems} problem(s) told${owner.summary ? ', morning summary sent' : ''}`,
+    );
+  }
 }
 
 /**
@@ -348,6 +404,8 @@ export default {
     // the same promise on the privacy page.
     const interested = await stage('prune pre-order interest', () => prunePreorderInterest(env.DB));
     if (interested) console.log(`forgot ${interested} registration(s) on long-closed pre-orders`);
+
+    await portalPasses(env);
   },
 
   /**
@@ -402,6 +460,7 @@ export default {
     const edits = await pruneBulkEdits(env.DB);
     const asked = await pruneRequests(env.DB);
     const interested = await prunePreorderInterest(env.DB);
+    await portalPasses(env);
     return Response.json({
       lapsed, unpaid, told, alerts, preorderMail, channel, groups, proofs, completed, searches, destroyed, edits, asked,
       interested,

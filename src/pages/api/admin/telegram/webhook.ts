@@ -15,8 +15,8 @@ export const POST: APIRoute = async ({ site, url, redirect }) => {
   const failure = await repointWebhook(origin);
   return redirect(
     failure
-      ? `/admin/health?telegram=failed&why=${encodeURIComponent(failure.slice(0, 200))}`
-      : '/admin/health?telegram=fixed',
+      ? `/admin/settings?s=health&telegram=failed&why=${encodeURIComponent(failure.slice(0, 200))}`
+      : '/admin/settings?s=health&telegram=fixed',
     303,
   );
 };

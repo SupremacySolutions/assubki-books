@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Requests — desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=Spectral:wght@500;600&amp;family=Noto+Naskh+Arabic:wght@500&amp;display=swap">
+<style>
+body{margin:0;background:#f5f4f0}
+a{color:#184485;text-decoration:none}a:hover{color:#0e2a55;text-decoration:underline}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #101828; background: #f5f4f0; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <nav aria-label="Portal" style="flex: 1 1 216px; max-width: 228px; min-width: 200px; background: #0e2a55; color: #ffffff; display: flex; flex-direction: column; padding: 20px 12px; box-sizing: border-box; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 10px 6px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c3ccde" stroke-width="1.5" aria-hidden="true"><path d="M12 2l2.6 4.5L19 4l-1.2 5L22 12l-4.2 3 1.2 5-4.4-2.5L12 22l-2.6-4.5L5 20l1.2-5L2 12l4.2-3L5 4l4.4 2.5z"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span style="font-family: Spectral, Georgia, serif; font-size: 16.5px; font-weight: 600">As-Subkī Books</span>
+    </div>
+    <button type="button" aria-label="Search orders, books and customers" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #dde3ee; font-size: 13.5px; text-align: left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1">Search</span><kbd style="font-family: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.25); border-radius: 5px">⌘K</kbd>
+    </button>
+    <sc-for list="{{ nav }}" as="g" hint-placeholder-count="3">
+      <div style="{{ g.style }}">
+        <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+          <a href="#" aria-current="{{ n.current }}" style="{{ n.style }}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+            <span style="flex: 1">{{ n.label }}</span>
+            <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 600; color: #f0d68a">{{ n.badge }}</span></sc-if>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+    <a href="#" style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; color: #c3ccde; font-size: 13.5px; text-decoration: none">View the shop ↗</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0">
+    <div style="max-width: 1160px; margin: 0 auto; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 18px">
+      <div>
+        <h1 style="margin: 0; font-family: Spectral, Georgia, serif; font-size: 30px; font-weight: 600">Requests</h1>
+        <p style="margin: 4px 0 0; font-size: 14px; color: #4a5568">Books people asked you to find. Marking one done deletes their email address, as the privacy page promises. Untouched requests are forgotten after 90 days.</p>
+      </div>
+
+      <div role="tablist" aria-label="Show" style="display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 999px; background: #ffffff; border: 1px solid #e6e2d9; font-size: 13.5px">
+        <a href="#" role="tab" aria-selected="true" style="padding: 8px 14px; border-radius: 999px; background: #184485; color: #ffffff; text-decoration: none">Waiting 6 people · 4 books</a>
+        <a href="#" role="tab" aria-selected="false" style="padding: 8px 14px; border-radius: 999px; color: #184485; text-decoration: none">Now in stock 1</a>
+      </div>
+
+      <sc-for list="{{ reqs }}" as="r" hint-placeholder-count="4">
+        <section style="{{ r.card }}">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px">
+            <div style="flex: 1 1 360px; min-width: 0">
+              <h2 lang="{{ r.lang }}" style="{{ r.titleStyle }}">{{ r.terms }}</h2>
+              <p style="margin: 4px 0 0; font-size: 13.5px; color: #4a5568">{{ r.count }} · first asked {{ r.first }} · {{ r.left }}</p>
+            </div>
+            <sc-if value="{{ r.match }}" hint-placeholder-val="{{ false }}">
+              <span style="padding: 4px 10px; border-radius: 999px; background: #e2efe6; color: #24563a; font-size: 12.5px; font-weight: 600">{{ r.match }}</span>
+            </sc-if>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; font-size: 13.5px">
+            <sc-for list="{{ r.people }}" as="p" hint-placeholder-count="2">
+              <li style="display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 7px 0; border-top: 1px solid #f0eee9"><span style="font-weight: 500">{{ p.email }}</span><span style="color: #626a79">{{ p.when }}</span><span style="flex-basis: 100%; color: #4a5568">{{ p.note }}</span></li>
+            </sc-for>
+          </ul>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <a href="#" style="{{ r.primary }}">{{ r.action }}</a>
+            <sc-for list="{{ r.more }}" as="m" hint-placeholder-count="2">
+              <a href="#" style="display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #ddd9d1; color: #101828; font-size: 13.5px; text-decoration: none">{{ m }}</a>
+            </sc-for>
+            <a href="#" style="margin-left: auto; display: inline-flex; align-items: center; height: 40px; font-size: 13.5px; color: #4a5568">Done — forget the addresses</a>
+          </div>
+        </section>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var I = {
+      home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', orders: 'M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zM4 7h16M9 11h6',
+      messages: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z', listings: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+      shipments: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', preorders: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+      sales: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01', shelves: 'M4 4h16M4 12h16M4 20h16M7 4v16M17 4v16', front: 'M3 4h18v16H3zM3 9h18M9 9v11',
+      requests: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM21 21l-5-5', reviews: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      invoices: 'M7 3h10v18l-3-2-2 2-2-2-3 2zM10 8h4M10 12h4', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'
+    };
+    var active = 'Requests';
+    var item = 'display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; ';
+    var mk = function (label, icon, badge) {
+      var on = label === active;
+      return { label: label, icon: I[icon], badge: badge || null, current: on ? 'page' : 'false', style: item + (on ? 'background: rgba(255,255,255,0.12); color: #ffffff; font-weight: 500' : 'color: #c3ccde') };
+    };
+    var g = 'display: flex; flex-direction: column; gap: 1px; ';
+    var nav = [
+      { style: g, items: [mk('Dashboard', 'home'), mk('Orders', 'orders', 10), mk('Messages', 'messages', 2), mk('Listings', 'listings'), mk('Shipments', 'shipments')] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Pre-orders', 'preorders'), mk('Sales', 'sales'), mk('Shelves', 'shelves'), mk('Front page', 'front'), mk('Requests', 'requests', 4), mk('Reviews', 'reviews', 2)] },
+      { style: g + 'padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.1)', items: [mk('Invoices', 'invoices'), mk('Settings', 'settings')] }
+    ];
+    var primary = 'display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 8px; background: #184485; color: #ffffff; font-size: 13.5px; font-weight: 500; text-decoration: none';
+    var base = 'background: #ffffff; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; ';
+    var ar = 'margin: 0; font-family: \'Noto Naskh Arabic\', serif; font-size: 20px; font-weight: 500; direction: rtl; text-align: left';
+    var en = 'margin: 0; font-size: 17px; font-weight: 600';
+    var reqs = [
+      { terms: 'sahih muslim arabic english', lang: 'en', titleStyle: en, count: '3 people', first: '12 Nov', left: 'forgotten in 70 days',
+        match: 'Now in stock: Ṣaḥīḥ Muslim (Arabic–English, 7 vols)', action: 'Tell all 3 it’s in', primary: primary, more: ['Reply to one'],
+        card: base + 'border: 1px solid #b9d3c2; box-shadow: inset 4px 0 0 #2f6b46',
+        people: [{ email: 'a.rahman@example.com', when: '12 Nov', note: '“Darussalam edition if possible”' }, { email: 'sumayyah.k@example.com', when: '20 Nov', note: '' }, { email: 'library@example.org', when: '1 Dec', note: '“We’d take two sets”' }] },
+      { terms: 'seerah for children', lang: 'en', titleStyle: en, count: '2 people', first: '18 Nov', left: 'forgotten in 76 days', match: false,
+        action: 'Start a pre-order', primary: primary, more: ['Add to the Madinah box', 'Reply'], card: base + 'border: 1px solid #e6e2d9',
+        people: [{ email: 'umm.yusuf@example.com', when: '18 Nov', note: '“For ages 6–9, English”' }, { email: 'bilal.m@example.com', when: '29 Nov', note: '' }] },
+      { terms: 'تفسير السعدي', lang: 'ar', titleStyle: ar, count: '1 person', first: '3 Sep', left: 'forgotten in 3 days', match: false,
+        action: 'Reply', primary: primary, more: ['Already on pre-order: Tafsīr al-Saʿdī'], card: base + 'border: 1px solid #e6d3a6; box-shadow: inset 4px 0 0 #d9a23a',
+        people: [{ email: 'h.ali@example.com', when: '3 Sep', note: '“Any edition”' }] }
+    ];
+    return { nav: nav, reqs: reqs };
+  }
+}
+</script>
+</body>
+</html>

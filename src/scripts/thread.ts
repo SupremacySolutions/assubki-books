@@ -332,6 +332,8 @@ if (root) {
     const target = ensureList();
     if (!target) return;
     if (target.querySelector(`[data-message-id="${message.id}"]`)) return;
+    // "No reply needed" belonged to the message before this one.
+    target.querySelector('[data-dismiss-last]')?.remove();
     const days = target.querySelectorAll<HTMLElement>('[data-day]');
     const lastDay = days.length ? days[days.length - 1].dataset.day : null;
     if (lastDay !== dayKey(message.created_at)) target.appendChild(divider(message.created_at));

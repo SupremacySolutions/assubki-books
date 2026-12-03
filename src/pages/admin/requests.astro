@@ -1,98 +1,137 @@
 ---
 import Admin from '../../layouts/Admin.astro';
-import { listRequests, KEEP_DAYS } from '../../lib/book-requests';
+import { KEEP_DAYS, listRequests, matchingListings } from '../../lib/book-requests';
+import { groupRequests } from '../../lib/request-groups';
+import { hasArabicScript } from '../../lib/arabic';
+import { listShipments } from '../../lib/shipments';
 
-/**
- * What customers asked the shop to find.
- *
- * A page of its own rather than a panel on the dashboard. `lib/dashboard.ts` is
- * built as one batched read behind a minute's cache - the comment there says so
- * in as many words - and putting a form that deletes rows inside it would make
- * the dashboard a mutation surface and add a write path to a page designed to
- * have none.
- */
-
-const requests = await listRequests();
-const when = (at: number) =>
-  new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const done = Astro.url.searchParams.get('done');
+const params = Astro.url.searchParams;
+const requests = await listRequests(-1);
+const groups = groupRequests(requests);
+const [matches, shipments] = await Promise.all([
+  matchingListings(groups.map((g) => g.key)),
+  groups.length ? listShipments() : Promise.resolve([]),
+]);
+const editable = shipments.filter((s) => s.status === 'draft' || s.status === 'open');
+const inStock = params.get('show') === 'stock';
+const cards = inStock ? groups.filter((g) => matches.has(g.key)) : groups;
+const now = Math.floor(Date.now() / 1000);
+const when = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {
+  day: 'numeric', month: 'short', timeZone: 'Europe/London',
+});
+const sent = Number(params.get('sent')) || 0;
+const failed = Number(params.get('failed')) || 0;
+const people = new Set(requests.map((r) => r.email.toLowerCase())).size;
 ---
 
-<Admin
-  title="Requests"
-  sub={requests.length === 0 ? 'nothing waiting' : `${requests.length} waiting`}
->
-  {
-    done && (
-      <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
-        Done with “{done}” - the address has been deleted.
-      </p>
-    )
-  }
+<Admin title="Requests">
+  {params.has('done') && <p role="status" class="mb-4 rounded-[var(--radius-panel)] bg-[#e2efe6] p-3 text-[#24563a]">Done with “{params.get('done')}”. The address has been deleted.</p>}
+  {params.has('forgotten') && <p role="status" class="mb-4 rounded-[var(--radius-panel)] bg-[#e2efe6] p-3 text-[#24563a]">Done. The addresses have been deleted.</p>}
+  {params.has('sent') && <p role="status" class:list={['mb-4 rounded-[var(--radius-panel)] p-3', failed ? 'bg-[#f6ecd2] text-[#6b4f0e]' : 'bg-[#e2efe6] text-[#24563a]']}>
+    {sent ? `Sent to ${sent} ${sent === 1 ? 'person' : 'people'}. Their addresses have been deleted.` : 'No emails were sent.'}
+    {failed > 0 && ` ${failed} could not be sent. You can try again.`}
+  </p>}
+  {params.has('e') && <p role="alert" class="mb-4 rounded-[var(--radius-panel)] bg-[#fbe4dd] p-3 text-[#9a1c12]">The matching book is no longer in stock.</p>}
 
-  <p class="mb-5 text-[14.5px] text-[var(--color-ink-soft)] max-w-2xl leading-relaxed">
-    Someone searched for these and the shop had nothing. Write back from here, then mark it done -
-    which deletes the address, because that is what the privacy page promises. Anything nobody
-    deals with is forgotten after {KEEP_DAYS} days.
-  </p>
+  <p class="mb-4 max-w-2xl text-sm text-[#626a79]">Books people asked you to find. Marking a request done deletes the email address. Untouched requests are forgotten after {KEEP_DAYS} days.</p>
 
-  {
-    requests.length === 0 ? (
-      <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
-        Nobody has asked for anything the shop does not have.
-      </p>
-    ) : (
-      <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
-        {requests.map((r) => (
-          <li class="flex flex-wrap items-start gap-x-4 gap-y-2 p-4">
-            <div class="min-w-0 flex-[1_1_14rem]">
-              <p class="text-[15px] font-medium">{r.terms}</p>
-              {r.note && (
-                <p class="mt-0.5 text-[13.5px] text-[var(--color-ink-soft)] break-words">{r.note}</p>
-              )}
-              <p class="mt-1 text-[13px] text-[var(--color-ink-faint)] flex flex-wrap gap-x-3">
-                {/* The subject is prefilled with what they asked for, because
-                    the owner writing this reply has the terms on screen and
-                    should not have to retype them. */}
-                <a
-                  href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(
-                    `About the book you asked for: ${r.terms}`,
-                  )}`}
-                  class="text-[var(--color-navy)] hover:underline underline-offset-2 break-all"
-                >
-                  {r.email}
-                </a>
-                <span>{when(r.at)}</span>
-              </p>
+  <nav class="mb-4 flex flex-wrap gap-2" aria-label="Show">
+    {[
+      { href: '/admin/requests', current: !inStock, label: `Waiting · ${people} ${people === 1 ? 'person' : 'people'} · ${groups.length} ${groups.length === 1 ? 'book' : 'books'}` },
+      { href: '/admin/requests?show=stock', current: inStock, label: `Now in stock ${matches.size}` },
+    ].map((tab) => (
+      <a href={tab.href} aria-current={tab.current ? 'page' : undefined} class:list={[
+        'inline-flex min-h-11 items-center rounded-full border px-4 text-sm',
+        tab.current ? 'border-[var(--color-navy)] bg-[var(--color-navy)] text-white' : 'border-[var(--color-rule)] bg-white text-[var(--color-navy)]',
+      ]}>{tab.label}</a>
+    ))}
+  </nav>
+
+  {cards.length === 0 ? (
+    <p class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-5 text-[#626a79]">
+      {inStock ? 'None of the requested books are in stock.' : 'Nobody has asked for anything the shop does not have.'}
+    </p>
+  ) : (
+    <div class="grid gap-3">
+      {cards.map((group) => {
+        const match = matches.get(group.key);
+        const count = new Set(group.rows.map((r) => r.email.toLowerCase())).size;
+        const days = Math.max(0, Math.ceil(KEEP_DAYS - (now - group.firstAt) / 86400));
+        const arabic = hasArabicScript(group.terms);
+        const nativeTitle = arabic ? (/[ٹڈڑںھہے]/u.test(group.terms) ? 'urdu' : 'arabic') : 'english';
+        return (
+          <section class:list={[
+            'rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] border-l-4 bg-white p-4 sm:p-5',
+            match ? 'border-l-[#2f6b46]' : 'border-l-[#d9a23a]',
+          ]}>
+            <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h2 dir="auto" lang={arabic ? (nativeTitle === 'urdu' ? 'ur' : 'ar') : undefined} class:list={[
+                  'w-fit max-w-full break-words text-xl font-semibold',
+                  arabic ? 'font-[family-name:var(--font-arabic)]' : 'font-[family-name:var(--font-display)]',
+                ]}>{group.terms}</h2>
+                <p class="text-sm text-[#626a79]">{count} {count === 1 ? 'person' : 'people'} · first asked {when(group.firstAt)} · forgotten in {days} {days === 1 ? 'day' : 'days'}</p>
+              </div>
+              {match
+                ? <a href={`/book/${match.slug}`} class="inline-flex min-h-11 items-center rounded-full bg-[#e2efe6] px-3 text-sm font-semibold text-[#24563a]">Now in stock: {match.title}</a>
+                : <span class="rounded-full bg-[#f6ecd2] px-3 py-1 text-xs font-semibold text-[#6b4f0e]">Waiting</span>}
             </div>
 
-            <div class="flex items-center gap-2 shrink-0">
-              {/* Straight into a new listing with the title filled in - the
-                  request becoming the thing it asked for. */}
-              <a
-                href={`/admin/books/new?title=${encodeURIComponent(r.terms)}`}
-                class="btn btn-ghost !py-1.5 !px-2.5 !text-[13px]"
-              >
-                Create a listing
-              </a>
-              {/* The simple confirm, not the rich dialog: the row's own words
-                  are on screen, so there is nothing for a dialog to name that
-                  the owner cannot already see. */}
-              <form
-                method="post"
-                action="/api/admin/requests/delete"
-                data-confirm="Done with this? The address is deleted."
-              >
-                <input type="hidden" name="id" value={r.id} />
-                <input type="hidden" name="terms" value={r.terms} />
-                <button type="submit" class="btn btn-ghost !py-1.5 !px-2.5 !text-[13px]">
-                  Done with this
-                </button>
+            <ul class="divide-y divide-[var(--color-rule-faint)] border-y border-[var(--color-rule-faint)]">
+              {group.rows.map((r) => (
+                <li class="flex flex-wrap items-center gap-x-4 text-sm">
+                  <a href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(`About the book you asked for: ${r.terms}`)}`} class="inline-flex min-h-11 items-center break-all text-[var(--color-navy)] underline">{r.email}</a>
+                  <span class="text-[#626a79]">{when(r.at)}</span>
+                  {r.note && <p dir="auto" class="basis-full break-words pb-2 text-[#626a79]">{r.note}</p>}
+                  <form method="post" action="/api/admin/requests/delete" class="ml-auto" data-confirm="Done with this request? Its address will be deleted.">
+                    <input type="hidden" name="id" value={r.id} />
+                    <input type="hidden" name="terms" value={r.terms} />
+                    <button class="min-h-11 text-sm text-[var(--color-navy)] underline">Done with this</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              {match ? (
+                <form method="post" action="/api/admin/requests/notify">
+                  <input type="hidden" name="key" value={group.key} />
+                  <input type="hidden" name="bookId" value={match.id} />
+                  <button class="btn btn-primary min-h-11">{count === 1 ? 'Tell them it’s in' : `Tell all ${count} it’s in`}</button>
+                </form>
+              ) : (
+                <form method="post" action="/api/admin/preorders/save">
+                  <input type="hidden" name="title" value={group.terms} />
+                  {arabic && <input type="hidden" name={nativeTitle === 'urdu' ? 'title_ur' : 'title_ar'} value={group.terms} />}
+                  <input type="hidden" name="status" value="draft" />
+                  <button class="btn btn-primary min-h-11">Start a pre-order</button>
+                </form>
+              )}
+              <a href={`/admin/books/new?title=${encodeURIComponent(group.terms)}`} class="btn btn-ghost min-h-11">Create a listing</a>
+              <form method="post" action="/api/admin/requests/notify" class="sm:ml-auto" data-confirm="Done with these requests? Their addresses will be deleted.">
+                <input type="hidden" name="key" value={group.key} />
+                <button name="action" value="forget" class="min-h-11 text-sm text-[#626a79] underline">Done · forget the addresses</button>
               </form>
             </div>
-          </li>
-        ))}
-      </ul>
-    )
-  }
+            {!match && (
+              <details>
+                <summary class="flex min-h-11 cursor-pointer items-center text-sm text-[var(--color-navy)] underline">Add to a shipment</summary>
+                {editable.length ? (
+                  <form method="post" class="flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="title" value={group.terms} />
+                    <input type="hidden" name="script" value={nativeTitle} />
+                    <label class="text-sm">Copies<input class="field mt-1 block min-h-11 w-24" type="number" name="incoming" min="1" max="999" value={Math.min(count, 999)} required /></label>
+                    <label class="text-sm">Price (£)<input class="field mt-1 block min-h-11 w-28" type="number" name="price" min="0.01" step="0.01" required /></label>
+                    <div class="flex flex-wrap gap-2">
+                      {editable.map((s) => <button formaction={`/api/admin/shipments/${s.id}/add`} class="btn btn-ghost min-h-11">Add to {s.title}</button>)}
+                    </div>
+                  </form>
+                ) : <a href="/admin/shipments/new" class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] underline">Create a draft shipment</a>}
+              </details>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  )}
 </Admin>

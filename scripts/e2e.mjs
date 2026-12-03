@@ -24,7 +24,8 @@ function* walk(dir) {
 }
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.split('=')[1];
-const wanted = (n) => !only || n.toLowerCase().includes(only.toLowerCase());
+// Several suites at once: --only=orders-list,portal-layout
+const wanted = (n) => !only || only.toLowerCase().split(',').some((part) => part && n.toLowerCase().includes(part));
 const money = (p) => `£${(p / 100).toFixed(2)}`;
 
 // ---------------------------------------------------------------------------
@@ -1399,6 +1400,11 @@ async function listings() {
     // An order already placed must go on reading correctly. A book cannot be
     // deleted while it holds copies, so these cannot be about a live promise.
     ['src/pages/api/admin/orders/', 'a placed order still names what was bought'],
+    ['src/pages/admin/orders/[ref].astro', 'reads the books of one placed order, which it still names'],
+    ['src/pages/admin/shipments/', 'shipment-scoped'],
+    // A pre-order becomes a shipment title: shipment-scoped, and the slug it
+    // numbers must not clash with one in the bin either.
+    ['src/lib/preorders.ts', 'only touches books to make or check a shipment title'],
   ];
   const STRINGS = /`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g;
   const unguarded = [];
@@ -1538,25 +1544,31 @@ async function listings() {
     'a price changed by hand is the price on the page at once');
 
   /*
-   * The portal's tab bar on a phone.
+   * The portal's map: a sidebar on a computer, a bottom bar on a phone.
    *
-   * Five tabs need about 540px and a phone gives the bar 350, and they used to
-   * sit in a plain row with nothing containing them: they spilled out and
-   * stretched the whole page, so the portal slid sideways and every page load
-   * started scrolled to the left with the open tab off the edge. This suite
-   * cannot measure layout, so it holds the structure that prevents it - the
-   * fix was verified in a phone-sized Chrome against the compiled build.
+   * Ten pages had outgrown a row of tabs, and half the portal sat behind a
+   * "More" menu. This suite cannot measure layout, so it holds the structure:
+   * one Portal nav holding every page in order, the open page marked, Health
+   * gone from the map (it lives in Settings now), and the phone's shortcut bar
+   * with the four pages used most plus More.
    */
   const shell = await html('/admin/preorders');
-  const strip = shell.match(/<div[^>]*data-portal-tabs[^>]*>/)?.[0] ?? '';
-  t.ok(/overflow-x-auto/.test(strip), 'the portal tabs scroll inside their own strip rather than widening the page');
-  t.ok(/<a[^>]*href="\/admin\/preorders"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/admin\/preorders"/.test(shell),
-    'the open tab is marked as the current page, which is what the bar scrolls to');
-  const stripEnd = shell.indexOf('</div>', shell.indexOf('data-portal-tabs'));
-  const more = shell.indexOf('name="portal-more"');
-  t.ok(more > stripEnd, '"More" sits outside the scrolling strip, where its menu cannot be clipped');
-  t.ok(/strip\.scrollLeft \+=/.test(shell) && shell.indexOf('strip.scrollLeft') > more,
-    'and the bar is scrolled to the open tab after the whole bar is built, not before "More" exists');
+  const portalNav = shell.match(/<nav[^>]*aria-label="Portal"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  const order = ['/admin', '/admin/orders', '/admin/messages', '/admin/books', '/admin/shipments',
+    '/admin/preorders', '/admin/sales', '/admin/shelves', '/admin/front-page', '/admin/requests',
+    '/admin/reviews', '/admin/invoices', '/admin/settings'];
+  const at = order.map((h) => portalNav.indexOf(`href="${h}"`));
+  t.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]),
+    'the sidebar lists every portal page, in the agreed order');
+  t.ok(!portalNav.includes('href="/admin/health"'), 'Health is no longer in the map - it lives in Settings');
+  t.ok(/<a[^>]*href="\/admin\/preorders"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/admin\/preorders"/.test(portalNav),
+    'the open page is marked as the current page');
+  const tabs = shell.match(/<nav[^>]*aria-label="Portal shortcuts"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  t.ok(['/admin', '/admin/orders', '/admin/messages', '/admin/books'].every((h) => tabs.includes(`href="${h}"`)) &&
+    /<details[^>]*data-menu/.test(tabs) && tabs.includes('href="/admin/preorders"'),
+    "the phone bar holds Home, Orders, Messages and Listings, with the rest under More");
+  t.ok(/data-search-open/.test(shell) && /<dialog[^>]*data-search-dialog/.test(shell),
+    'and every page has the search button and its dialog');
 
   const book = await makeBook();
   const page = await html(`/admin/books/${book.id}`);
@@ -2246,7 +2258,7 @@ async function ownerSettings() {
     'with an address beside it for anyone without Telegram');
 
   // --- the settings page itself ---------------------------------------------
-  const page = visibleText(await html('/admin/settings'));
+  const page = visibleText(await html('/admin/settings?s=payments'));
   t.ok(page.includes('How they pay') && page.includes('Where they collect'),
     'settings keeps how they pay apart from where they collect');
   t.ok(page.includes('Name for this one'),
@@ -3826,12 +3838,24 @@ async function integrity() {
   const dash = await html('/admin');
   const dashText = visibleText(dash);
   for (const panel of [
-    'To confirm', 'Awaiting payment', 'To post', 'Reservations', 'Taken per day', 'How it goes out',
-    'Selling best', 'Taken per shelf', 'Running low', 'Repeat customers', 'Average order',
+    'Needs you now', 'To confirm', 'Messages', 'To post', 'Awaiting payment', 'Reservations', 'Reviews',
+    'How the shop is doing', 'Visitors', 'Taken', 'Orders', 'Conversion', 'Average order',
+    'Returning customers', 'Selling best', 'Looked for, not found', 'Catalogue to tidy',
   ]) {
     t.ok(dashText.includes(panel), `the dashboard shows "${panel}"`);
   }
-  t.ok((await get('/admin?d=90')).status === 200, 'and covers 90 days as well as 30');
+  for (const gone of ['Welcome back', 'How it goes out', 'Taken per shelf', 'Requests waiting', 'Post to channel']) {
+    t.ok(!dashText.includes(gone), `and no longer shows "${gone}"`);
+  }
+  t.ok(/need you today|needs you today/.test(dashText), 'the heading says how many things need the owner');
+  t.ok(['/admin/books/new', '/admin/shipments', '/admin/sales/new'].every((h) => dash.includes(`href="${h}"`)),
+    'the quick actions are Add a listing, Receive a shipment and New sale');
+  t.ok(/data-need="confirm" data-state="(overdue|waiting|clear)"/.test(dash),
+    'each box carries its state, so the colour always has a word with it');
+  t.ok(!/NaN|Infinity/.test(dashText), 'and no figure reads NaN or Infinity');
+  t.ok(dashText.includes('No visitors counted yet'),
+    'with no analytics token the visitor figures say so rather than showing a zero');
+  for (const d of [7, 90]) t.ok((await get(`/admin?d=${d}`)).status === 200, `and covers ${d} days as well as 30`);
 
   // There is one dashboard. There were briefly two, both in the nav, both
   // called Dashboard - so the old address has to land on the real one.
@@ -3866,8 +3890,8 @@ async function integrity() {
     'without becoming a second dashboard');
   t.ok(visibleText(await html('/admin')).length > 0 && (await get('/admin')).status === 200,
     'and the dashboard still loads when the analytics API is not configured');
-  t.ok((adminNav.match(/label: 'Health'/g) ?? []).length === 1,
-    'the portal nav lists Health once');
+  t.ok((adminNav.match(/label: 'Health'/g) ?? []).length === 0 && adminNav.includes('/admin/settings?s=health'),
+    'Health is not in the portal nav; the status line links to it in Settings');
 
   /*
    * The bot, as Telegram sees it.
@@ -3921,23 +3945,14 @@ async function integrity() {
     'and nobody signed out can re-point the bot');
 
   /*
-   * Ten tabs had outgrown the bar, so five stay and the rest sit behind one
-   * disclosure. What matters is that nothing was lost on the way: every page
-   * in the portal is still reachable from every page in the portal.
+   * Every page in the portal is still reachable from every page in the portal.
    */
   const bar = await html('/admin/settings');
   for (const where of ['/admin', '/admin/orders', '/admin/books', '/admin/shipments',
                        '/admin/preorders', '/admin/shelves', '/admin/sales',
-                       '/admin/requests', '/admin/invoices', '/admin/health', '/admin/settings']) {
+                       '/admin/requests', '/admin/invoices', '/admin/settings']) {
     t.ok(bar.includes(`href="${where}"`), `the portal nav still reaches ${where}`);
   }
-  t.ok(bar.includes('<details'), 'with the overflow as a disclosure, which needs no scripting');
-  /* On a page inside the menu, the menu says so rather than saying "More"
-     over the top of where you actually are. */
-  t.ok(/<summary[^>]*>[\s\S]{0,120}Settings/.test(bar),
-    'and names the page you are on when it is one of the hidden ones');
-  t.ok(/<summary[^>]*>[\s\S]{0,120}More/.test(await html('/admin/orders')),
-    'but says More when you are not');
   /*
    * The traffic panel reads Cloudflare's zone analytics, which is a second
    * thing that can be absent - a token without the zone scope, or a plan that
@@ -4390,7 +4405,9 @@ async function integrity() {
   const existingEditor = await html(`/admin/books/${cx.id}`);
   t.ok(!/id="s-photos"[^>]*border-dashed/.test(existingEditor),
     'photos are never locked on an existing listing');
-  t.ok((existingEditor.match(/href="#s-/g) ?? []).length >= 6,
+  const sectionMenu = existingEditor.match(/<nav[^>]*aria-label="Sections of this listing"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  t.ok(['book', 'price', 'photos', 'description', 'shelves', 'channel', 'sold']
+    .every((id) => sectionMenu.includes(`href="#${id}"`)),
     'and an existing listing keeps its jump nav of same-page anchors');
 
   /*
@@ -5018,7 +5035,7 @@ async function messages() {
   t.ok(counters.customer === 0, 'and the customer is not told about their own message');
 
   const list = await html('/admin/orders');
-  t.ok(list.includes(order.ref) && /unread\s+message/.test(list), 'the orders list carries an unread badge');
+  t.ok(list.includes(order.ref) && /\b1 new message\b/.test(visibleText(list)), 'the order row shows its new message');
 
   // The dashboard is the page the owner opens every day, so it says so too -
   // and its tile goes straight to the newest conversation, not to a list.
@@ -5030,12 +5047,12 @@ async function messages() {
 
   // The inbox: every conversation in one place, waiting-on-you first.
   const inboxPage = await html('/admin/messages');
-  t.ok(inboxPage.includes(`/admin/orders/${order.ref}#thread`), 'the Messages inbox lists the conversation');
+  t.ok(inboxPage.includes(`open=${encodeURIComponent(order.ref)}#conversation`), 'the Messages inbox lists the conversation');
   t.ok(inboxPage.includes('second volume in stock'), 'with a preview of what they said');
-  t.ok(/href="\/admin\/messages"[^>]*>[^<]*Messages[\s\S]{0,400}?unread<\/span>/.test(inboxPage),
+  t.ok(/href="\/admin\/messages"[\s\S]{0,700}?Messages<\/span>[\s\S]{0,300}?unread<\/span>/.test(inboxPage),
     'and the Messages tab carries an unread badge');
   const found = await html(`/admin/messages?view=all&q=${encodeURIComponent(order.ref)}`);
-  t.ok(found.includes(`/admin/orders/${order.ref}#thread`), 'a conversation can be found by its reference');
+  t.ok(found.includes(`open=${encodeURIComponent(order.ref)}#conversation`), 'a conversation can be found by its reference');
 
   const portal = await html(`/admin/orders/${order.ref}`);
   t.ok(portal.includes('second volume in stock'), 'the owner reads it beside the books');
@@ -7144,11 +7161,10 @@ async function shipments() {
     'and has a product page of its own at last');
   created.books.push(spareBook);
 
-  // The owner's two queues.
-  const shopQueue = await html('/admin/orders');
+  const shopQueue = await html('/admin/orders?include=off');
   const resQueue = await html('/admin/orders?kind=reservations');
-  t.ok(!shopQueue.includes(first.ref), 'a reservation is not in the shop order queue');
-  t.ok(resQueue.includes(first.ref), 'it is in the reservations queue');
+  t.ok(!shopQueue.includes(first.ref), 'the orders list hides reservations when the switch is off');
+  t.ok(resQueue.includes(first.ref), 'the reservations link still shows it');
 
   /*
    * Orders first. `orders.shipment_id` is a plain reference with no delete
@@ -8027,8 +8043,8 @@ async function bulkEdits() {
   t.ok(page.includes('form="bulkForm"'), 'and the row checkboxes belong to it by association');
   // The toolbar cannot be inside the list: a nested form is discarded by the
   // browser and the row controls start posting the bulk action instead.
-  const listStart = page.indexOf('<ul');
-  t.ok(page.indexOf('id="bulkForm"') < listStart, 'with the form outside the list, never nested in it');
+  const listStart = page.search(/<ul[^>]*class="listing-grid\b/);
+  t.ok(listStart >= 0 && page.indexOf('id="bulkForm"') < listStart, 'with the form outside the list, never nested in it');
   t.ok(page.includes('id="bulkDelete"'), 'the toolbar offers Delete');
   t.ok(!/name="action" value="(publish|archive|stock-set|price-percent)"/.test(page),
     'and offers none of the ten actions that were taken out');
@@ -9129,7 +9145,7 @@ async function reviews() {
   await db(`UPDATE orders SET review_invited_at = NULL, review_invite_failures = 2 WHERE ref = '${bounced.ref}'`);
 
   let panel = visibleText(await html('/admin/reviews'));
-  t.ok(/Left to ask\s*[1-9]/.test(panel) && panel.includes('Send to the next'), 'the portal shows who is left to ask, with a button');
+  t.ok(/Left to ask\s*[1-9]/.test(panel) && panel.includes('Ask the next'), 'the portal shows who is left to ask, with a button');
   t.ok(/Could not reach\s*[1-9]/.test(panel), 'and counts customers who could not be reached');
 
   // Press until nobody is left (each press is one batch).
@@ -9156,6 +9172,52 @@ async function reviews() {
       line.includes(`How was your order? - ${ref}`) ||
       (line.includes('"text":"*How was your order') && line.includes(`ref=${ref}&`))).length;
   t.ok(past.every((po) => invites(po.ref) === 1), 'each past customer got exactly one message');
+}
+
+// ---------------------------------------------------------------------------
+async function portalSearch() {
+  const t = suite('34. Portal search');
+  const arabic = 'الأَدَبُ المُفْرَدُ';
+  const stem = `978${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+  const check = (10 - ([...stem].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10;
+  const isbn = `${stem}${check}`;
+  const book = await makeBook({ title_ar: arabic, isbn });
+  const o = await placeOrder(book.id, 'collection');
+  const search = async (q) => (await (await get(`/api/admin/search?q=${encodeURIComponent(q)}`)).json()).hits ?? [];
+
+  const byRef = await search(o.ref);
+  t.ok(byRef[0]?.kind === 'order' && byRef[0].href.endsWith(o.ref), 'an order is found first by its reference');
+  const byPhone = await search('900321');
+  t.ok(byPhone.some((h) => h.kind === 'order' && h.href.endsWith(o.ref)), 'and by the digits of the phone number');
+  const bare = await search('الادب المفرد');
+  t.ok(bare.some((h) => h.kind === 'book' && h.href === `/admin/books/${book.id}`),
+    'a listing is found by its Arabic title typed without vowel marks');
+  const byIsbn = await search(isbn);
+  t.ok(byIsbn.some((h) => h.kind === 'book' && h.href === `/admin/books/${book.id}`), 'and by its ISBN');
+  t.ok((await search('   ')).length === 0, 'an empty search finds nothing rather than everything');
+  t.ok(byRef.some((h) => h.kind === 'customer'), 'the customer behind an order is offered too');
+  const outsider = await fetch(`${SITE}/api/admin/search?q=${encodeURIComponent(o.ref)}`, { redirect: 'manual' });
+  t.ok(outsider.status !== 200, 'nobody signed out can search');
+}
+
+// ---------------------------------------------------------------------------
+async function visitCounting() {
+  const t = suite('37. Visitor counting');
+  const beacon = (headers) => fetch(`${SITE}/api/hit`, {
+    method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'text/plain', ...headers }, body: JSON.stringify({ k: 'view', p: '/' }),
+  });
+  t.ok((await beacon({})).status === 204, 'a beacon from nowhere is answered and not counted');
+  t.ok((await beacon({ 'Sec-Fetch-Site': 'same-origin', 'User-Agent': 'GPTBot/1.0' })).status === 204,
+    'a robot is answered the same way, and not counted');
+  t.ok((await fetch(`${SITE}/api/hit`, { method: 'POST', headers: { ...ORIGIN, 'Content-Type': 'text/plain' }, body: 'not json' })).status === 204,
+    'a malformed beacon is shrugged off rather than an error');
+  const book = await makeBook();
+  const slug = (await one(`SELECT slug FROM books WHERE id = ${book.id}`)).slug;
+  t.ok((await html(`/book/${slug}`)).includes(`data-hit-book="${book.id}"`), 'a book page marks itself so its views can be counted');
+  t.ok(/count visits to the shop anonymously, without cookies/.test(visibleText(await html('/privacy'))),
+    'and the privacy page says exactly what is counted');
+  const portal = await html('/admin');
+  t.ok(portal.includes('No visitors counted yet'), 'the dashboard copes with no figures yet');
 }
 
 const SUITES = [
@@ -9188,8 +9250,16 @@ const SUITES = [
   ['invoices', invoices, true],
   ['push', pushNotifications, true],
   ['reviews', reviews, true],
+  ['search', portalSearch, true],
+  ['visits', visitCounting, true],
   ['integrity', integrity, true],
 ];
+
+/* Suites kept in their own files (scripts/e2e-suites/*.mjs), added after the rest. */
+for (const file of readdirSync(new URL('./e2e-suites/', import.meta.url)).filter((f) => f.endsWith('.mjs')).sort()) {
+  const mod = await import(`./e2e-suites/${file}`);
+  SUITES.push([mod.name, mod.default, mod.needsAuth ?? true]);
+}
 
 if (!SUITES.some(([name]) => wanted(name))) throw new Error(`Unknown suite selector: ${only}`);
 

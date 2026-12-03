@@ -54,6 +54,7 @@ export interface Preorder {
   created_at: number;
   updated_at: number;
   closed_at: number | null;
+  shipment_title_id: number | null;
 }
 
 /** A pre-order with the totals the owner sizes the order by. */
@@ -62,6 +63,7 @@ export interface PreorderWithDemand extends Preorder {
   people: number;
   /** Copies they asked for between them - the number that matters. */
   copies: number;
+  weekly_copies: number;
 }
 
 export interface Interest {
@@ -87,9 +89,13 @@ const PER_EMAIL = 30;
 /** How long names are kept once a pre-order closes. Stated on the privacy page. */
 export const KEEP_DAYS_AFTER_CLOSE = 90;
 
+const WEEKLY_COPIES = `(SELECT COALESCE(SUM(i.copies), 0) FROM preorder_interest i
+                      WHERE i.preorder_id = p.id AND i.at >= unixepoch() - 7 * 86400)`;
+
 const DEMAND = `
   (SELECT COUNT(*) FROM preorder_interest i WHERE i.preorder_id = p.id) AS people,
-  (SELECT COALESCE(SUM(i.copies), 0) FROM preorder_interest i WHERE i.preorder_id = p.id) AS copies`;
+  (SELECT COALESCE(SUM(i.copies), 0) FROM preorder_interest i WHERE i.preorder_id = p.id) AS copies,
+  ${WEEKLY_COPIES} AS weekly_copies`;
 
 /** Every pre-order, open first, for the portal. */
 export async function listPreorders(): Promise<PreorderWithDemand[]> {
@@ -398,10 +404,20 @@ export async function prunePreorderInterest(
 ): Promise<number> {
   const done = await db
     .prepare(
+      /*
+       * A pre-order added to a shipment is closed at once, but its list is
+       * still needed to say the book has arrived: those names are kept while
+       * the title is on a shipment that has not come in, and their ninety
+       * days run from the arrival email instead.
+       */
       `DELETE FROM preorder_interest WHERE preorder_id IN (
-         SELECT id FROM preorders
-          WHERE status = 'closed' AND closed_at IS NOT NULL
-            AND closed_at < unixepoch() - ?1 * 86400)`,
+         SELECT p.id FROM preorders p
+          WHERE p.status = 'closed' AND p.closed_at IS NOT NULL
+            AND COALESCE(p.arrival_mailed_at, p.closed_at) < unixepoch() - ?1 * 86400
+            AND NOT (p.shipment_title_id IS NOT NULL AND p.arrival_mailed_at IS NULL
+                     AND EXISTS (SELECT 1 FROM books b JOIN shipments s ON s.id = b.shipment_id
+                                  WHERE b.id = p.shipment_title_id AND b.deleted_at IS NULL
+                                    AND s.status IN ('draft', 'open'))))`,
     )
     .bind(days)
     .run();
@@ -627,4 +643,49 @@ export async function unpostPreorder(messageId: number, albumIds: string | null 
     /* A damaged list still takes the captioned message down. */
   }
   return deleteChannelPost(ids);
+}
+
+export async function weeklyChange(preorderId: number): Promise<number> {
+  const row = await env.DB.prepare(`SELECT ${WEEKLY_COPIES} AS copies FROM preorders p WHERE p.id = ?`)
+    .bind(preorderId).first<{ copies: number }>();
+  return row?.copies ?? 0;
+}
+
+/** Use the current demand and close registration in the same D1 transaction. */
+export async function linkToShipment(preorderId: number, shipmentId: number): Promise<{ titleId: number } | null> {
+  const db = env.DB;
+  const prefix = `sh${shipmentId}-`;
+  const [inserted] = await db.batch<{ id: number }>([
+    db.prepare(
+      `INSERT INTO books (slug, title, title_ar, title_ur, author, publisher, volumes, isbn,
+                          description_html, price_pence, stock, reserved, status, incoming,
+                          reserved_incoming, incoming_vague, incoming_month, shipment_id, shipment_sort)
+       SELECT ?3 || (SELECT COALESCE(MAX(CAST(SUBSTR(slug, LENGTH(?3) + 1) AS INTEGER)), 0) + 1
+                       FROM books WHERE slug LIKE ?3 || '%'),
+              p.title, p.title_ar, p.title_ur, p.author, p.publisher, p.volumes, p.isbn,
+              p.description_html, COALESCE(p.price_pence, 0), 0, 0, 'draft', demand.copies, 0,
+              CASE WHEN s.incoming_month IS NOT NULL THEN s.incoming_vague END, s.incoming_month, s.id,
+              (SELECT COALESCE(MAX(shipment_sort), 0) + 1 FROM books WHERE shipment_id = s.id)
+         FROM preorders p
+         JOIN shipments s ON s.id = ?2 AND s.status = 'draft'
+         JOIN (SELECT SUM(copies) AS copies FROM preorder_interest WHERE preorder_id = ?1) demand
+        WHERE p.id = ?1 AND p.status != 'draft' AND p.shipment_title_id IS NULL AND demand.copies > 0
+        RETURNING id`,
+    ).bind(preorderId, shipmentId, prefix),
+    db.prepare(
+      `UPDATE preorders SET shipment_title_id = last_insert_rowid(),
+              status = 'closed', closed_at = COALESCE(closed_at, unixepoch()), updated_at = unixepoch()
+        WHERE id = ? AND changes() = 1`,
+    ).bind(preorderId),
+  ]);
+  const id = inserted.results[0]?.id;
+  return id ? { titleId: id } : null;
+}
+
+export async function closePreorder(id: number): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `UPDATE preorders SET status = 'closed', closed_at = unixepoch(), updated_at = unixepoch()
+      WHERE id = ? AND status = 'open'`,
+  ).bind(id).run();
+  return Boolean(result.meta.changes);
 }

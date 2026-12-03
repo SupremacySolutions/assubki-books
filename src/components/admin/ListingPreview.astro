@@ -1,0 +1,72 @@
+---
+import BookCard from '../BookCard.astro';
+import { bookBySlug, type BookRow, type Category } from '../../lib/db';
+import type { AdminBookDetail } from '../../lib/admin-db';
+import { readiness, readyCount } from '../../lib/listing-ready';
+
+interface Props {
+  book: AdminBookDetail;
+  shelves: Category[];
+}
+
+const { book, shelves } = Astro.props;
+const shop = await bookBySlug(book.slug);
+const cover = book.images[0]?.image_key ?? null;
+const shelfMarks = shelves
+  .filter((shelf) => book.categoryIds.includes(shelf.id))
+  .map((shelf) => [shelf.slug, shelf.path, shelf.name].join('\u001f')).join('\u001e');
+const card: BookRow = {
+  ...book,
+  shipment_id: null,
+  listing_multibuy: null,
+  listing_price_pence: null,
+  reservable: Math.max(0, book.incoming - book.reserved_incoming),
+  sale_percent: shop?.sale_percent ?? null,
+  width: null,
+  height: null,
+  cat_marks: shelfMarks,
+  cat_slugs: null,
+  rating_avg: null,
+  rating_count: 0,
+  image_key: cover,
+  available: shop?.available ?? book.available,
+};
+const checks = readiness({ ...book, image_key: cover, subject_count: book.categoryIds.length });
+const items = [
+  { key: 'photo', label: 'Cover photo' },
+  { key: 'price', label: 'Price and stock' },
+  { key: 'shelf', label: 'On a shelf' },
+  { key: 'posted', label: 'Announced' },
+  { key: 'text', label: 'Description' },
+] as const;
+---
+
+<aside class="listing-preview grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 items-start min-w-0" aria-label="Shop preview and readiness">
+  <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4 min-w-0">
+    <h2 class="mb-3 font-semibold">In the shop</h2>
+    <div data-listing-preview data-off={card.sale_percent ?? 0} data-choices={Boolean(card.choice_name && card.choice_count)}
+      data-stock={card.stock} data-reserved={card.reserved} data-available={card.available}
+      class="max-w-[12rem] mx-auto">
+      <BookCard book={card} />
+      <p data-preview-stock class="mt-1 text-[13px] text-[#626a79]">{card.available > 0 ? `${card.available} left` : 'Out of stock'}</p>
+    </div>
+  </div>
+  <div class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] p-4" data-listing-readiness>
+    <h2 class="font-semibold">Ready to sell? <span data-ready-count>{readyCount(checks)} of 5</span></h2>
+    <ul class="mt-2 grid gap-2">
+      {items.map(({ key, label }) => (
+        <li data-ready-check={key} data-state={checks[key] ? 'ok' : 'missing'} class="flex items-center gap-2 text-[13px] text-[#626a79]">
+          <span aria-hidden="true" class="ready-mark"></span>
+          <span>{label}<span data-ready-label>{checks[key] ? '' : ' missing'}</span></span>
+        </li>
+      ))}
+    </ul>
+  </div>
+</aside>
+
+<style>
+  .ready-mark { font-weight: 600; }
+  [data-state='ok'] .ready-mark::before { content: '✓'; color: #24563a; }
+  [data-state='missing'] .ready-mark::before { content: '×'; color: #9a1c12; }
+  [data-state='missing'] [data-ready-label] { color: #9a1c12; }
+</style>

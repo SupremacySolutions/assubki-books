@@ -49,7 +49,7 @@ export interface Dashboard {
   posted: number;
   cash: number;
   transfer: number;
-  bestSellers: { title: string; qty: number }[];
+  bestSellers: { bookId: number | null; title: string; qty: number; left: number | null }[];
   lowStock: { title: string; slug: string; left: number }[];
   byShelf: { name: string; pence: number }[];
   /**
@@ -84,11 +84,35 @@ export interface Dashboard {
     orders: number;
     newest: { ref: string; name: string } | null;
   };
+  /** The oldest item in each queue, for the dashboard's boxes to name. */
+  oldest: {
+    confirm: OldestItem | null;
+    payment: OldestItem | null;
+    post: OldestItem | null;
+  };
+  /** Hours left on the soonest hold still running, or null when none is. */
+  soonestHoldHours: number | null;
+  /** Age in hours of the longest-waiting unread conversation. */
+  oldestUnreadHours: number | null;
+  /** Reviews waiting to be published, and how long the oldest has waited. */
+  reviewsWaiting: number;
+  oldestReviewHours: number | null;
+  /** Orders in the period before this one, for the change beside Orders. */
+  previousOrders: number;
+  /** Live listings with nothing left to sell, for "viewed often, out of stock". */
+  outOfStockLive: { id: number; title: string }[];
   /** The catalogue worklist - listings missing something. */
   backlog: {
     noImage: number; thinImage: number; noDescription: number; noCategory: number;
     unposted: number; repost: number; outOfStock: number; lowStock: number;
   };
+}
+
+export interface OldestItem {
+  ref: string;
+  name: string;
+  pence: number;
+  ageHours: number;
 }
 
 /** Paid, sent, or done - an order whose money is real. */
@@ -157,7 +181,8 @@ async function read(days: number): Promise<Dashboard> {
   const previousFrom = from - days * DAY;
   const offset = londonOffsetSeconds();
 
-  const [waiting, reserved, money, daily, splits, best, low, repeat, shelves, work, misses, requests, unread] =
+  const [waiting, reserved, money, daily, splits, best, low, repeat, shelves, work, misses, requests, unread,
+    oldestRows, reviewRow, soldOut] =
     await env.DB.batch([
     /*
      * Everything the owner might need to act on, counted in one pass.
@@ -198,7 +223,8 @@ async function read(days: number): Promise<Dashboard> {
       `SELECT
          SUM(CASE WHEN t > ?1 THEN pence ELSE 0 END) AS now,
          SUM(CASE WHEN t <= ?1 THEN pence ELSE 0 END) AS before,
-         COUNT(DISTINCT CASE WHEN t > ?1 THEN checkout END) AS orders
+         COUNT(DISTINCT CASE WHEN t > ?1 THEN checkout END) AS orders,
+         COUNT(DISTINCT CASE WHEN t <= ?1 THEN checkout END) AS ordersBefore
        FROM (SELECT ${TAKEN_AT()} AS t, COALESCE(total_pence, subtotal_pence) AS pence,
                     ${CHECKOUT()} AS checkout
                FROM orders WHERE status IN ${EARNED})
@@ -230,7 +256,8 @@ async function read(days: number): Promise<Dashboard> {
      * renamed between two sales was two rows, each looking half as popular.
      */
     env.DB.prepare(
-      `SELECT COALESCE(MAX(b.title), MAX(oi.title_snapshot)) AS title, SUM(oi.qty) AS qty
+      `SELECT MAX(b.id) AS book_id, COALESCE(MAX(b.title), MAX(oi.title_snapshot)) AS title, SUM(oi.qty) AS qty,
+              MAX(b.stock - b.reserved) AS left_
          FROM order_items oi
          JOIN orders o ON o.id = oi.order_id
          LEFT JOIN books b ON b.id = oi.book_id AND b.deleted_at IS NULL
@@ -338,9 +365,48 @@ async function read(days: number): Promise<Dashboard> {
      * tile opens whoever wrote last.
      */
     env.DB.prepare(
-      `SELECT ref, customer_name AS name, unread_for_owner AS n
+      `SELECT ref, customer_name AS name, unread_for_owner AS n, last_message_at AS at
          FROM orders WHERE unread_for_owner > 0
         ORDER BY last_message_at DESC, id DESC`,
+    ),
+    /*
+     * The oldest item in each of the three shop queues, so a box can name who
+     * has waited longest rather than only how many are waiting. A lapsed hold
+     * sorts first: it is the one that is already late. Shop orders only, like
+     * the counts above.
+     */
+    env.DB.prepare(
+      `SELECT * FROM (
+         SELECT 'confirm' AS q, ref, customer_name AS name, COALESCE(total_pence, subtotal_pence) AS pence,
+                created_at AS since, expires_at, lapsed_at
+           FROM orders WHERE shipment_id IS NULL AND status = 'requested'
+          ORDER BY (lapsed_at IS NULL), created_at LIMIT 1)
+       UNION ALL SELECT * FROM (
+         SELECT 'payment', ref, customer_name, COALESCE(total_pence, subtotal_pence),
+                COALESCE(confirmed_at, updated_at, created_at), NULL, NULL
+           FROM orders WHERE shipment_id IS NULL AND status = 'awaiting_payment'
+          ORDER BY COALESCE(confirmed_at, updated_at, created_at) LIMIT 1)
+       UNION ALL SELECT * FROM (
+         SELECT 'post', ref, customer_name, COALESCE(total_pence, subtotal_pence),
+                COALESCE(paid_at, updated_at, created_at), NULL, NULL
+           FROM orders WHERE shipment_id IS NULL AND status = 'paid' AND fulfilment <> 'collection'
+          ORDER BY COALESCE(paid_at, updated_at, created_at) LIMIT 1)
+       UNION ALL SELECT 'hold', NULL, NULL, NULL, MIN(expires_at), NULL, NULL
+           FROM orders WHERE shipment_id IS NULL AND status = 'requested'
+            AND lapsed_at IS NULL AND expires_at > unixepoch()`,
+    ),
+    /* Same rule as the Reviews page: book stars given with an order review are decided with it. */
+    env.DB.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM shop_reviews WHERE status = 'pending') +
+         (SELECT COUNT(*) FROM reviews r WHERE r.status = 'pending'
+            AND NOT EXISTS (SELECT 1 FROM shop_reviews s WHERE s.order_id = r.order_id)) AS n,
+         NULLIF(MIN(COALESCE((SELECT MIN(created_at) FROM shop_reviews WHERE status = 'pending'), 9e18),
+                    COALESCE((SELECT MIN(created_at) FROM reviews WHERE status = 'pending'), 9e18)), 9e18) AS oldest`,
+    ),
+    env.DB.prepare(
+      `SELECT id, title FROM books WHERE ${LIVE_NOT_DELETED()} AND (stock - reserved) <= 0
+        ORDER BY updated_at DESC LIMIT 60`,
     ),
   ]);
 
@@ -398,7 +464,50 @@ async function read(days: number): Promise<Dashboard> {
     transfer: Number(s.transferred ?? 0),
     bestSellers: best.results.map((r) => {
       const row = r as Record<string, unknown>;
-      return { title: String(row.title), qty: Number(row.qty) };
+      return {
+        bookId: row.book_id === null || row.book_id === undefined ? null : Number(row.book_id),
+        title: String(row.title),
+        qty: Number(row.qty),
+        left: row.left_ === null || row.left_ === undefined ? null : Number(row.left_),
+      };
+    }),
+    ...(() => {
+      const rows = oldestRows.results as Record<string, unknown>[];
+      const pick = (q: string): OldestItem | null => {
+        const row = rows.find((r) => r.q === q && r.ref);
+        if (!row) return null;
+        return {
+          ref: String(row.ref),
+          name: String(row.name),
+          pence: Number(row.pence ?? 0),
+          ageHours: Math.max(0, Math.floor((now - Number(row.since ?? now)) / 3600)),
+        };
+      };
+      const hold = rows.find((r) => r.q === 'hold');
+      const soonest = hold?.since ? Number(hold.since) : null;
+      return {
+        oldest: { confirm: pick('confirm'), payment: pick('payment'), post: pick('post') },
+        soonestHoldHours: soonest ? Math.max(0, Math.round((soonest - now) / 3600)) : null,
+      };
+    })(),
+    ...(() => {
+      const rows = unread.results as { at: number | null }[];
+      const times = rows.map((r) => Number(r.at)).filter((t) => t > 0);
+      return { oldestUnreadHours: times.length ? Math.floor((now - Math.min(...times)) / 3600) : null };
+    })(),
+    ...(() => {
+      const r = (reviewRow.results[0] ?? {}) as Record<string, number | null>;
+      const n = Number(r.n ?? 0);
+      const oldest = Number(r.oldest ?? 0);
+      return {
+        reviewsWaiting: n,
+        oldestReviewHours: n > 0 && oldest > 0 && oldest < 9e17 ? Math.floor((now - oldest) / 3600) : null,
+      };
+    })(),
+    previousOrders: Number(m.ordersBefore ?? 0),
+    outOfStockLive: soldOut.results.map((r) => {
+      const row = r as Record<string, unknown>;
+      return { id: Number(row.id), title: String(row.title) };
     }),
     lowStock: low.results.map((r) => {
       const row = r as Record<string, unknown>;

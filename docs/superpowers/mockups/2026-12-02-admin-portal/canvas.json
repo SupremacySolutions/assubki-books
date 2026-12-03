@@ -1,0 +1,319 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-02T12:00:00Z"
+ },
+ "title": "Assubki Books — Admin dashboard redesign",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "dashboard",
+   "name": "Dashboard"
+  },
+  {
+   "id": "pages",
+   "name": "Other pages"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2180,
+   "title": "Desktop — Dashboard",
+   "expand": "fill",
+   "page": "dashboard"
+  },
+  "Mobile.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 390,
+   "h": 3480,
+   "title": "Phone — Dashboard",
+   "page": "dashboard"
+  },
+  "SignIn.dc.html": {
+   "x": 2500,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone — Owner sign-in",
+   "page": "dashboard"
+  },
+  "Notifications.dc.html": {
+   "x": 2970,
+   "y": 0,
+   "w": 390,
+   "h": 1500,
+   "title": "Phone — Notification settings",
+   "page": "dashboard"
+  },
+  "LockScreen.dc.html": {
+   "x": 3440,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone — What arrives",
+   "page": "dashboard"
+  },
+  "PgOrders.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1080,
+   "title": "Orders",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgOrder.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1280,
+   "title": "One order",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgMessages.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Messages",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgListings.dc.html": {
+   "x": 0,
+   "y": 1700,
+   "w": 1440,
+   "h": 1160,
+   "title": "Listings",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgListingEdit.dc.html": {
+   "x": 1520,
+   "y": 1700,
+   "w": 1440,
+   "h": 1640,
+   "title": "Edit a listing",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgShipments.dc.html": {
+   "x": 3040,
+   "y": 1700,
+   "w": 1440,
+   "h": 1000,
+   "title": "Shipments",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgSettings.dc.html": {
+   "x": 0,
+   "y": 3800,
+   "w": 1440,
+   "h": 1320,
+   "title": "Settings (with Health inside)",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgOrdersPhone.dc.html": {
+   "x": 1520,
+   "y": 3800,
+   "w": 390,
+   "h": 1300,
+   "title": "Phone — Orders",
+   "page": "pages"
+  },
+  "PgOrderPhone.dc.html": {
+   "x": 1990,
+   "y": 3800,
+   "w": 390,
+   "h": 1900,
+   "title": "Phone — One order",
+   "page": "pages"
+  },
+  "PgPreorders.dc.html": {
+   "x": 0,
+   "y": 5900,
+   "w": 1440,
+   "h": 1100,
+   "title": "Pre-orders",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgSales.dc.html": {
+   "x": 1520,
+   "y": 5900,
+   "w": 1440,
+   "h": 1100,
+   "title": "Sales",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgShelves.dc.html": {
+   "x": 3040,
+   "y": 5900,
+   "w": 1440,
+   "h": 1100,
+   "title": "Shelves",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgFrontPage.dc.html": {
+   "x": 0,
+   "y": 7200,
+   "w": 1440,
+   "h": 1100,
+   "title": "Front page",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgRequests.dc.html": {
+   "x": 1520,
+   "y": 7200,
+   "w": 1440,
+   "h": 1000,
+   "title": "Requests",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgReviews.dc.html": {
+   "x": 3040,
+   "y": 7200,
+   "w": 1440,
+   "h": 1200,
+   "title": "Reviews",
+   "expand": "fill",
+   "page": "pages"
+  },
+  "PgInvoices.dc.html": {
+   "x": 0,
+   "y": 8600,
+   "w": 1440,
+   "h": 1000,
+   "title": "Invoices",
+   "expand": "fill",
+   "page": "pages"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Mobile.dc.html",
+  "SignIn.dc.html",
+  "Notifications.dc.html",
+  "LockScreen.dc.html",
+  "PgOrders.dc.html",
+  "PgOrder.dc.html",
+  "PgMessages.dc.html",
+  "PgListings.dc.html",
+  "PgListingEdit.dc.html",
+  "PgShipments.dc.html",
+  "PgSettings.dc.html",
+  "PgOrdersPhone.dc.html",
+  "PgOrderPhone.dc.html",
+  "PgPreorders.dc.html",
+  "PgSales.dc.html",
+  "PgShelves.dc.html",
+  "PgFrontPage.dc.html",
+  "PgRequests.dc.html",
+  "PgReviews.dc.html",
+  "PgInvoices.dc.html"
+ ],
+ "notes": {
+  "title": {
+   "x": 0,
+   "y": -300,
+   "text": "Admin dashboard — redesign (sample figures)",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "dashboard"
+  },
+  "title2": {
+   "x": 2500,
+   "y": -300,
+   "text": "Owner sign-in and phone notifications",
+   "kind": "title1",
+   "maxW": 1330,
+   "page": "dashboard"
+  },
+  "changes": {
+   "x": 1990,
+   "y": 0,
+   "w": 420,
+   "size": "s",
+   "fill": "teal",
+   "page": "dashboard",
+   "text": "WHAT CHANGED (v3)\n\nNeeds you now: six status boxes replace the 'Next up' list. Red = overdue (a hold ran out, a reply past due). Amber = waiting on you. Green = nothing to do. Each box names the oldest item and opens straight to it.\n\nRed banners only when customers are affected right now and you can fix it (emails failing, customers not told). Setup gaps and the old database warning move to Settings › Connections and health; the sidebar status line turns red when something needs a look.\n\n'Post to channel' removed: it announces a listing on Telegram, which already happens from 'Save and post' on the listing. Never-announced and repost stay as tidy chips.\n\nSidebar: simple line icons, no group headings, counts in plain numbers, one Search (⌘K) and 'View the shop' on every page.\n\nKept from v1: visitors, conversion, sources, Google, path to an order, selling best, looked for not found, catalogue to tidy."
+  },
+  "ptitle": {
+   "x": 0,
+   "y": -300,
+   "text": "The other portal pages — ideas (sample figures)",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "pages"
+  },
+  "n-row1": {
+   "x": 4560,
+   "y": 0,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "ORDERS · ONE ORDER · MESSAGES\n\nOrders: the two halves (shop orders / reservations) and eight tabs become one list with status chips in the dashboard colours, a search, and tick-boxes to mark several posted at once.\n\nOne order: a progress line across the top and ONE big 'next step' card, so the right button is always obvious. Customer, contact and the conversation sit beside it. Rare jobs (add or take off books, cancel, delete) move under 'Change this order'.\n\nMessages: list and conversation side by side, with saved replies one tap away and the order summary on the right — no page hop to answer."
+  },
+  "n-row2": {
+   "x": 4560,
+   "y": 1700,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "LISTINGS · EDIT A LISTING · SHIPMENTS\n\nListings: fourteen filter buttons become 'Show' (on sale, drafts, archived, bin) plus one 'Needs work' menu. Rows show the cover, price, stock you can change in place, and four small checks (photo, description, shelf, announced).\n\nEdit a listing: the 4,000-line form gets a section menu on the left, a live preview of the shop card on the right, a 'ready to go live' checklist, and a save bar that stays at the bottom. Choices, editions and volume sets fold under 'How it is sold' until needed.\n\nShipments: each box shows where it is — draft, open for reservations, on its way, arrived — with the one action that stage needs."
+  },
+  "n-row3": {
+   "x": 2460,
+   "y": 3800,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "SETTINGS · PHONE\n\nSettings: one long page becomes sections with a menu: Shop, Payments, Messages, Notifications, Sign-in and devices, Connections. Health moves in as 'Connections and health', so problems and the fix live together.\n\nPhone orders: big status chips you can swipe through, each row with its one action.\n\nPhone order: the next step pinned at the bottom of the screen, within thumb reach."
+  },
+  "n-row4": {
+   "x": 4560,
+   "y": 5900,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "PRE-ORDERS · SALES · SHELVES\n\nPre-orders: copies wanted stays the big number, now with this week's change and who registered, side by side. 'Add to a shipment' carries the names across, so they are told when the box lands.\n\nSales: the live sale shows whether it is working: copies sold and takings during the sale against the weeks before, and what was given away. Sales can have an end date.\n\nShelves: each shelf shows books on sale, out of stock and sold in 30 days. 'Taken per shelf' from the old dashboard lives here now. Empty shelves are flagged."
+  },
+  "n-row5": {
+   "x": 4560,
+   "y": 7200,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "FRONT PAGE · REQUESTS · REVIEWS\n\nFront page: each row says what it shows today (and if it is hiding itself because it is empty), with a small preview of the page beside the list.\n\nRequests: the same book asked for by several people is one row. When a listing now matches, it says so and 'Tell them it's in' writes to everyone at once. Days until the request is forgotten are shown.\n\nReviews: waiting ones first with Publish, Reply and Hide on the card. Average rating and how many past customers are left to ask sit above, in one strip."
+  },
+  "n-row6": {
+   "x": 1520,
+   "y": 8600,
+   "w": 400,
+   "size": "s",
+   "fill": "teal",
+   "page": "pages",
+   "text": "INVOICES\n\nThe month's paid, owed and postage, each against last month. 'Still owed' lists who and for how long, with a reminder button. The full list and the spreadsheet download stay as they are."
+  }
+ },
+ "designSystems": []
+}

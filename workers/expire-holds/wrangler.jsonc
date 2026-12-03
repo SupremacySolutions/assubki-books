@@ -51,7 +51,13 @@
     "ORDER_FROM": "As-Subki Orders <orders@assubkibooks.co.uk>",
     "OWNER_EMAIL": "subkibooks@gmail.com",
     "TELEGRAM_BOT_USERNAME": "AsSubkiBooksBot",
-    "TELEGRAM_CHANNEL_ID": "-1003018950072"
+    "TELEGRAM_CHANNEL_ID": "-1003018950072",
+    // The owner's phone notifications (src/lib/owner-sweep.ts): held ones,
+    // holds about to run out, problems and the morning summary. The same key
+    // pair as the site's (wrangler.jsonc); the private half is a secret here
+    // too: npx wrangler secret put VAPID_PRIVATE_KEY -c workers/expire-holds/wrangler.jsonc
+    "VAPID_PUBLIC_KEY": "BJh3mbbl3AoEddErtTV2QR7zOfzDREuKxOfvmxVsrkTmAFl28pSP-JPikQs7HaBT6s8LTIjZOolBR0mxg-wqLqE",
+    "VAPID_SUBJECT": "https://assubkibooks.co.uk"
   },
 
   // Every 15 minutes. A book whose hold has lapsed should return to the shelf

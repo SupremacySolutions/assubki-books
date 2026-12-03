@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { queueArrivalMail } from './preorder-mail';
 
 export interface Arrival {
   filled: number;
@@ -211,6 +212,13 @@ export async function receiveDelivery(input: {
     throw new ReceiptConflict(
       'This delivery changed. Reload the page and check the received quantities.',
     );
+  /*
+   * Pre-order lists whose book came in with this delivery. A failure here must
+   * not undo a receipt that is already recorded, so it is logged and left.
+   */
+  await queueArrivalMail(db, lines.filter((l) => l.qty > 0).map((l) => l.bookId)).catch((err) =>
+    console.error('pre-order arrival mail', err),
+  );
   const { results } = await db
     .prepare(
       `SELECT oi.order_id,SUM(a.qty) AS filled FROM delivery_allocations a
