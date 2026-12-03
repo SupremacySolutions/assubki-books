@@ -324,6 +324,22 @@ const primaryAction = answeringCancel
     : primaryStep
       ? { label: primaryStep.label, form: `step-${primaryStep.action}` }
       : undefined;
+/*
+ * Asked before any step that tells the customer something or moves stock -
+ * one mistaken tap on "Payment received" told a customer their money had
+ * arrived and took their book off the shelf. Cancelling has its own wording.
+ */
+const stepConfirm = (step: { action: string; label: string }) => {
+  if (step.action === 'cancelled') return undefined;
+  const takesPayment = order.status === 'awaiting_payment' && (step.action === 'paid' || step.action === 'dispatched');
+  const effects = [
+    takesPayment && (isCash ? 'The books come off the shelf.' : 'This records their payment and takes the books off the shelf.'),
+    step.action === 'dispatched' && 'They are told their books are on the way.',
+    step.action === 'paid' && (isCollection ? 'They are told their books are ready to collect.' : 'They are told their payment has arrived.'),
+    step.action === 'completed' && 'The order is closed.',
+  ].filter(Boolean);
+  return `${step.label} - ${order.ref} for ${order.customer_name}?${effects.length ? `\n\n${effects.join(' ')}` : ''}`;
+};
 const nextHeading = answeringCancel ? 'They asked to cancel'
   : canConfirm ? 'Confirm and tell them how to pay'
   : waitingForBooks && openOrder ? 'Waiting for reserved books to arrive'
@@ -807,7 +823,7 @@ const [strip, ...demotedFlags] = flags;
     )}
 
     {answeringCancel && menuSteps.map((step) => (
-      <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${step.action}`}>
+      <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${step.action}`} data-confirm={stepConfirm(step)}>
         <input type="hidden" name="status" value={step.action} />
         <button type="submit" class="btn btn-ghost mt-2 min-h-11" title={step.hint}>{step.label}</button>
       </form>
@@ -1132,13 +1148,13 @@ const [strip, ...demotedFlags] = flags;
       )}
 
       {primaryStep && (
-        <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${primaryStep.action}`}>
+        <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${primaryStep.action}`} data-confirm={stepConfirm(primaryStep)}>
           <input type="hidden" name="status" value={primaryStep.action} />
         </form>
       )}
       {answeringCancel && <form method="post" action={`/api/admin/orders/${order.ref}/cancel-request`} id="keep-order"></form>}
       {!answeringCancel && menuSteps.map((step) => (
-        <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${step.action}`}>
+        <form method="post" action={`/api/admin/orders/${order.ref}/status`} id={`step-${step.action}`} data-confirm={stepConfirm(step)}>
           <input type="hidden" name="status" value={step.action} />
           <button type="submit" class="btn btn-ghost mt-2 min-h-11" title={step.hint}>{step.label}</button>
         </form>
@@ -1361,7 +1377,7 @@ const [strip, ...demotedFlags] = flags;
     </OrderNextStep>
   </div>
 
-  <script is:inline nonce={Astro.locals.cspNonce} define:vars={{ subtotal: order.subtotal_pence, orderRef: order.ref, amendDiscount: order.discount_pence ?? 0, amendEmpty: AMEND_REFUSAL.empty, amendNone: AMEND_REFUSAL.none, addNone: ADD_REFUSAL.none, addGrossBefore: order.subtotal_pence + (order.discount_pence ?? 0) }}>
+  <script is:inline nonce={Astro.locals.cspNonce} define:vars={{ subtotal: order.subtotal_pence, orderRef: order.ref, customerName: order.customer_name, amendDiscount: order.discount_pence ?? 0, amendEmpty: AMEND_REFUSAL.empty, amendNone: AMEND_REFUSAL.none, addNone: ADD_REFUSAL.none, addGrossBefore: order.subtotal_pence + (order.discount_pence ?? 0) }}>
     document.querySelector('#deleteOrderForm')?.addEventListener('submit', (event) => {
       if (!confirm(`Delete order ${orderRef} for good?\n\nThis cannot be undone.`)) {
         event.preventDefault();
@@ -1490,13 +1506,22 @@ const [strip, ...demotedFlags] = flags;
     message?.addEventListener('input', paintChoice);
 
     // Never send a confirmation with nothing in it: open the details and say so.
+    // Otherwise ask, naming what goes: once sent it cannot be called back.
     document.querySelector('#confirm-order')?.addEventListener('submit', (event) => {
-      if (!message || message.value.trim()) return;
-      event.preventDefault();
-      if (confirmOptions) confirmOptions.open = true;
-      if (messageEmpty) messageEmpty.hidden = false;
-      message.focus();
-      message.scrollIntoView({ block: 'center' });
+      if (!message) return;
+      if (!message.value.trim()) {
+        event.preventDefault();
+        if (confirmOptions) confirmOptions.open = true;
+        if (messageEmpty) messageEmpty.hidden = false;
+        message.focus();
+        message.scrollIntoView({ block: 'center' });
+        return;
+      }
+      const total = document.querySelector('#total')?.textContent ?? '';
+      const how = (nextAccountLabel?.textContent ?? '') === 'Paying in cash'
+        ? `They pay ${total} in cash.`
+        : `They pay ${total} into ${nextAccount?.textContent || 'the account in the message'}.`;
+      if (!confirm(`Send the confirmation for ${orderRef} to ${customerName}?\n\n${how}`)) event.preventDefault();
     });
 
     for (const button of document.querySelectorAll('[data-part-pick]')) {
