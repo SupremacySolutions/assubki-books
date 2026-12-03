@@ -410,7 +410,7 @@ const ours = (m: Message) => m.sender === side;
           )}
 
           <div class="mt-3 flex items-center gap-2.5">
-            <button type="submit" class="btn btn-primary !py-2 !text-[14px]" data-thread-send>
+            <button type="submit" class="btn btn-primary !py-2 !text-[14px]" data-thread-send title={side === 'owner' ? THREAD.sendHint : undefined}>
               {THREAD.send}
             </button>
 
@@ -477,16 +477,10 @@ const ours = (m: Message) => m.sender === side;
               {THREAD.payHint}
             </p>
           )}
-          {/* Where the reply goes, and - on a keyboard - how to send it, on one
-              line. Two lines of small print under the box cost the
-              conversation above them its room on a laptop screen. */}
-          {(channelNote || side === 'owner') && (
-            <p class="mt-2.5 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
-              {channelNote}
-              {side === 'owner' && (
-                <span class="hidden md:inline">{channelNote ? ' · ' : ''}{THREAD.sendHint}</span>
-              )}
-            </p>
+          {/* Where the reply goes, on one line. The keyboard shortcut is the
+              send button's tooltip rather than more small print here. */}
+          {channelNote && (
+            <p class="mt-2.5 text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">{channelNote}</p>
           )}
         </form>
       ) : (
