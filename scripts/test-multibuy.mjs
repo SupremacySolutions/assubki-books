@@ -18,6 +18,8 @@ import {
   validateOffers,
   groupSavings,
   offersForLine,
+  additionSavings,
+  spreadSavings,
 } from '../src/lib/multibuy.ts';
 
 let passed = 0;
@@ -173,5 +175,49 @@ test("a choice takes its listing's offers only at the listing's price", () => {
     { offers, group: null },
   );
 });
+
+
+// Adding to an order that already exists (the portal's Add books).
+{
+  const mushaf = [{ kind: 'bundle', qty: 20, pence: 13000 }];
+  const g = 'g823:700';
+  test('ten more across four colours completes "20 for £130" on an order of ten (ASB-BLTR)', () => {
+    const held = [{ group: g, qty: 2 }, { group: g, qty: 2 }, { group: g, qty: 3 }, { group: g, qty: 3 }];
+    const add = [3, 3, 2, 2].map((qty) => ({ group: g, qty, unitPence: 700, offers: mushaf }));
+    const s = additionSavings(held, add);
+    assert.equal(s.reduce((a, b) => a + b, 0), 1000);
+    assert.deepEqual(s, [0, 0, 0, 1000]);
+  });
+  test('colours added alone to an order of other books earn nothing they did not reach', () => {
+    const s = additionSavings([{ group: 'b5:900', qty: 30 }], [{ group: g, qty: 5, unitPence: 700, offers: mushaf }]);
+    assert.deepEqual(s, [0]);
+  });
+  test('a plain book is a group of its own, as before', () => {
+    const offers = [{ kind: 'from', qty: 10, pence: 250 }];
+    // 8 held at £3, add 4: the new 4 at £2.50 and the 8 keep their quote.
+    const s = additionSavings([{ group: 'b1:300', qty: 8 }], [{ group: 'b1:300', qty: 4, unitPence: 300, offers }]);
+    assert.equal(s[0], 600);
+    assert.equal(s[0], lineCost(8, 300, offers) + 4 * 300 - lineCost(12, 300, offers));
+  });
+  test('one copy completing a bundle never makes its line negative once spread', () => {
+    const [saving] = additionSavings([{ group: g, qty: 19 }], [{ group: g, qty: 1, unitPence: 700, offers: mushaf }]);
+    assert.equal(saving, 1000);
+    const spread = spreadSavings([
+      { key: 'a', qty: 7, unitPence: 700, saving: 0 },
+      { key: 'b', qty: 6, unitPence: 700, saving: 0 },
+      { key: 'c', qty: 6, unitPence: 700, saving: 0 },
+      { key: 'new', qty: 1, unitPence: 700, saving },
+    ]);
+    assert.deepEqual([...spread.values()], [350, 300, 300, 50]);
+  });
+  test('a spread share is never more than the line costs', () => {
+    const spread = spreadSavings([{ key: 'a', qty: 1, unitPence: 100, saving: 0 }, { key: 'b', qty: 1, unitPence: 100, saving: 500 }]);
+    assert.ok([...spread.values()].every((v) => v <= 100));
+  });
+  test('the same colour at a different price is not pooled', () => {
+    const s = additionSavings([{ group: 'g823:700', qty: 18 }], [{ group: 'g823:630', qty: 2, unitPence: 630, offers: mushaf }]);
+    assert.deepEqual(s, [0]);
+  });
+}
 
 console.log(`\n${passed} multi-buy checks passed`);

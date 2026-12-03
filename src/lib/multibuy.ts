@@ -242,6 +242,59 @@ export function marginalSaving(
   return Math.max(0, unitPence * added - extra);
 }
 
+/**
+ * What multi-buy takes off each line being added to an existing order.
+ *
+ * Copies already on the order keep their quote; the new ones earn whatever
+ * the offer gives at the larger count. Counted per `group` - the caller's key
+ * for "the same listing at the same price", so the colours of one Mushaf count
+ * together exactly as they do at checkout (`groupSavings`), and a plain book
+ * is a group of its own. Additions in the same submission count in order, so
+ * the copy that completes a bundle carries its saving.
+ *
+ * Adding ten to an order of ten, across four colours of a "20 for £130"
+ * Mushaf at £7, takes £10 off - it used to take nothing, because each colour
+ * was counted alone and none of them reached twenty.
+ */
+export function additionSavings(
+  held: { group: string; qty: number }[],
+  adding: { group: string; qty: number; unitPence: number; offers: Offer[] }[],
+): number[] {
+  const running = new Map<string, number>();
+  for (const h of held) running.set(h.group, (running.get(h.group) ?? 0) + Math.max(0, Math.floor(h.qty)));
+  return adding.map((a) => {
+    const have = running.get(a.group) ?? 0;
+    const n = Math.max(0, Math.floor(a.qty));
+    running.set(a.group, have + n);
+    return marginalSaving(have, n, a.unitPence, a.offers);
+  });
+}
+
+/**
+ * One saving shared across lines that are priced together.
+ *
+ * When an addition completes a bundle, the saving belongs to the whole pile of
+ * copies, not to the one line that happened to tip it over: twenty Mushafs
+ * across four colours at £7 for "20 for £130" is £2.50 off each copy, so a
+ * single added copy never reads as minus £3. Shared in proportion to copies,
+ * whole pence, the rounding going to the last line - the way `groupSavings`
+ * shares it at checkout - and never more than a line costs.
+ */
+export function spreadSavings<K>(lines: { key: K; qty: number; unitPence: number; saving: number }[]): Map<K, number> {
+  const out = new Map<K, number>();
+  const total = lines.reduce((n, l) => n + Math.max(0, l.saving), 0);
+  const copies = lines.reduce((n, l) => n + Math.max(0, Math.floor(l.qty)), 0);
+  let left = total;
+  lines.forEach((line, i) => {
+    const qty = Math.max(0, Math.floor(line.qty));
+    const share = i === lines.length - 1 || copies === 0 ? left : Math.floor((total * qty) / copies);
+    const capped = Math.max(0, Math.min(share, line.unitPence * qty));
+    out.set(line.key, capped);
+    left -= capped;
+  });
+  return out;
+}
+
 /** A line's total, as charged. */
 export function lineTotal(line: { pricePence: number; qty: number; multibuyPence?: number | null }): number {
   return line.pricePence * line.qty - (line.multibuyPence ?? 0);

@@ -8482,6 +8482,32 @@ async function choices() {
 
   // --- stopping -------------------------------------------------------------
   await admin(`/api/admin/orders/${placed.body.ref}/status`, { status: 'cancelled' });
+
+  // Books added in the portal count with the colours already on the order,
+  // as checkout counts them: five more across two colours on an order of five
+  // completes "10 for £120" (ASB-BLTR charged the full price for this).
+  // The rename above saved the listing without its offer, so put it back.
+  await db(`UPDATE books SET multibuy = '[{"kind":"bundle","qty":10,"pence":12000}]' WHERE id = ${book.id}`);
+  const small = await order([{ bookId: brown.id, qty: 3 }, { bookId: green.id, qty: 2 }]);
+  t.ok(small.body.ok === true, 'five in two colours can be ordered');
+  created.orders.push(small.body.ref);
+  const addMore = await admin(`/api/admin/orders/${small.body.ref}/add`, {
+    [`add_${brown.id}`]: '3', [`add_${green.id}`]: '2',
+  });
+  t.ok(Boolean(addMore.location) && !addMore.location.includes('e='), `five more can be added in the portal (${addMore.location})`);
+  const grown = await db(
+    `SELECT oi.book_id AS id, oi.qty, oi.multibuy_pence AS mb, o.subtotal_pence AS sub
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.ref = '${small.body.ref}'`,
+  );
+  const grownQty = grown.reduce((n, l) => n + l.qty, 0);
+  const grownSaved = grown.reduce((n, l) => n + l.mb, 0);
+  t.ok(grownQty === 10 && grownSaved === 1000 && grown[0].sub === 12000,
+    `colours added in the portal complete the bundle (${grownQty} copies, saved ${grownSaved}p, subtotal ${grown[0]?.sub}p)`);
+  t.ok(grown.find((l) => l.id === brown.id)?.mb === 600 && grown.find((l) => l.id === green.id)?.mb === 400,
+    `and the saving is shared by copies, six brown and four green (${grown.map((l) => `${l.qty}:${l.mb}`).join(', ')})`);
+  await admin(`/api/admin/orders/${small.body.ref}/status`, { status: 'cancelled' });
+
   r = await choicesApi({ action: 'stop', stock: '7' });
   t.ok(r.location.includes('saved=1'), 'once nothing is held, it can go back to one item');
   p = await parent();
