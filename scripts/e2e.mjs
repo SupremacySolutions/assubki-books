@@ -9248,6 +9248,12 @@ const SUITES = [
   ['integrity', integrity, true],
 ];
 
+/* Suites kept in their own files (scripts/e2e-suites/*.mjs), added after the rest. */
+for (const file of readdirSync(new URL('./e2e-suites/', import.meta.url)).filter((f) => f.endsWith('.mjs')).sort()) {
+  const mod = await import(`./e2e-suites/${file}`);
+  SUITES.push([mod.name, mod.default, mod.needsAuth ?? true]);
+}
+
 if (!SUITES.some(([name]) => wanted(name))) throw new Error(`Unknown suite selector: ${only}`);
 
 console.log(`\nRunning against ${PROD ? `\x1b[33m${SITE} (REAL)\x1b[0m` : SITE}`);
