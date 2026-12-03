@@ -1,91 +1,99 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
-import { listPreorders } from '../../../lib/preorders';
+import { interestFor, listPreorders } from '../../../lib/preorders';
+import { listShipments } from '../../../lib/shipments';
 import { imageUrl, price } from '../../../lib/format';
 
-/**
- * Books put up for pre-order, and how many copies people want of each.
- *
- * The copies column is the reason the page exists - it is what the owner
- * sizes an order by - so it is the large number on every row, not the people
- * count beside it.
- */
+const params = Astro.url.searchParams;
 const preorders = await listPreorders();
-const open = preorders.filter((p) => p.status === 'open').length;
+const selected = preorders.find((p) => p.id === Number(params.get('id'))) ?? preorders[0];
+const [interest, shipments] = await Promise.all([
+  selected ? interestFor(selected.id) : Promise.resolve([]),
+  selected?.copies && !selected.shipment_title_id && selected.status !== 'draft'
+    ? listShipments()
+    : Promise.resolve([]),
+]);
+const drafts = shipments.filter((s) => s.status === 'draft');
+const deleted = params.get('deleted');
+const orphan = params.get('orphan') === '1';
+const when = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {
+  day: 'numeric', month: 'short', timeZone: 'Europe/London',
+});
+const statusLabel = { draft: 'Draft', open: 'Open', closed: 'Closed' };
+const statusTone = {
+  draft: 'bg-[var(--color-paper)] text-[#626a79]',
+  open: 'bg-[#e2efe6] text-[#24563a]',
+  closed: 'bg-[var(--color-wash-soft)] text-[var(--color-navy)]',
+};
+const expected = (pence: number | null) => pence === null ? 'price to be confirmed' : `${price(pence)} expected`;
 
-const deleted = Astro.url.searchParams.get('deleted');
-const orphan = Astro.url.searchParams.get('orphan') === '1';
-
-const STATUS_LABEL = { draft: 'Draft', open: 'Open', closed: 'Closed' } as const;
-const STATUS_TONE = {
-  draft: 'text-[var(--color-ink-faint)]',
-  open: 'text-[var(--color-instock)]',
-  closed: 'text-[var(--color-ink-soft)]',
-} as const;
+if (selected && params.get('id') === String(selected.id) && params.get('download') === '1') {
+  const cell = (value: string) => {
+    const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const rows = interest.map((r) => [cell(r.name), cell(r.email), r.copies, cell(when(r.at))].join(','));
+  return new Response(['Name,Email,Copies,Registered', ...rows, ''].join('\r\n'), {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="pre-order-${selected.id}.csv"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
 ---
 
-<Admin
-  title="Pre-orders"
-  sub={preorders.length === 0 ? 'none yet' : `${open} open · ${preorders.length} in all`}
->
-  {
-    deleted && (
-      <p class="mb-5 p-3 bg-[var(--color-instock)]/10 border border-[var(--color-instock)]/30 rounded-[3px] text-[14.5px] text-[var(--color-instock)]">
-        Deleted “{deleted}”, with everyone’s registered interest.
-        {orphan && (
-          <span class="block mt-1 text-[var(--color-outstock)]">
-            Its Telegram post could not be removed - Telegram only lets the bot delete posts under
-            48 hours old. Delete it in the channel by hand.
-          </span>
-        )}
-      </p>
-    )
-  }
-
-  <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
-    <p class="text-[14.5px] text-[var(--color-ink-soft)] max-w-2xl leading-relaxed">
-      Put up a book you are thinking of buying. Customers register how many copies they would take
-      on the <a href="/preorders" class="text-[var(--color-navy)] underline underline-offset-2">Pre-order page</a>,
-      and the totals here tell you how many to order. Open one to see who registered, change it, or
-      take it down.
+<Admin title="Pre-orders">
+  {deleted && (
+    <p role="status" class="mb-5 rounded-[var(--radius-panel)] bg-[#e2efe6] p-3 text-[#24563a]">
+      Deleted “{deleted}”, with everyone’s registered interest.
+      {orphan && <span class="block text-[#9a1c12]">Its Telegram post could not be removed. Telegram only lets the bot delete posts under 48 hours old. Delete it in the channel by hand.</span>}
     </p>
-    <a href="/admin/preorders/new" class="btn btn-primary shrink-0">New pre-order</a>
+  )}
+  {params.has('linked') && <p role="status" class="mb-5 rounded-[var(--radius-panel)] bg-[#e2efe6] p-3 text-[#24563a]">Added to the shipment. The pre-order is closed and the names are still here.</p>}
+  {params.has('e') && <p role="alert" class="mb-5 rounded-[var(--radius-panel)] bg-[#fbe4dd] p-3 text-[#9a1c12]">Could not add this pre-order. Check that it has copies wanted and the shipment is still a draft.</p>}
+
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <p class="max-w-xl text-sm text-[#626a79]">
+      Books you might buy. Customers say how many copies they’d take on the
+      <a href="/preorders" class="inline-flex min-h-11 items-center text-[var(--color-navy)] underline">pre-order page</a>,
+      so you know how many to order.
+    </p>
+    <a href="/admin/preorders/new" class="btn btn-primary min-h-11">New pre-order</a>
   </div>
 
-  {
-    preorders.length === 0 ? (
-      <p class="p-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] text-[15px] text-[var(--color-ink-soft)]">
-        No pre-orders yet.
-      </p>
-    ) : (
-      <ul class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] divide-y divide-[var(--color-rule-faint)]">
+  {selected ? (
+    <div class="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <ul class="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white divide-y divide-[var(--color-rule-faint)]">
         {preorders.map((p) => {
           const thumb = imageUrl(p.image_key, 'thumb');
           return (
             <li>
               <a
-                href={`/admin/preorders/${p.id}`}
-                class="flex items-center gap-4 p-4 hover:bg-[var(--color-wash-soft)] transition-colors"
+                href={`/admin/preorders?id=${p.id}#selected`}
+                aria-current={selected.id === p.id ? 'true' : undefined}
+                class:list={[
+                  'flex min-h-11 items-center gap-3 border-l-[3px] p-3 sm:gap-4 sm:p-4 hover:bg-[var(--color-wash-soft)]',
+                  selected.id === p.id ? 'border-[var(--color-navy)] bg-[#eef1f7]' : 'border-transparent',
+                ]}
               >
-                <span class="w-[45px] h-[63px] shrink-0 overflow-hidden rounded-[2px] bg-[var(--color-wash-soft)]">
-                  {thumb && <img src={thumb} alt="" width="45" height="63" class="w-full h-full object-cover" loading="lazy" />}
+                <span class="h-14 w-10 shrink-0 overflow-hidden rounded-sm bg-[var(--color-paper)]">
+                  {thumb && <img src={thumb} alt="" width="45" height="63" class="h-full w-full object-cover" loading="lazy" />}
                 </span>
                 <span class="min-w-0 flex-1">
-                  <span class="block text-[15px] font-medium leading-snug break-words">{p.title}</span>
-                  <span class="mt-0.5 block text-[13px] text-[var(--color-ink-faint)]">
-                    <span class={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</span>
-                    {' · '}
-                    {p.price_pence !== null ? price(p.price_pence) : 'price to be confirmed'}
-                    {p.telegram_message_id ? ' · posted to Telegram' : ''}
+                  <span dir="auto" class="block break-words text-[15px] font-medium">{p.title}</span>
+                  <span class="mt-1 block text-xs text-[#626a79]">
+                    <span class:list={['rounded-full px-2 py-0.5 font-semibold', statusTone[p.status]]}>{statusLabel[p.status]}</span>
+                    {' · '}{p.shipment_title_id ? 'added to a shipment' : expected(p.price_pence)}
                   </span>
                 </span>
-                <span class="text-right shrink-0">
-                  <span class="block text-[22px] font-semibold tabular-nums leading-none">{p.copies}</span>
-                  <span class="block mt-1 text-[12.5px] text-[var(--color-ink-faint)] tabular-nums">
-                    {/* Two lines on a phone, so the counts do not take half the row
-                        from the title beside them. */}
-                    {p.copies === 1 ? 'copy' : 'copies'}<span class="hidden sm:inline"> · </span>
-                    <span class="block sm:inline">{p.people} {p.people === 1 ? 'person' : 'people'}</span>
+                <span class="shrink-0 text-right">
+                  <strong class="block text-[26px] leading-none tabular-nums">{p.copies}</strong>
+                  <span class="mt-1 block text-xs text-[#626a79]">
+                    {p.copies === 1 ? 'copy' : 'copies'} · {p.people} {p.people === 1 ? 'person' : 'people'}
+                  </span>
+                  <span class:list={['mt-0.5 block text-xs', p.weekly_copies ? 'font-medium text-[#24563a]' : 'text-[#626a79]']}>
+                    {p.weekly_copies ? `+${p.weekly_copies} this week` : 'no change'}
                   </span>
                 </span>
               </a>
@@ -93,6 +101,67 @@ const STATUS_TONE = {
           );
         })}
       </ul>
-    )
-  }
+
+      <section id="selected" class="scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4 sm:p-5" aria-labelledby="selected-title">
+        <h2 id="selected-title" dir="auto" class="break-words font-[family-name:var(--font-display)] text-2xl font-semibold">{selected.title}</h2>
+        <p class="mt-1 text-sm text-[#626a79]">
+          {selected.status === 'open' ? `Open since ${when(selected.created_at)}` : statusLabel[selected.status]}
+          {' · '}{expected(selected.price_pence)}{selected.telegram_message_id && ' · posted on Telegram'}
+        </p>
+        <dl class="my-4 grid grid-cols-3 gap-2 rounded-[var(--radius-panel)] bg-[var(--color-paper)] p-3 text-sm">
+          <div><dt class="text-[#626a79]">Copies wanted</dt><dd class="text-xl font-semibold tabular-nums">{selected.copies}</dd></div>
+          <div><dt class="text-[#626a79]">People</dt><dd class="text-xl font-semibold tabular-nums">{selected.people}</dd></div>
+          <div><dt class="text-[#626a79]">If all buy</dt><dd class="font-semibold tabular-nums">{selected.price_pence === null ? 'price to be confirmed' : price(selected.copies * selected.price_pence)}</dd></div>
+        </dl>
+
+        <h3 class="font-semibold">Who registered</h3>
+        {interest.length ? (
+          <>
+            <ul class="mt-1 divide-y divide-[var(--color-rule-faint)]">
+              {interest.slice(0, 5).map((r) => (
+                <li class="flex flex-wrap justify-between gap-x-3 py-2 text-sm">
+                  <strong class="min-w-0 break-words font-medium">{r.name}</strong>
+                  <span class="text-[#626a79]">{r.copies} {r.copies === 1 ? 'copy' : 'copies'} · {when(r.at)}</span>
+                </li>
+              ))}
+            </ul>
+            <div class="flex flex-wrap gap-x-4">
+              <a href={`/admin/preorders/${selected.id}#interest`} class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] underline">View all {interest.length}</a>
+              <a href={`/admin/preorders?id=${selected.id}&download=1`} class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] underline">Download as a list</a>
+            </div>
+          </>
+        ) : <p class="mt-1 text-sm text-[#626a79]">Nobody has registered yet.</p>}
+
+        <div class="mt-4 border-t border-[var(--color-rule-soft)] pt-4">
+          {selected.shipment_title_id ? (
+            <p class="text-sm text-[#24563a]">Added to a shipment.</p>
+          ) : selected.copies > 0 && selected.status !== 'draft' && (
+            <form method="post" action={`/api/admin/preorders/${selected.id}/to-shipment`} class="mb-3">
+              <h3 class="font-semibold">Add to a shipment</h3>
+              <p class="mt-1 text-sm text-[#626a79]">Add {selected.copies} copies to a draft shipment and close the pre-order. The names stay here. {selected.price_pence === null && "Set the price in the shipment before opening it."}</p>
+              {drafts.length ? (
+                <div class="mt-3 flex flex-wrap items-end gap-2">
+                  <label class="min-w-0 flex-1 text-sm">
+                    Draft shipment
+                    <select name="shipmentId" required class="field mt-1 min-h-11 w-full">
+                      {drafts.map((s) => <option value={s.id}>{s.title}</option>)}
+                    </select>
+                  </label>
+                  <button class="btn btn-primary min-h-11" type="submit">Add {selected.copies} copies</button>
+                </div>
+              ) : <a href="/admin/shipments/new" class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] underline">Create a draft shipment</a>}
+            </form>
+          )}
+          <div class="flex flex-wrap gap-2">
+            <a href={`/admin/preorders/${selected.id}`} class="btn btn-ghost min-h-11">Edit</a>
+            {selected.status === 'open' && (
+              <form method="post" action={`/api/admin/preorders/${selected.id}/to-shipment`}>
+                <button name="action" value="close" data-confirm="Close this pre-order? Everyone who registered will stay on the list." class="btn btn-ghost min-h-11">Close it</button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+    </div>
+  ) : <p class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-5 text-[#626a79]">No pre-orders yet.</p>}
 </Admin>

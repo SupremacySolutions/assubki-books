@@ -81,3 +81,44 @@ export function invoiceStateOf(r: Pick<MonthInvoice, 'status' | 'paid_at'>): 'pa
   if (VOID_STATUSES.includes(r.status)) return 'void';
   return PAID_STATUSES.includes(r.status) || r.paid_at ? 'paid' : 'due';
 }
+
+export function shiftMonth(month: string, by: number): string {
+  const [year, number] = month.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, number - 1 + by, 15);
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+const londonDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' });
+const calendarDay = (at: number) => Date.parse(londonDate.format(new Date(at * 1000))) / 86400000;
+
+function invoiceTotals(rows: MonthInvoice[]) {
+  const total = { paidPence: 0, owedPence: 0, postagePence: 0, invoices: rows.length };
+  for (const row of rows) {
+    const state = invoiceStateOf(row);
+    if (state === 'void') continue;
+    total.postagePence += row.postage_pence;
+    if (state === 'paid') total.paidPence += row.total_pence;
+    else total.owedPence += row.total_pence;
+  }
+  return total;
+}
+
+export async function monthTotals(month: string) {
+  const [rows, priorRows] = await Promise.all([
+    invoicesForMonth(month),
+    invoicesForMonth(shiftMonth(month, -1)),
+  ]);
+  const invoices = rows ?? [];
+  const today = calendarDay(Date.now() / 1000);
+  // The invoices query already orders by confirmation date, oldest first.
+  const owed = invoices
+    .filter((row) => row.status === 'awaiting_payment' && invoiceStateOf(row) === 'due')
+    .map((row) => ({
+      ref: row.ref,
+      name: row.customer_name,
+      pence: row.total_pence,
+      days: Math.max(0, today - calendarDay(row.confirmed_at)),
+    }));
+  return { rows: invoices, ...invoiceTotals(invoices), previous: invoiceTotals(priorRows ?? []), owed };
+}
