@@ -138,7 +138,7 @@ const skipped = params.get('skipped');
           const facts = [
             o.telegram_chat_id && 'Telegram',
             o.unread_for_owner > 0 && `${o.unread_for_owner} new ${o.unread_for_owner === 1 ? 'message' : 'messages'}`,
-            o.cash_payment ? 'cash' : o.payment_preference === 'transfer' && 'bank transfer preferred',
+            o.cash_payment ? 'cash' : o.payment_preference === 'transfer' && 'bank',
             o.notes?.trim() && 'note attached',
             o.cancel_requested_at && 'asked to cancel',
             o.ready_to_send === 1 && 'ready to send',
@@ -164,14 +164,23 @@ const skipped = params.get('skipped');
               <td role="cell" class="book-cell secondary">
                 {o.item_count} {o.item_count === 1 ? 'book' : 'books'} · {fulfilment}{postcode && ` · ${postcode}`}
               </td>
-              <td role="cell" class="status-cell">
+              {/* On a phone the button already names the step and the edge
+                  colour shows the group, so the chip is only kept where there
+                  is no button to say it: finished and reserved orders. */}
+              <td role="cell" class:list={['status-cell', group !== 'done' && group !== 'reserved' && 'status-cell-quiet']}>
                 <span class:list={['status-chip', `status-${group}`]}>
                   {group === 'done' ? portalLabel(o.status, o.fulfilment, Boolean(o.cash_payment)) : ORDER_BUCKET_LABELS[group]}
                 </span>
               </td>
               <td role="cell" class="waiting-cell secondary">
-                <span class={`attention-${timing.tone}`}>{ATTENTION_WORD[timing.tone]}</span>
-                {timing.label && <> <span>{timing.label}</span></>}
+                {/* The colour carries the state; overdue also gets a shape,
+                    so it reads without telling red from amber. The word stays
+                    for screen readers. */}
+                <span class={`attention-${timing.tone}`}>
+                  {timing.tone === 'overdue' && <svg class="inline-block -mt-px mr-0.5" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><path d="M12 7.5v5.5M12 16.5h.01" /></svg>}
+                  <span class="sr-only">{ATTENTION_WORD[timing.tone]}{timing.label ? ', ' : ''}</span>
+                  {timing.label}
+                </span>
               </td>
               <td role="cell" class="total-cell tabular-nums">{price(o.total_pence ?? o.subtotal_pence)}</td>
               <td role="cell" class="action-cell">
@@ -280,20 +289,11 @@ const skipped = params.get('skipped');
     background: #eeede9;
     color: #626a79;
   }
-  .status-confirm, .status-payment, .status-post,
-  .attention-waiting { background: #f6ecd2; color: #6b4f0e; }
+  .status-confirm, .status-payment, .status-post { background: #f6ecd2; color: #6b4f0e; }
   .status-reserved { background: #dde3ee; color: var(--color-navy-deep); }
   .status-onway { background: #e2efe6; color: #24563a; }
-  .attention-waiting, .attention-overdue, .attention-clear {
-    display: inline-block;
-    padding: .08rem .38rem;
-    margin: .12rem 0;
-    border-radius: var(--radius-pill);
-    font-size: .72rem;
-    font-weight: 600;
-  }
-  .attention-overdue { background: #b42318; color: white; }
-  .attention-clear { background: #e2efe6; color: #24563a; }
+  .attention-waiting { color: #7a5a10; font-weight: 600; }
+  .attention-overdue { color: #9a1c12; font-weight: 600; }
   [data-attention="overdue"] .status-chip { background: #fbe4dd; color: #9a1c12; }
   [data-attention="overdue"] .waiting-cell { color: #9a1c12; }
   .order-action {
@@ -353,7 +353,7 @@ const skipped = params.get('skipped');
       border-radius: var(--radius-panel);
       box-shadow: inset 4px 0 var(--edge);
     }
-    .order-row[data-attention="overdue"] { background: #fdf3ef; }
+    .status-cell-quiet { display: none; }
     .order-row:has(.order-tick:checked) { background: #f4f6fb; }
     .order-row td { padding: 0; }
     .check-cell { grid-area: 1 / 1 / 3 / 2; }

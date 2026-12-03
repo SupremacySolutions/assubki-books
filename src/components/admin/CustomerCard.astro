@@ -28,10 +28,12 @@ const contacts = [
     ))}
   </div>
   {order.telegram && !telegram && <p class="break-words text-[#626a79]">{order.telegram}</p>}
-  <div class="flex flex-wrap items-center gap-2 text-xs">
-    {orderCount > 1 && <span class="rounded-full bg-[#e2efe6] px-2 py-1 font-semibold text-[#24563a]">Returning · {orderOrdinal(orderCount)} order</span>}
-    <span class="text-[#626a79]">{order.telegram_chat_id ? 'Telegram connected' : 'Telegram not connected'}</span>
-  </div>
+  {(orderCount > 1 || order.telegram_chat_id) && (
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      {orderCount > 1 && <span class="rounded-full bg-[#e2efe6] px-2 py-1 font-semibold text-[#24563a]">Returning · {orderOrdinal(orderCount)} order</span>}
+      {order.telegram_chat_id && <span class="text-[#626a79]">On Telegram</span>}
+    </div>
+  )}
   <div class="border-t border-[var(--color-rule-faint)] pt-2">
     <p class="text-xs text-[#626a79]">{collecting ? 'Collecting' : 'Send to'}</p>
     <p class="whitespace-pre-line break-words">{collecting ? 'Collecting in person.' : order.address}</p>

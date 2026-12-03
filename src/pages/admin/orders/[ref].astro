@@ -423,7 +423,7 @@ const conversationNote = !lastOurs
   ? null
   : lastOurs.id > (order.read_cursor_customer ?? 0)
     ? 'They have not read your last message yet'
-    : 'They have read everything';
+    : null;
 
 /*
  * One strip, and panels for the rest.
@@ -464,9 +464,10 @@ const [strip, ...demotedFlags] = flags;
     </div>
     <div class="text-sm">
       <p class:list={['w-fit rounded-full px-3 py-1 font-semibold', chipTone]}>
-        {ATTENTION_WORD[attention]} · {portalLabel(order.status, order.fulfilment, isCash)}
+        <span class="sr-only">{ATTENTION_WORD[attention]}: </span>{portalLabel(order.status, order.fulfilment, isCash)}
       </p>
-      <p class="mt-1 text-[#626a79]">{summary}</p>
+      {/* The strip below says a lapsed hold in full; the clock line would only repeat it. */}
+      {!(lapsed && strip?.kind === 'lapsed') && <p class="mt-1 text-[#626a79]">{summary}</p>}
     </div>
   </header>
 
@@ -958,15 +959,6 @@ const [strip, ...demotedFlags] = flags;
       {canConfirm && (
         <details id="confirm-options" class="scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4 lg:px-5" open={Boolean(problem)}>
           <summary class="min-h-11 content-center cursor-pointer font-medium text-[var(--color-navy)]">{isCollection ? 'Payment and collection' : 'Payment and postage'}</summary>
-          <p class="mt-2 text-[14.5px] text-[var(--color-ink-soft)] leading-relaxed">
-            {isCollection ? 'We will send' : 'Set the postage and we will send'}{' '}
-            {order.customer_name.split(' ')[0]}{' '}
-            {isCash ? 'the total and a time to arrange' : 'the total and how to pay'}
-            {order.telegram_chat_id
-              ? ' by email and Telegram.'
-              : ' by email.'}
-          </p>
-
           <form method="post" action={`/api/admin/orders/${order.ref}/confirm`} id="confirm-order" class="mt-4 pb-4">
             <div class="flex flex-wrap items-end gap-4">
               {/* Nothing is being posted, so there is nothing to charge for
@@ -1048,7 +1040,6 @@ const [strip, ...demotedFlags] = flags;
 
               {payments.length > 0 && (
                 <div class="mb-2">
-                  <p class="text-[12.5px] text-[#626a79] mb-1">How they pay (your saved payment drafts)</p>
                   <div class="flex flex-wrap items-center gap-2" data-draft-picker>
                     {/* Only one side of this is ever live. Ticking cash kills
                         the bank accounts and wakes the cash wording, and
@@ -1105,7 +1096,7 @@ const [strip, ...demotedFlags] = flags;
                 >{order.payment_message ?? opening}</textarea
               >
               <p class="mt-1.5 text-[13px] text-[#626a79]">
-                Sent exactly as written, with the reference added. The drafts live in{' '}
+                Edit the drafts in{' '}
                 <a href="/admin/settings" class="text-[var(--color-navy)] underline underline-offset-2">Settings</a>.
               </p>
             </div>
@@ -1268,11 +1259,8 @@ const [strip, ...demotedFlags] = flags;
 
     <div class="order-customer min-w-0 space-y-4">
       <CustomerCard order={order} orderCount={orderCount}>
+        {((order.status === 'requested' && hoursLeft !== null && !lapsed) || order.tracking_number) && (
         <div class="grid gap-1 border-t border-[var(--color-rule-faint)] pt-2 text-[13px]">
-          <div class="flex justify-between gap-3">
-            <span class="text-[#626a79]">Requested</span>
-            <span>{shortWhen(order.created_at)}</span>
-          </div>
           {
             order.status === 'requested' && hoursLeft !== null && !lapsed && (
               <div class="flex justify-between gap-3">
@@ -1280,14 +1268,6 @@ const [strip, ...demotedFlags] = flags;
                 <span class={hoursLeft <= 6 ? 'text-[var(--color-outstock)] font-medium' : ''}>
                   in {hoursLeft}h
                 </span>
-              </div>
-            )
-          }
-          {
-            lapsed && (
-              <div class="flex justify-between gap-3">
-                <span class="text-[#626a79]">Hold ran out</span>
-                <span class="text-[var(--color-outstock)] font-medium">{lapsedWhen}</span>
               </div>
             )
           }
@@ -1307,6 +1287,7 @@ const [strip, ...demotedFlags] = flags;
             </div>
           )}
         </div>
+        )}
       </CustomerCard>
       <div class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4">
         <h2 class="conversation-heading mb-3 font-[family-name:var(--font-display)] text-lg font-semibold">Conversation</h2>

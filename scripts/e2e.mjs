@@ -3838,7 +3838,7 @@ async function integrity() {
   const dash = await html('/admin');
   const dashText = visibleText(dash);
   for (const panel of [
-    'Needs you now', 'To confirm', 'Messages', 'To post', 'Awaiting payment', 'Reservations', 'Reviews',
+    'Needs you now', 'to confirm', 'new messages', 'to post', 'awaiting payment', 'reservations', 'new reviews',
     'How the shop is doing', 'Visitors', 'Taken', 'Orders', 'Conversion', 'Average order',
     'Returning customers', 'Selling best', 'Looked for, not found', 'Catalogue to tidy',
   ]) {
@@ -3980,8 +3980,9 @@ async function integrity() {
    * bare `includes('1')` passes on almost any dashboard.
    */
   const tile = (name) => {
-    const at = dash.indexOf(`>${name}</p>`);
-    return at === -1 ? null : Number(dash.slice(at).match(/tabular-nums[^>]*>\s*(\d+)/)?.[1] ?? NaN);
+    const kind = { 'To confirm': 'confirm', Reservations: 'reservations' }[name];
+    const m = dash.match(new RegExp(`data-need="${kind}"[^>]*data-count="(\\d+)"`));
+    return m ? Number(m[1]) : null;
   };
   const [shopWaiting] = await db(
     `SELECT COUNT(*) AS n FROM orders WHERE shipment_id IS NULL AND status='requested'`,
@@ -5038,12 +5039,12 @@ async function messages() {
   t.ok(list.includes(order.ref) && /\b1 new message\b/.test(visibleText(list)), 'the order row shows its new message');
 
   // The dashboard is the page the owner opens every day, so it says so too -
-  // and its tile goes straight to the newest conversation, not to a list.
+  // as a count, and the box opens the inbox rather than any one order.
   const home = await html('/admin');
-  t.ok(
-    home.includes(`/admin/orders/${order.ref}#thread`) || home.includes('href="/admin/messages"'),
-    'the dashboard tile opens the thread, or the inbox when several are waiting',
-  );
+  const unreadBox = (h) => Number(h.match(/data-need="messages"[^>]*data-count="(\d+)"/)?.[1] ?? NaN);
+  const unreadBefore = unreadBox(home);
+  t.ok(unreadBefore >= 1 && /data-need="messages"[^>]*href="\/admin\/messages"|href="\/admin\/messages"[^>]*data-need="messages"/.test(home),
+    `the dashboard counts the new message (${unreadBefore}) and opens the Messages inbox`);
 
   // The inbox: every conversation in one place, waiting-on-you first.
   const inboxPage = await html('/admin/messages');
@@ -5058,8 +5059,8 @@ async function messages() {
   t.ok(portal.includes('second volume in stock'), 'the owner reads it beside the books');
   counters = await one(`SELECT unread_for_owner AS owner FROM orders WHERE id = ${row.id}`);
   t.ok(counters.owner === 0, 'and opening the order marks it read');
-  t.ok(!(await html('/admin')).includes(`/admin/orders/${order.ref}#thread`),
-    'and reading it takes it off the dashboard straight away');
+  t.ok(unreadBox(await html('/admin')) < unreadBefore,
+    'and reading it takes it off the dashboard count straight away');
 
   // --- the owner answers ----------------------------------------------------
   const reply = await admin(`/api/admin/orders/${order.ref}/message`, {

@@ -17,9 +17,9 @@ import { env } from 'cloudflare:workers';
  * The owner's dashboard: what needs them now, then how the shop is doing.
  *
  * Everything here earns its place by changing what the owner does next. The
- * six boxes replace the old tiles and the "Requests waiting" list: each names
- * the oldest thing waiting and opens straight to it, in one colour language -
- * red overdue, amber waiting, green all clear, always with the word. Below
+ * six boxes replace the old tiles and the "Requests waiting" list: each is a
+ * count and a few words ("1 to confirm") that open the list, in one colour
+ * language - red overdue, amber waiting, green all clear. Below
  * them, the period figures, visitors and Google, what sells and what people
  * looked for and could not find, and the catalogue's to-do list.
  *
@@ -47,7 +47,7 @@ const headline = needsHeadline(boxes);
 const todayLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(new Date());
 
 const STATE = {
-  overdue: { card: 'bg-[#fdf3ef] border-[#e7b9a3] shadow-[inset_4px_0_0_#b42318]', chip: 'bg-[#b42318] text-white', value: 'text-[#b42318]', link: 'text-[#9a1c12]', icon: 'M12 7v6M12 17h.01' },
+  overdue: { card: 'bg-white border-[#e7b9a3] shadow-[inset_4px_0_0_#b42318]', chip: 'bg-[#b42318] text-white', value: 'text-[#b42318]', link: 'text-[#9a1c12]', icon: 'M12 7v6M12 17h.01' },
   waiting: { card: 'bg-white border-[#e6d3a6] shadow-[inset_4px_0_0_#d9a23a]', chip: 'bg-[#f6ecd2] text-[#6b4f0e]', value: 'text-[var(--color-ink)]', link: 'text-[var(--color-navy)]', icon: 'M12 7v5l3 2' },
   clear: { card: 'bg-white border-[var(--color-rule-soft)] shadow-[inset_4px_0_0_#2f6b46]', chip: 'bg-[#e2efe6] text-[#24563a]', value: 'text-[#626a79]', link: 'text-[var(--color-navy)]', icon: 'M5 12l5 5 9-10' },
 } as const;
@@ -68,7 +68,7 @@ const kpis: Kpi[] = [
     label: 'Visitors',
     value: traffic ? traffic.uniques.toLocaleString('en-GB') : '–',
     change: visitorsChange,
-    note: traffic ? 'people, counted fresh each day' : 'No visitors counted yet',
+    note: traffic ? 'people, counted fresh each day' : '',
   },
   { label: 'Taken', value: price(d.revenuePence), change: takenChange, note: 'paid, with postage' },
   {
@@ -81,14 +81,14 @@ const kpis: Kpi[] = [
     label: 'Conversion',
     value: conversion === null ? '–' : `${conversion.toFixed(1)}%`,
     change: null,
-    note: conversion === null ? 'needs visitor figures' : 'of visitors paid',
+    note: conversion === null ? '' : 'of visitors paid',
   },
   { label: 'Average order', value: d.orders > 0 ? price(d.averagePence) : '–', change: null, note: 'per checkout' },
   {
     label: 'Returning customers',
     value: d.customers === 0 ? '–' : d.customers < 10 ? `${d.repeatCustomers} of ${d.customers}` : `${d.repeatPct}%`,
     change: null,
-    note: d.customers === 0 ? 'no paying customers yet' : `of ${d.customers} customers, all time`,
+    note: d.customers === 0 ? '' : `of ${d.customers} customers, all time`,
   },
 ];
 
@@ -163,7 +163,7 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
   <div class="flex flex-col gap-7">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <p class="text-[13px] text-[var(--color-ink-soft)]">{todayLabel} · figures refresh about once a minute</p>
+        <p class="text-[13px] text-[var(--color-ink-soft)]">{todayLabel}</p>
         <h1 class="mt-1 font-[family-name:var(--font-display)] text-[26px] md:text-[30px] font-semibold leading-tight">{headline}</h1>
       </div>
       <div class="grid grid-cols-3 md:flex gap-2 w-full md:w-auto" role="group" aria-label="Quick actions">
@@ -216,29 +216,28 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
     <section aria-labelledby="needs" class="flex flex-col gap-3">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="needs" class="font-[family-name:var(--font-display)] text-[20px] md:text-[22px] font-semibold">Needs you now</h2>
-        <p class="hidden md:flex gap-3.5 text-[12.5px] text-[var(--color-ink-soft)]">
+        <p class="flex gap-3.5 text-[12.5px] text-[var(--color-ink-soft)]" aria-hidden="true">
           <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#b42318]"></span>Overdue</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#d9a23a]"></span>Waiting on you</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[3px] bg-[#2f6b46]"></span>All clear</span>
         </p>
       </div>
-      <div class="grid gap-2 md:gap-3 md:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
+      <div class="grid gap-2 md:gap-3 md:grid-cols-2 lg:grid-cols-3">
         {boxes.map((b) => (
-          <a href={b.href} data-need={b.kind} data-state={b.state} class:list={['lift flex md:flex-col items-center md:items-stretch gap-3 md:gap-1.5 min-h-[76px] md:min-h-[188px] px-4 py-3 md:pl-5 md:pr-[18px] md:py-4 rounded-[var(--radius-panel)] border no-underline', STATE[b.state].card]}>
-            <div class="flex-1 min-w-0 md:flex-none flex flex-col gap-1">
-              <div class="flex items-center justify-between gap-2.5">
-                <p class="text-[14.5px] md:text-[14px] font-medium text-[var(--color-ink)]">{b.label}</p>
-                <span class:list={['inline-flex items-center gap-1 px-2 py-px rounded-full text-[11.5px] font-semibold shrink-0', STATE[b.state].chip]}>
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={STATE[b.state].icon} /></svg>
-                  {b.word}
-                </span>
-              </div>
-              <p class:list={['hidden md:block text-[32px] font-semibold leading-tight tabular-nums', STATE[b.state].value]}>{b.value}</p>
-              <p class="text-[13px] md:text-[13.5px] text-[var(--color-ink-soft)] truncate">{b.line1}</p>
-              <p class:list={['text-[12.5px] md:text-[13px]', b.urgent ? 'text-[#9a1c12] font-medium' : 'text-[#626a79]']}>{b.line2}</p>
-            </div>
-            <span aria-hidden="true" class:list={['md:hidden shrink-0 text-[22px] font-semibold tabular-nums', STATE[b.state].value]}>{b.value}</span>
-            <span class:list={['hidden md:block mt-auto pt-2.5 border-t border-[var(--color-rule-faint)] text-[13.5px] font-medium', STATE[b.state].link]}>{b.cta} →</span>
+          /* One line: the count and what it is, in the state's colour. The
+             edge colour is the state; overdue alone keeps a mark so it still
+             reads without telling red from amber, and the word is there for
+             screen readers. It opens the list, not a single order. */
+          <a href={b.href} data-need={b.kind} data-state={b.state} data-count={b.count}
+            class:list={['lift flex items-center gap-3 min-h-[56px] md:min-h-[64px] pl-5 pr-4 py-3 rounded-[var(--radius-panel)] border no-underline', STATE[b.state].card]}>
+            <span class:list={['min-w-[1.5ch] text-[22px] md:text-[26px] font-semibold leading-none tabular-nums', STATE[b.state].value]}>{b.count}</span>{' '}
+            <span class:list={['flex-1 min-w-0 text-[15px]', b.state === 'clear' ? 'text-[var(--color-ink-soft)]' : 'text-[var(--color-ink)] font-medium']}>{b.text}<span class="sr-only">, {b.word}</span></span>
+            {b.state === 'overdue' && (
+              <span class:list={['inline-grid place-items-center w-[18px] h-[18px] rounded-full shrink-0', STATE.overdue.chip]} aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d={STATE.overdue.icon} /></svg>
+              </span>
+            )}
+            <svg aria-hidden="true" class="shrink-0 text-[#9aa1ad]" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6" /></svg>
           </a>
         ))}
       </div>
@@ -268,7 +267,7 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
                 {k.change >= 0 ? '▲' : '▼'} {Math.abs(k.change)}%<span class="sr-only"> on the {days} days before</span>
               </p>
             )}
-            <p class="text-[12px] text-[#626a79]">{k.note}</p>
+            {k.note && <p class="text-[12px] text-[#626a79]">{k.note}</p>}
           </div>
         ))}
       </div>
@@ -322,7 +321,7 @@ const h3 = 'font-[family-name:var(--font-display)] text-[18px] font-semibold';
             </>
           ) : (
             <p class="text-[13.5px] text-[var(--color-ink-soft)] leading-relaxed">
-              No visitors counted yet. Visits are counted anonymously from the day this went live, and the first figures appear here within a few minutes of people browsing.
+              No visitors counted yet.
             </p>
           )}
         </section>
