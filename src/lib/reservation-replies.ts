@@ -14,6 +14,21 @@ export const RESERVATION_REPLIES = {
 } as const;
 export type ReservationReply = keyof typeof RESERVATION_REPLIES;
 
+/**
+ * Whether an answer pings the owner (Telegram, their phone, or the email that
+ * stands in when Telegram is down).
+ *
+ * "Yes please" does not. After a shipment lands it is what nearly everybody
+ * presses - twelve on 4 December 2026, one after another - and it asks nothing
+ * of the owner that the reservations list does not already show: the order is
+ * still to be confirmed either way. It stays in the thread and counts as
+ * unread in the portal. "Could I have longer" does ping: it asks for
+ * something, against a deadline.
+ */
+export function alertsOwner(reply: ReservationReply): boolean {
+  return reply !== 'confirm';
+}
+
 /** How long a press of the same answer counts as the same press. */
 const SAME_ANSWER_WITHIN = 12 * 3600;
 

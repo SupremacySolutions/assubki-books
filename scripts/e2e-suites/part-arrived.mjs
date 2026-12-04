@@ -88,6 +88,8 @@ export default async function () {
   t.ok((await one(`SELECT COUNT(*) AS n FROM messages m JOIN orders o ON o.id = m.order_id
                     WHERE o.ref = '${onlyComes.ref}' AND m.sender = 'customer'`)).n === 1,
     'but the answer is posted once');
+  t.ok((await one(`SELECT unread_for_owner AS n FROM orders WHERE ref = '${onlyComes.ref}'`)).n >= 1,
+    'and it waits unread in the portal, since "Yes please" no longer pings the owner');
   const orderPage = visibleText(await html(`/order?ref=${onlyComes.ref}&t=${token}`));
   t.ok(orderPage.includes('Told. We will send the total') && !orderPage.includes('Yes, please send them'),
     'and coming back to the page shows it was told, without the button to say it again');
