@@ -96,8 +96,8 @@ function customerPlaced(input: PlacedInput) {
 
   const closing = {
     held: `We hold these copies until ${escapeHtml(expires ?? '')}. If we have not heard from you by then the hold lapses and the books return to the shelf - nothing is charged and there is nothing to cancel. No payment is taken on our website at any point.`,
-    reserved: 'Your reservation does not run out while you wait - it stands until the delivery arrives, however long that takes. We will write the moment it is in, and from then we ask you to reply within seven days so we can keep them for you. No payment is taken on our website at any point.',
-    mixed: 'Your whole order goes out in one parcel once everything has arrived, so nothing is sent before then. The reservation does not run out while you wait, and we will write the moment the delivery is in - from then you have seven days to reply. No payment is taken on our website at any point.',
+    reserved: 'Your reservation does not run out while you wait - it stands until the delivery arrives, however long that takes. We will write the moment it is in, and then keep your copies set aside for you for seven days. No payment is taken on our website at any point.',
+    mixed: 'Your whole order goes out in one parcel once everything has arrived, so nothing is sent before then. The reservation does not run out while you wait, and we will write the moment the delivery is in, and then keep your copies set aside for seven days. No payment is taken on our website at any point.',
   }[kind];
 
   // Offered to everyone, as on the order page: checkout no longer asks for a
@@ -205,7 +205,7 @@ function ownerPlaced(input: PlacedInput) {
      <p style="margin:18px 0 0;font-size:13.5px;color:#636b7a">
        ${
          ownerWaiting.length > 0
-           ? 'This order has no 48-hour hold - a reservation stands until the delivery lands, and the seven days to reply start from then.'
+           ? 'This order has no 48-hour hold - a reservation stands until the delivery lands, and its seven days start from then.'
            : 'Stock is held for 48 hours from now. After that the order is flagged for you, not cancelled - the copies stay held until you confirm, extend or cancel it.'
        }
      </p>`,

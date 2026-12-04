@@ -90,9 +90,17 @@ export default async function () {
     'but the answer is posted once');
   t.ok((await one(`SELECT unread_for_owner AS n FROM orders WHERE ref = '${onlyComes.ref}'`)).n >= 1,
     'and it waits unread in the portal, since "Yes please" no longer pings the owner');
-  const orderPage = visibleText(await html(`/order?ref=${onlyComes.ref}&t=${token}`));
-  t.ok(orderPage.includes('Told. We will send the total') && !orderPage.includes('Yes, please send them'),
-    'and coming back to the page shows it was told, without the button to say it again');
+  /* The page itself no longer asks: it says the books are here and until when,
+     and points at the messages (4 December 2026 - some pressed "Yes please"
+     and then learned part of their order had not come). The route above stays
+     for a page left open from before. */
+  const orderMarkup = await html(`/order?ref=${onlyComes.ref}&t=${token}`);
+  const orderPage = visibleText(orderMarkup);
+  t.ok(/data-arrived-notice/.test(orderMarkup) && orderPage.includes('Your books are here, set aside for you until'),
+    'the order page announces the books are here and until when');
+  t.ok(!orderMarkup.includes('/api/orders/reservation') && !orderPage.includes('Yes, please send them') && !orderPage.includes('I need longer'),
+    'with no "Yes please" or "I need longer" to press');
+  t.ok(/href="#thread"[^>]*>Message us below/.test(orderMarkup), 'and questions go to the messages');
 
   /* The ready order shows in Orders with nothing ticked; a waiting one does not. */
   const orders = await html(`/admin/orders?q=${encodeURIComponent(contact.email)}`);
