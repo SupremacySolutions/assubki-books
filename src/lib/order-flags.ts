@@ -93,6 +93,26 @@ function resultFlag(input: FlagInput): OrderFlag | null {
     };
   }
 
+  if (saved === 'resent') {
+    return {
+      kind: 'switched',
+      tone: 'good',
+      text: 'Their latest update was emailed again.',
+      sub: 'If it does not go, it shows in Emails that did not go.',
+    };
+  }
+  if (problem === 'resendfailed') {
+    return { kind: 'state', tone: 'warn', text: 'That email could not be built or sent. Try again in a moment.' };
+  }
+  if (saved === 'email') {
+    return {
+      kind: 'switched',
+      tone: 'good',
+      text: 'Email address saved. Nothing was sent.',
+      sub: 'Anything for this order in Emails that did not go now goes to the new address when you resend it.',
+    };
+  }
+
   /* Collecting instead of posted, or back (api/admin/orders/[ref]/fulfilment). */
   if (saved === 'collecting' || saved === 'posting') {
     return {

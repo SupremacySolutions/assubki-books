@@ -145,6 +145,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
      * shop was being worked on, gone without anybody being told.
      */
     pathname.startsWith('/api/telegram/') ||
+    // Resend's reports of bounces, which it would otherwise retry and drop.
+    pathname === '/api/email-events' ||
     pathname.startsWith('/img/') ||
     pathname.startsWith('/_astro/') ||
     pathname === '/favicon.svg' ||

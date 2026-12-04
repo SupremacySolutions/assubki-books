@@ -22,7 +22,7 @@ import { pruneSearches } from '../../src/lib/searches';
 import { pruneAlerts, drainStockAlerts } from '../../src/lib/stock-alerts';
 import { purgeDeletedBooks } from '../../src/lib/book-deletion';
 import { pruneBulkEdits } from '../../src/lib/bulk-undo';
-import { pruneEmailFailures } from '../../src/lib/email';
+import { pruneEmailFailures, pruneSentEmails } from '../../src/lib/email';
 import { pruneRequests } from '../../src/lib/book-requests';
 import { prunePreorderInterest } from '../../src/lib/preorders';
 import { pruneCompletedOrders } from '../../src/lib/order-retention';
@@ -410,6 +410,10 @@ export default {
     const unsentGone = await stage('prune failed emails', () => pruneEmailFailures(env.DB));
     if (unsentGone) console.log(`forgot ${unsentGone} failed email(s) older than thirty days`);
 
+    // Copies of sent emails, kept only to catch a bounce: seven days.
+    const sentGone = await stage('prune sent emails', () => pruneSentEmails(env.DB));
+    if (sentGone) console.log(`forgot ${sentGone} sent email copies older than seven days`);
+
     await portalPasses(env);
   },
 
@@ -466,10 +470,11 @@ export default {
     const asked = await pruneRequests(env.DB);
     const interested = await prunePreorderInterest(env.DB);
     const unsentGone = await pruneEmailFailures(env.DB);
+    const sentGone = await pruneSentEmails(env.DB);
     await portalPasses(env);
     return Response.json({
       lapsed, unpaid, told, alerts, preorderMail, channel, groups, proofs, completed, searches, destroyed, edits, asked,
-      interested, unsentGone,
+      interested, unsentGone, sentGone,
     });
   },
 } satisfies ExportedHandler<Env>;

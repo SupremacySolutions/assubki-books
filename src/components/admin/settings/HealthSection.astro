@@ -285,8 +285,10 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
       {unsent.length === 0 ? (
         <p class="text-[var(--color-ink-soft)]" data-failed-emails="0">
           None. Any email Resend refuses shows here with the reason, to send again once it can go.
-          Arrival notices, pre-order mailings, stock alerts and review requests are not listed: they try again by themselves.
-          Nor are order confirmations: one that does not go puts the order back to be confirmed again.
+          Arrival notices, pre-order mailings, stock alerts and review requests are not listed when refused: they try again by themselves.
+          Nor are refused order confirmations: one that does not go puts the order back to be confirmed again.
+          An email about an order that Resend took but that bounced, or has not arrived after an hour, is listed too -
+          usually the address is mistyped.
         </p>
       ) : (
         <>
@@ -295,7 +297,7 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
               <span class="font-semibold">{unsentTotal} {unsentTotal === 1 ? 'email' : 'emails'}</span> did not go.{unsentTotal > unsent.length && <> The oldest {unsent.length} are shown.</>}
               {unsent.some((u) => u.over_limit) && <> Those refused for the daily limit can go after midnight UTC.</>}
             </p>
-            {unsent.filter((u) => u.order_status !== 'cancelled').length > 1 && (
+            {unsent.filter((u) => u.order_status !== 'cancelled' && u.kind === 'refused').length > 1 && (
               <form method="post" action="/api/admin/emails/resend">
                 <input type="hidden" name="all" value="1" />
                 <button type="submit" class="btn btn-primary !py-2 !text-[14px]">Resend all{unsentTotal > 25 ? ' (25 at a time)' : ''}</button>
@@ -315,9 +317,20 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
                         {u.order_status && <>, now {ORDER_STATE[u.order_status] ?? u.order_status}</>}</>
                     )}
                   </p>
-                  <p class="mt-1 text-[13px] text-[var(--color-outstock)] break-words">
-                    {u.over_limit ? 'Over the sending limit' : 'Refused'}: <span class="font-mono">{u.reason}</span>
+                  <p class="mt-1 text-[13px] text-[var(--color-outstock)] break-words" data-failed-kind={u.kind}>
+                    {u.kind === 'bounced' ? 'Bounced' : u.kind === 'delayed' ? 'Not arrived' : u.over_limit ? 'Over the sending limit' : 'Refused'}:{' '}
+                    {u.kind === 'refused' ? <span class="font-mono">{u.reason}</span> : u.reason}
                   </p>
+                  {u.kind === 'delayed' && (
+                    <p class="mt-1 text-[13px] text-[#626a79]">Resend is still trying, so it may yet arrive: resending could mean they get it twice.</p>
+                  )}
+                  {u.kind !== 'refused' && u.order_ref && (
+                    <p class="mt-1 text-[13px] text-[#626a79]">
+                      If the address is wrong, put it right on
+                      {' '}<a href={`/admin/orders/${u.order_ref}#customer-email`} class="underline underline-offset-2 text-[var(--color-navy)]">the order</a>,
+                      then Resend: it goes to the address on the order.
+                    </p>
+                  )}
                 </div>
                 <div class="flex gap-2 max-sm:w-full">
                   <form method="post" action="/api/admin/emails/resend" class="max-sm:flex-1">

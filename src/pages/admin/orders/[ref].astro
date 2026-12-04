@@ -2,6 +2,7 @@
 import Admin from '../../../layouts/Admin.astro';
 import { getOrderByRef, getOrderItems, lastPostagePence } from '../../../lib/admin-db';
 import { env } from 'cloudflare:workers';
+import { DELAY_GRACE } from '../../../lib/email';
 import { price, imageUrl } from '../../../lib/format';
 import { siblingOrders } from '../../../lib/orders';
 import {
@@ -136,6 +137,21 @@ const canCollect = !isCollection && (order.status === 'requested'
   || (isCash && ['awaiting_payment', 'paid'].includes(order.status) && !order.dispatched_at));
 const hasAddress = Boolean(order.address?.trim());
 const canPost = isCollection && order.status === 'requested' && hasAddress;
+
+/* Emails for this order that bounced or are not arriving - usually a
+   mistyped address, put right in the customer card below. */
+const undelivered = await env.DB.prepare(
+  `SELECT COUNT(*) AS n, MAX(f.kind = 'bounced') AS bounced,
+          MIN(LOWER(TRIM(COALESCE(s.to_addr, f.to_addr)))) AS went_to
+     FROM email_failures f LEFT JOIN email_sent s ON s.resend_id = f.resend_id
+    WHERE f.order_ref = ? AND f.kind IN ('bounced', 'delayed') AND f.resent_at IS NULL AND f.dismissed_at IS NULL
+      AND NOT (f.kind = 'delayed' AND f.failed_at > unixepoch() - ?)`,
+)
+  .bind(order.ref, DELAY_GRACE)
+  .first<{ n: number; bounced: number | null; went_to: string | null }>();
+const undeliveredCount = undelivered?.n ?? 0;
+/* Put right already: the address it went to is not the one on the order now. */
+const addressCorrected = undeliveredCount > 0 && undelivered?.went_to !== (order.email ?? '').trim().toLowerCase();
 
 // Every part is fetched, not just the ones in force: picking another, or
 // ticking "paying in cash", rebuilds the box without a page load, so the other
@@ -1016,7 +1032,7 @@ const [strip, ...demotedFlags] = flags;
   <div class="order-grid grid min-w-0 items-start gap-4 lg:gap-5">
     <div class="order-books min-w-0 space-y-4">
       {canConfirm && (
-        <details id="confirm-options" class="scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4 lg:px-5" open={Boolean(problem)}>
+        <details id="confirm-options" class="scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4 lg:px-5" open={Boolean(problem) && problem !== 'bademail' && problem !== 'resendfailed'}>
           <summary class="min-h-11 content-center cursor-pointer font-medium text-[var(--color-navy)]">{isCollection ? 'Payment and collection' : 'Payment and postage'}</summary>
           <form method="post" action={`/api/admin/orders/${order.ref}/confirm`} id="confirm-order" class="mt-4 pb-4">
             <div class="flex flex-wrap items-end gap-4">
@@ -1352,6 +1368,35 @@ const [strip, ...demotedFlags] = flags;
           )}
         </div>
         )}
+        {/* Put a mistyped address right. Open when something to it did not arrive. */}
+        <details id="customer-email" class="scroll-mt-4 border-t border-[var(--color-rule-faint)] pt-2 text-[13px]" open={undeliveredCount > 0 || problem === 'bademail'}>
+          <summary class="min-h-11 content-center cursor-pointer text-[var(--color-navy)] lg:min-h-8">
+            {undeliveredCount > 0
+              ? addressCorrected
+                ? <span class="font-medium text-[var(--color-navy)]" data-undelivered={undeliveredCount}>Address corrected - resend {undeliveredCount === 1 ? 'the email' : `the ${undeliveredCount} emails`} that did not arrive</span>
+                : <span class="font-medium text-[var(--color-outstock)]" data-undelivered={undeliveredCount}>{undeliveredCount} {undeliveredCount === 1 ? 'email' : 'emails'} to {order.email} {undelivered?.bounced ? 'bounced' : 'not arriving'} - correct the address</span>
+              : 'Correct their email address'}
+          </summary>
+          <form method="post" action={`/api/admin/orders/${order.ref}/email`} class="mt-2 grid gap-2">
+            <label for="customer-email-input" class="sr-only">Their email address</label>
+            <input id="customer-email-input" name="email" type="email" required maxlength="254" value={order.email ?? ''} class="field !py-2 !text-[14px] w-full" />
+            {problem === 'bademail' && <p class="text-[var(--color-outstock)]">That email address does not look right.</p>}
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="submit" class="btn btn-ghost !py-1.5 !text-[13.5px]">Save address</button>
+              <span class="text-[12.5px] text-[#626a79]">Nothing is sent.{undeliveredCount > 0 && ' Then resend from Emails that did not go.'}</span>
+            </div>
+          </form>
+          {['paid', 'dispatched', 'completed'].includes(order.status) && order.email && (
+            <form method="post" action={`/api/admin/orders/${order.ref}/resend-update`} class="mt-2"
+              data-confirm={`Email ${order.email} where their order is up to again?`}>
+              <button type="submit" class="btn btn-ghost !py-1.5 !text-[13.5px]" data-resend-update>Email their latest update again</button>
+              <span class="block mt-1 text-[12.5px] text-[#626a79]">The email they were sent when it was {order.status === 'paid' ? (isCollection ? 'set aside' : 'paid') : order.status === 'dispatched' ? 'sent' : 'completed'}, to the address above. Email only.</span>
+            </form>
+          )}
+          {undeliveredCount > 0 && (
+            <p class="mt-2 text-[12.5px]"><a href="/admin/settings?s=health#failed-emails" class="underline underline-offset-2 text-[var(--color-navy)]">Emails that did not go</a></p>
+          )}
+        </details>
       </CustomerCard>
       <div class="rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white p-4">
         <h2 class="conversation-heading mb-3 font-[family-name:var(--font-display)] text-lg font-semibold">Conversation</h2>
