@@ -46,6 +46,8 @@ async function publicCatalogue() {
   t.ok(/href="\/shipments"[\s\S]*?Shipments/.test(appBar(home)), 'the phone tab bar has a Shipments tab');
   t.ok(/href="\/shipments"/.test(current(await html('/preorders'))) && /href="\/catalogue"/.test(current(await html('/catalogue'))),
     'which is the one lit up on the shipments pages, with Shelves for the catalogue');
+  t.ok(!/data-search-open/.test(appBar(home)) && /data-search-open/.test(home.replace(appBar(home), '')),
+    'search is the header icon only, not a tab as well');
 
   const cat = await html('/catalogue');
   t.ok(/\d+ titles/.test(cat), 'catalogue reports a count');
