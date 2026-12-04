@@ -1549,7 +1549,7 @@ export async function sendBackInStock(
       'We have not held a copy - it is first come. This is the only message you will ' +
       'get about it, and we do not keep your address once it has been used.' +
       contactFooterText('You are getting this because you asked to be told when this book was back.'),
-  });
+  }, { retriesItself: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -1601,5 +1601,5 @@ export async function notifyReviewInvite(input: {
         `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">You can post it with your name or anonymously. We will not ask again about this order.</p>`,
     ),
     text: `How was your order?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview it here: ${link}\n\nWe will not ask again about this order.`,
-  }).catch(() => false);
+  }, { retriesItself: true }).catch(() => false);
 }

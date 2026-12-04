@@ -263,7 +263,7 @@ export async function drainPreorderMail(
       ok = await deliver({
         to: row.email,
         ...preorderEmail(row, row, { subject: row.subject, message: row.message, link: row.link }),
-      });
+      }, { retriesItself: true });
       if (!ok) why = 'the mail provider refused it';
     } catch (err) {
       why = String(err).slice(0, 200);

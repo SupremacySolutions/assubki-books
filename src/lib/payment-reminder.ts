@@ -46,5 +46,5 @@ export async function sendPaymentReminder(order: ReminderCopy & {
         (after ? `<p style="white-space:pre-line">${email.escapeHtml(after)}</p>` : '') +
         email.button(order.link, 'View your order') + email.noReply(order.link),
     ),
-  });
+  }, { retriesItself: true });
 }

@@ -12,7 +12,7 @@ import { env } from 'cloudflare:workers';
 import { d1Usage, compact } from '../../../lib/d1-usage';
 import { webhookHealth, botConfigured, botUsername, ownerOptInLink } from '../../../lib/telegram';
 import { emailUsage, usedAgainstLimits, RESEND_DAILY_LIMIT, RESEND_MONTHLY_LIMIT } from '../../../lib/email-usage';
-import { emailConfigured, emailDryRun, fromAddress, lastEmailError, ownerAddress } from '../../../lib/email';
+import { emailConfigured, emailDryRun, failedEmails, fromAddress, lastEmailError, ownerAddress, type FailedEmail } from '../../../lib/email';
 import { googleBooksReachable, type ProviderState } from '../../../lib/cover-search';
 import { ownerDevices } from '../../../lib/owner-push';
 import { trafficSummary } from '../../../lib/traffic';
@@ -26,7 +26,7 @@ interface Props {
 }
 const { origin, repaired, repairFailure } = Astro.props;
 
-const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googleBooks] = await Promise.all([
+const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googleBooks, unsent] = await Promise.all([
   d1Usage(),
   webhookHealth(origin),
   emailUsage(),
@@ -38,7 +38,34 @@ const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googl
   googleBooksReachable((env as unknown as { GOOGLE_BOOKS_API_KEY?: string }).GOOGLE_BOOKS_API_KEY, {
     signal: AbortSignal.timeout(6_000),
   }).catch((): ProviderState => 'unavailable'),
+  failedEmails().catch((): FailedEmail[] => []),
 ]);
+
+/* What the last press of Resend / Dismiss did, from the redirect. */
+const q = Astro.url.searchParams;
+const mailNote = q.has('mail_sent')
+  ? [
+      `${q.get('mail_sent')} sent.`,
+      q.get('mail_failed') ? `${q.get('mail_failed')} failed again - the reason is beside each one.` : '',
+      q.get('mail_limit') ? 'Stopped: Resend is refusing for being over the limit. Try again after it resets.' : '',
+      q.get('mail_gone') ? 'That one had already been sent or dismissed.' : '',
+    ].filter(Boolean).join(' ')
+  : q.has('mail_dismissed') ? 'Dismissed.' : null;
+
+const ORDER_STATE: Record<string, string> = {
+  requested: 'to confirm',
+  awaiting_payment: 'awaiting payment',
+  paid: 'paid',
+  dispatched: 'posted',
+  ready: 'ready to collect',
+  completed: 'completed',
+  cancelled: 'cancelled',
+};
+const when = (at: number) =>
+  new Date(at * 1000).toLocaleString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London',
+  });
+const toOwner = (addr: string) => addr.toLowerCase() === ownerAddress().toLowerCase();
 
 const mailUsed = mail ? usedAgainstLimits(mail) : null;
 const mailDayShare = mailUsed ? mailUsed.today / RESEND_DAILY_LIMIT : 0;
@@ -58,8 +85,8 @@ interface Line { name: string; state: State; detail: string; action?: { label: s
 const lines: Line[] = [
   !emailConfigured()
     ? { name: 'Customer email', state: 'bad', detail: 'Not set up, so customers are not emailed. RESEND_API_KEY is missing.', action: { label: 'How to set it up', href: '#email' } }
-    : mailStopped || mailError
-      ? { name: 'Customer email', state: 'bad', detail: mailStopped ? 'Stopped: over the sending limit until it resets.' : `Failing as ${fromAddress()}: ${mailError}`, action: { label: 'See what went wrong', href: '#email' } }
+    : mailStopped || mailError || unsent.length
+      ? { name: 'Customer email', state: 'bad', detail: mailStopped ? 'Stopped: over the sending limit until it resets.' : mailError ? `Failing as ${fromAddress()}: ${mailError}` : `${unsent.length} ${unsent.length === 1 ? 'email' : 'emails'} did not go and can be sent again.`, action: { label: unsent.length ? 'See them' : 'See what went wrong', href: unsent.length ? '#failed-emails' : '#email' } }
       : { name: 'Customer email', state: 'ok', detail: `Sending · order copies go to ${ownerAddress()}` },
   !botConfigured()
     ? { name: 'Telegram bot and channel', state: 'bad', detail: 'Not set up. TELEGRAM_BOT_TOKEN is missing.' }
@@ -200,7 +227,7 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
             <p class="mb-3 font-semibold text-[var(--color-outstock)]">
               Email has stopped: Resend refused a send for being over the
               {mail.refused.kind === 'daily' ? ' daily ' : ' monthly '}limit. Nothing will reach customers until it
-              resets{mail.refused.kind === 'daily' ? ' at 1am (midnight UTC)' : ''}.
+              resets{mail.refused.kind === 'daily' ? ' at midnight UTC (midnight in winter, 1am in summer, UK time)' : ''}.
             </p>
           )}
           <div class="grid gap-4 sm:grid-cols-2">
@@ -235,6 +262,73 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
               ? "Resend's own count, which includes anything else sending from the same Resend account."
               : "Counted by the shop as it sends. Resend's own figure appears here after its next send, if it reports one."}
           </p>
+        </>
+      )}
+    </div>
+  </section>
+
+  {/*
+    * Emails that did not go, kept whole so they can be sent again.
+    *
+    * An order confirmation refused for being over the free plan's 100 a day
+    * used to be lost with nothing to say which customer had not heard. Each
+    * shows the order's status now: an "order confirmed" email for an order
+    * since cancelled is one to dismiss, not send.
+    */}
+  <section id="failed-emails" aria-labelledby="failed-emails-title">
+    <h3 id="failed-emails-title" class="eyebrow mb-2">Emails that did not go</h3>
+    <div class:list={['p-4 bg-white border rounded-[var(--radius-panel)] text-[14.5px]', unsent.length ? 'border-[var(--color-outstock)]' : 'border-[var(--color-rule-soft)]']}>
+      {mailNote && <p class="mb-3 text-[13.5px] font-medium text-[var(--color-navy)]" role="status" data-mail-note>{mailNote}</p>}
+      {unsent.length === 0 ? (
+        <p class="text-[var(--color-ink-soft)]" data-failed-emails="0">
+          None. Any email Resend refuses shows here with the reason, to send again once it can go.
+          Arrival notices, pre-order mailings, stock alerts and review requests are not listed: they try again by themselves.
+        </p>
+      ) : (
+        <>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p data-failed-emails={unsent.length}>
+              <span class="font-semibold">{unsent.length} {unsent.length === 1 ? 'email' : 'emails'}</span> did not go.
+              {unsent.some((u) => u.over_limit) && <> Those refused for the daily limit can go after midnight UTC.</>}
+            </p>
+            {unsent.length > 1 && (
+              <form method="post" action="/api/admin/emails/resend">
+                <input type="hidden" name="all" value="1" />
+                <button type="submit" class="btn btn-primary !py-2 !text-[14px]">Resend all{unsent.length > 25 ? ' (25 at a time)' : ''}</button>
+              </form>
+            )}
+          </div>
+          <ul class="mt-3 divide-y divide-[#f0eee9] border-t border-[#f0eee9]">
+            {unsent.map((u) => (
+              <li class="py-3 flex flex-wrap items-start gap-x-4 gap-y-2" data-failed-email={u.id}>
+                <div class="flex-[1_1_280px] min-w-0">
+                  <p class="font-medium break-words">{u.subject}</p>
+                  <p class="mt-0.5 text-[13px] text-[#626a79] break-words">
+                    To {toOwner(u.to_addr) ? 'you' : u.to_addr} · {when(u.failed_at)}
+                    {u.attempts > 1 && <> · tried {u.attempts} times</>}
+                    {u.order_ref && (
+                      <> · <a href={`/admin/orders/${u.order_ref}`} class="underline underline-offset-2 text-[var(--color-navy)]">{u.order_ref}</a>
+                        {u.order_status && <>, now {ORDER_STATE[u.order_status] ?? u.order_status}</>}</>
+                    )}
+                  </p>
+                  <p class="mt-1 text-[13px] text-[var(--color-outstock)] break-words">
+                    {u.over_limit ? 'Over the sending limit' : 'Refused'}: <span class="font-mono">{u.reason}</span>
+                  </p>
+                </div>
+                <div class="flex gap-2 max-sm:w-full">
+                  <form method="post" action="/api/admin/emails/resend" class="max-sm:flex-1">
+                    <input type="hidden" name="id" value={u.id} />
+                    <button type="submit" class="btn btn-primary !py-2 !text-[14px] max-sm:w-full">Resend</button>
+                  </form>
+                  <form method="post" action="/api/admin/emails/dismiss" class="max-sm:flex-1">
+                    <input type="hidden" name="id" value={u.id} />
+                    <button type="submit" class="btn btn-ghost !py-2 !text-[14px] max-sm:w-full">Dismiss</button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p class="mt-3 text-[12.5px] text-[#626a79]">Each is sent again exactly as it was written. Kept for thirty days.</p>
         </>
       )}
     </div>

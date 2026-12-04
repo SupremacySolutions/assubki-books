@@ -90,7 +90,7 @@ async function tellByEmail(notice: QueuedNotice, origin: string): Promise<boolea
       } so we can keep them for you.\n\n` +
       `If you need longer, or would rather not go ahead, tell us on your order page.\n\n` +
       `${link}${noReplyText(link)}`,
-  });
+  }, { retriesItself: true });
 }
 
 async function tellByTelegram(notice: QueuedNotice, origin: string): Promise<boolean> {

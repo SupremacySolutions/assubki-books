@@ -189,7 +189,7 @@ export async function notifyRequestGroup(key: string, bookId: number, origin: st
       subject,
       html: shell(subject, listing.title, `<p>السلام عليكم,</p><p>${title} is now in stock.</p>${button(href, 'View the book')}${contactFooter(footer)}`),
       text: `السلام عليكم,\n\n${listing.title} is now in stock.\n${href}\n\n${contactFooterText(footer)}`,
-    });
+    }, { retriesItself: true });
     if (delivered) {
       sent++;
     } else {
