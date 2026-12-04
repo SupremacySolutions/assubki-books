@@ -106,7 +106,7 @@ export default async function () {
                     WHERE o.ref = '${onlyMissing.ref}'`)).n === 0,
     'and is not also queued a "your books are here" email');
   t.ok((await one(`SELECT COUNT(*) AS n FROM order_amendments a JOIN orders o ON o.id = a.order_id
-                    WHERE o.ref = '${mixed.ref}' AND a.note LIKE '%not expected any time soon%'`)).n === 1,
+                    WHERE o.ref = '${mixed.ref}' AND a.note LIKE '%did not come with this shipment. Hopefully%'`)).n === 1,
     'and the customer is told why, in the amendment');
   t.ok((await one(`SELECT COUNT(*) AS n FROM books WHERE id = ${missing.id}`)).n === 0,
     'the title comes off the shipment');

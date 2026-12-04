@@ -90,12 +90,17 @@ export const POST: APIRoute = async (context) => {
 
   const name = book.title.trim() || 'This title';
   const short = name.length > 80 ? `${name.slice(0, 77)}...` : name;
+  /*
+   * The reason, in the shop's words. The email around it already says the
+   * title came off and the rest is unchanged (or that the order was cancelled
+   * and nothing was charged), so this only says why. It names the title
+   * because the same note sits alone in the customer's message thread.
+   */
   const amendNote =
-    `Sorry - "${short}" did not come with ${book.shipment_title} and is not expected any time soon, ` +
-    'so we have taken it off your order. The rest of your order carries on as normal.';
+    `Unfortunately "${short}" did not come with this shipment. Hopefully we will have it in again soon.`;
   const cancelNote =
-    `Sorry - "${short}" did not come with ${book.shipment_title} and is not expected any time soon. ` +
-    'It was the only book on this order, so we have had to cancel it. Nothing is owed.';
+    `Unfortunately "${short}" did not come with this shipment, and it was the only book on this order, ` +
+    'so we have cancelled the order. Hopefully we will have it in again soon.';
 
   /*
    * Nothing more of it is expected beyond what orders already hold, so no new

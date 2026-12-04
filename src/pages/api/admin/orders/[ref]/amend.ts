@@ -361,6 +361,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
       qty: r.qty,
       pricePence: r.pricePence,
       multibuyPence: r.multibuyPence,
+      fromIncoming: Boolean(r.fromIncoming),
     })),
     items: remaining.map((i) => ({
       title: i.title_snapshot,
