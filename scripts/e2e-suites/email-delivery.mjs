@@ -42,7 +42,7 @@ export default async function emailDelivery() {
 }
 
 async function run(t) {
-  const book = await makeBook({ stock: '4', price: '7.00' });
+  const book = await makeBook({ stock: '9', price: '7.00' });
   const sentTo = async (ref) => db(`SELECT resend_id, to_addr, subject FROM email_sent WHERE order_ref = '${ref}' ORDER BY sent_at, rowid`);
 
   /* Every customer email is kept briefly, under its id; the owner's are not. */
@@ -63,12 +63,19 @@ async function run(t) {
   /* A delay puts it in the box; delivery takes it out again. */
   const delayed = await report('email.delivery_delayed', emailId);
   const row = () => one(`SELECT id, kind, reason, to_addr, dismissed_at, resent_at FROM email_failures WHERE resend_id = '${emailId}'`);
-  t.ok(delayed.body.done === 'kept' && (await row()).kind === 'delayed', 'a delay puts the email in the box');
+  t.ok(delayed.body.done === 'kept' && (await row()).kind === 'delayed', 'a delay is recorded');
+  t.ok(!visibleText(await html(`/admin/orders/${order.ref}`)).includes('not arriving'),
+    'but not shown for its first hour, while Resend is still trying');
+  await db(`UPDATE email_failures SET failed_at = unixepoch() - 7200 WHERE resend_id = '${emailId}'`);
   const orderPage = visibleText(await html(`/admin/orders/${order.ref}`));
   t.ok(orderPage.includes('1 email to someone@hormail.com not arriving - correct the address'),
     'the order says an email to that address is not arriving');
   t.ok((await report('email.delivered', emailId)).body.done === 'cleared' && (await row()).dismissed_at !== null,
     'a delivery after the delay clears it by itself');
+
+  /* A delay reported after the delivery (out of order) is ignored. */
+  t.ok((await report('email.delivery_delayed', emailId)).body.done === 'nothing',
+    'a delay reported after the delivery does not put it back');
 
   /* A bounce after a delay is one row, a bounce. */
   const second = await placeOrder(book.id, 'collection', { email: 'other@hormail.com' });
@@ -84,6 +91,19 @@ async function run(t) {
     'Emails that did not go shows it as bounced, with where to put the address right');
   t.ok((await report('email.bounced', `re_${randomUUID()}`)).body.done === 'unknown', 'a report for an email not kept is ignored');
 
+  /* A delay is not swept up by Resend all: it may yet arrive. */
+  const fourth = await placeOrder(book.id, 'collection', { email: 'slow@example.invalid' });
+  await new Promise((r) => setTimeout(r, 1500));
+  const fourthId = (await sentTo(fourth.ref))[0]?.resend_id;
+  await report('email.delivery_delayed', fourthId);
+  await db(`UPDATE email_failures SET failed_at = unixepoch() - 7200 WHERE resend_id = '${fourthId}'`);
+  await admin('/api/admin/emails/resend', { all: '1' });
+  const slow = await one(`SELECT resent_at FROM email_failures WHERE resend_id = '${fourthId}'`);
+  const bouncedStill = await one(`SELECT resent_at FROM email_failures WHERE id = ${bounced[0].id}`);
+  t.ok(slow.resent_at === null && bouncedStill.resent_at === null,
+    'Resend all leaves delayed and bounced emails alone: they are resent one at a time');
+  await db(`UPDATE email_failures SET dismissed_at = unixepoch() WHERE resend_id = '${fourthId}'`);
+
   /* Correct the address on the order; the waiting email follows it. */
   const bad = await admin(`/api/admin/orders/${second.ref}/email`, { email: 'not an address' });
   t.ok(bad.location.includes('e=bademail'), 'an address that is not one is refused');
@@ -92,6 +112,8 @@ async function run(t) {
   const moved = await one(`SELECT to_addr FROM email_failures WHERE id = ${bounced[0].id}`);
   t.ok(fixed.location.includes('saved=email') && after.email === 'other@hotmail.com' && moved.to_addr === 'other@hotmail.com',
     'correcting it on the order changes the order and the waiting email');
+  t.ok(visibleText(await html(`/admin/orders/${second.ref}`)).includes('Address corrected - resend the email that did not arrive'),
+    'and the order then says the address is corrected, not that the new one bounced');
 
   const resent = await admin('/api/admin/emails/resend', { id: String(bounced[0].id) });
   const newCopy = (await sentTo(second.ref)).at(-1);
@@ -112,4 +134,18 @@ async function run(t) {
   await report('email.bounced', thirdId);
   t.ok((await one(`SELECT to_addr FROM email_failures WHERE resend_id = '${thirdId}'`)).to_addr === 'late@hotmail.com',
     'a bounce reported after the address was corrected is kept for the corrected address');
+
+  /* An older email cannot come from the box: the latest update is sent afresh. */
+  const paid = await placeOrder(book.id, 'delivery', { email: 'paid@hormail.com' });
+  await admin(`/api/admin/orders/${paid.ref}/confirm`, { postage: '3.95' });
+  await admin(`/api/admin/orders/${paid.ref}/status`, { status: 'paid' });
+  t.ok(!(await html(`/admin/orders/${third.ref}`)).includes('data-resend-update'),
+    'an order still to be confirmed has no "latest update" to send again');
+  t.ok((await html(`/admin/orders/${paid.ref}`)).includes('data-resend-update'), 'a paid order does');
+  await admin(`/api/admin/orders/${paid.ref}/email`, { email: 'paid@hotmail.com' });
+  const again = await admin(`/api/admin/orders/${paid.ref}/resend-update`);
+  await new Promise((r) => setTimeout(r, 1000));
+  const latest = (await sentTo(paid.ref)).at(-1);
+  t.ok(again.location.includes('saved=resent') && latest?.to_addr === 'paid@hotmail.com' && /Payment received/.test(latest?.subject ?? ''),
+    `"Email their latest update again" sends the payment email to the corrected address (${latest?.subject})`);
 }

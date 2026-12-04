@@ -5,7 +5,7 @@
 -- took all three of his emails and every one sat at "Delivery Delayed", and
 -- nothing in the portal said so. Resend reports what happens after it takes
 -- an email to a webhook (/api/email-events), so the shop now keeps a short
--- copy of each customer email it sends, and a bounce or a delay puts that
+-- copy of each customer email about an order, and a bounce or a delay puts that
 -- copy in the box beside the refusals, to be sent again once the address is
 -- put right.
 --
@@ -20,7 +20,10 @@ CREATE TABLE IF NOT EXISTS email_sent (
   body_text  TEXT    NOT NULL,
   reply_to   TEXT,
   order_ref  TEXT,
-  sent_at    INTEGER NOT NULL DEFAULT (unixepoch())
+  sent_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+  -- Set by Resend's delivery report. Reports can arrive out of order, so a
+  -- delay reported after the delivery must not put it in the box.
+  delivered_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_email_sent_at ON email_sent (sent_at);
 

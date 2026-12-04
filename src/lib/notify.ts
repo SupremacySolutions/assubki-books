@@ -1050,6 +1050,8 @@ async function sendStatusChange(input: {
   items?: { title: string; qty: number }[];
   /** What was paid, said back on the payment email. */
   totalPence?: number | null;
+  /** Sent again by email only (after an address was put right): no Telegram or push. */
+  emailOnly?: boolean;
 }): Promise<void> {
   /*
    * A cancellation usually has a reason, and the standing wording cannot know
@@ -1148,7 +1150,7 @@ async function sendStatusChange(input: {
         `${link}\n` +
         noReplyText(link),
     }),
-    input.telegramChatId && botConfigured()
+    input.telegramChatId && botConfigured() && !input.emailOnly
       ? sendMessage(
           input.telegramChatId,
           `*${esc(copy.subject)}*\n\n${esc(copy.line)}` +
@@ -1159,11 +1161,13 @@ async function sendStatusChange(input: {
             (askReview ? `\n\n${esc('How was your order?')} ${mdLink('Review it', `${link}#review`)}` : ''),
         )
       : Promise.resolve(false),
-    pushToOrder(input.ref, {
-      title: heading,
-      body: copy.line + (paidLine ? ` ${paidLine}` : ''),
-      url: link,
-    }),
+    input.emailOnly
+      ? Promise.resolve()
+      : pushToOrder(input.ref, {
+          title: heading,
+          body: copy.line + (paidLine ? ` ${paidLine}` : ''),
+          url: link,
+        }),
   ]);
 
   if (askReview) {

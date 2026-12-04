@@ -38,6 +38,10 @@ export const POST: APIRoute = async ({ request, url }) => {
     const { results } = await env.DB.prepare(
       `SELECT f.id FROM email_failures f LEFT JOIN orders o ON o.ref = f.order_ref
         WHERE f.resent_at IS NULL AND f.dismissed_at IS NULL AND f.lease_until <= unixepoch()
+          -- Refusals only. A delay may yet arrive, and a bounce goes back to
+          -- the same address until it is put right: those are resent one at
+          -- a time, knowingly.
+          AND f.kind = 'refused'
           AND COALESCE(o.status, '') <> 'cancelled'
         ORDER BY f.failed_at, f.id LIMIT ?`,
     )

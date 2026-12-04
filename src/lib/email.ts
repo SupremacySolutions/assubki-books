@@ -172,12 +172,17 @@ const orderRefOf = (subject: string) => subject.match(/\bASB-[A-Z0-9]{4,}\b/)?.[
  */
 async function keepSent(msg: Message, resendId: string): Promise<void> {
   if (msg.to.trim().toLowerCase() === ownerAddress().trim().toLowerCase()) return;
+  /* Only emails about an order: their address can be put right on the order
+     and the email sent again. A mailing (pre-orders, stock alerts) bouncing
+     has nothing to correct, and its own queue already counts it sent. */
+  const orderRef = orderRefOf(msg.subject);
+  if (!orderRef) return;
   try {
     await env.DB.prepare(
       `INSERT OR IGNORE INTO email_sent (resend_id, to_addr, subject, html, body_text, reply_to, order_ref)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(resendId, msg.to, msg.subject, msg.html, msg.text, msg.replyTo ?? null, orderRefOf(msg.subject))
+      .bind(resendId, msg.to, msg.subject, msg.html, msg.text, msg.replyTo ?? null, orderRef)
       .run();
   } catch (err) {
     /* never let the copy break a send path */
@@ -314,6 +319,13 @@ export async function pruneEmailFailures(db: D1Database): Promise<number> {
   return done.meta.changes ?? 0;
 }
 
+/**
+ * A delay is shown only once it is an hour old. Most clear in minutes (a mail
+ * server asking Resend to try again later), and one resent while Resend is
+ * still trying reaches the customer twice.
+ */
+export const DELAY_GRACE = 3600;
+
 export interface FailedEmail {
   id: number;
   to_addr: string;
@@ -337,6 +349,7 @@ export async function failedEmails(limit = 100): Promise<FailedEmail[]> {
             f.attempts, f.last_try_at, o.status AS order_status
        FROM email_failures f LEFT JOIN orders o ON o.ref = f.order_ref
       WHERE f.resent_at IS NULL AND f.dismissed_at IS NULL
+        AND NOT (f.kind = 'delayed' AND f.failed_at > unixepoch() - ${DELAY_GRACE})
       ORDER BY f.failed_at, f.id
       LIMIT ?`,
   )
@@ -347,7 +360,8 @@ export async function failedEmails(limit = 100): Promise<FailedEmail[]> {
 
 export async function failedEmailCount(): Promise<number> {
   const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM email_failures WHERE resent_at IS NULL AND dismissed_at IS NULL`,
+    `SELECT COUNT(*) AS n FROM email_failures WHERE resent_at IS NULL AND dismissed_at IS NULL
+      AND NOT (kind = 'delayed' AND failed_at > unixepoch() - ${DELAY_GRACE})`,
   ).first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -391,7 +405,7 @@ export async function resendFailed(id: number): Promise<ResendResult> {
     return 'sent';
   }
   await env.DB.prepare(
-    `UPDATE email_failures SET lease_until = 0, reason = ?, over_limit = ? WHERE id = ?`,
+    `UPDATE email_failures SET lease_until = 0, reason = ?, over_limit = ?, kind = 'refused' WHERE id = ?`,
   )
     .bind(result.reason.slice(0, 500), result.overLimit ? 1 : 0, id)
     .run();
@@ -615,6 +629,9 @@ export async function recordDeliveryProblem(
   detail?: string | null,
 ): Promise<'kept' | 'cleared' | 'unknown' | 'nothing'> {
   if (type === 'email.delivered') {
+    await env.DB.prepare(`UPDATE email_sent SET delivered_at = COALESCE(delivered_at, unixepoch()) WHERE resend_id = ?`)
+      .bind(resendId)
+      .run();
     const done = await env.DB.prepare(
       `UPDATE email_failures SET dismissed_at = unixepoch()
         WHERE resend_id = ? AND kind = 'delayed' AND resent_at IS NULL AND dismissed_at IS NULL`,
@@ -625,8 +642,10 @@ export async function recordDeliveryProblem(
   }
   const copy = await env.DB.prepare(`SELECT * FROM email_sent WHERE resend_id = ?`)
     .bind(resendId)
-    .first<{ to_addr: string; subject: string; html: string; body_text: string; reply_to: string | null; order_ref: string | null }>();
+    .first<{ to_addr: string; subject: string; html: string; body_text: string; reply_to: string | null; order_ref: string | null; delivered_at: number | null }>();
   if (!copy) return 'unknown';
+  /* A delay reported after the delivery (reports can arrive out of order). */
+  if (copy.delivered_at && type === 'email.delivery_delayed') return 'nothing';
   /* To the address on the order now: if the owner has already put a typo
      right (api/admin/orders/[ref]/email), Resend should not go back to it. */
   const current = copy.order_ref

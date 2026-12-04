@@ -50,7 +50,29 @@ function distance(a: string, b: string): number {
   return d[a.length][b.length];
 }
 
-/** The corrected address, or null when the domain looks right or is not close to a known one. */
+/*
+ * Endings that are a slip for .com or .co.uk rather than a real country's:
+ * yahoo.co.in or hotmail.ca are somebody's real address and must be left be.
+ */
+const SLIPPED_ENDINGS = new Set([
+  'con', 'cmo', 'cm', 'co', 'om', 'comm', 'vom', 'xom', 'c0m', 'coom', 'cpm', 'cim',
+  'co.ul', 'co.um', 'co.ku', 'co.k', 'couk', 'co.uk.', 'co.ukk', 'co.yk', 'co.jk', 'co.uj', 'cok.uk',
+]);
+
+const split = (domain: string) => {
+  const dot = domain.indexOf('.');
+  return dot < 0 ? { name: domain, ending: '' } : { name: domain.slice(0, dot), ending: domain.slice(dot + 1) };
+};
+
+/**
+ * The corrected address, or null when the domain looks right or is not a
+ * near miss of a known one.
+ *
+ * Either the name is a slip with the ending exactly right ("hormail.com",
+ * "gmial.com", "yahooo.co.uk"), or the name is right and the ending is a
+ * known slip ("gmail.con", "hotmail.co.ul"). Never both, and never a change
+ * of country: that is how a real address gets "corrected" into a stranger's.
+ */
 export function suggestEmail(value: string): string | null {
   const email = value.trim();
   const at = email.lastIndexOf('@');
@@ -58,18 +80,24 @@ export function suggestEmail(value: string): string | null {
   const local = email.slice(0, at);
   const domain = email.slice(at + 1).toLowerCase();
   if (PROVIDERS.includes(domain) || ALSO_REAL.includes(domain)) return null;
+  const typed = split(domain);
 
   let best: string | null = null;
   let bestDistance = Infinity;
   for (const provider of PROVIDERS) {
-    const gap = distance(domain, provider);
+    const known = split(provider);
+    let gap = Infinity;
+    if (typed.ending === known.ending && typed.name !== known.name) {
+      const nameGap = distance(typed.name, known.name);
+      if (nameGap <= (known.name.length <= 5 ? 1 : 2)) gap = nameGap;
+    } else if (typed.name === known.name && SLIPPED_ENDINGS.has(typed.ending)) {
+      const endingGap = distance(typed.ending, known.ending);
+      if (endingGap <= 2) gap = endingGap;
+    }
     if (gap < bestDistance) {
       best = provider;
       bestDistance = gap;
     }
   }
-  /* One slip in a short domain, two in a longer one: "hormail.com",
-     "gmial.com", "hotmail.con", "gmail.co", "yahoo.co.ul". */
-  const allowed = domain.length <= 8 ? 1 : 2;
-  return best && bestDistance > 0 && bestDistance <= allowed ? `${local}@${best}` : null;
+  return best ? `${local}@${best}` : null;
 }
