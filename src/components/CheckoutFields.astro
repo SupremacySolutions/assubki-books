@@ -66,7 +66,12 @@ const {
           <div>
             <label for="email" class="block text-[14.5px] font-medium mb-1.5">Email</label>
             <input id="email" name="email" type="email" required autocomplete="email" maxlength="254"
-              class="field" aria-describedby="email-error" />
+              class="field" aria-describedby="email-error email-suggest" />
+            {/* "hormail.com" for "hotmail.com" (lib/email-typo): offered, never forced. */}
+            <p id="email-suggest" hidden aria-live="polite" class="mt-1.5 text-[13.5px] text-[var(--color-ink)]">
+              Did you mean
+              {' '}<button type="button" data-email-suggest class="font-medium text-[var(--color-navy)] underline underline-offset-2 break-all"></button>?
+            </p>
             <p class="mt-1.5 text-[13px] text-[var(--color-ink-faint)]">
               Your confirmation and payment details come here.
             </p>

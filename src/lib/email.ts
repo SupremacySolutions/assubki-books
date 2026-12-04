@@ -159,6 +159,38 @@ export interface DeliverOptions {
 
 type Attempt = { ok: true } | { ok: false; reason: string; overLimit: boolean };
 
+/** The order an email is about, from the ASB-XXXX in its subject. */
+const orderRefOf = (subject: string) => subject.match(/\bASB-[A-Z0-9]{4,}\b/)?.[0] ?? null;
+
+/**
+ * A short copy of a customer email Resend took, under Resend's id for it.
+ *
+ * Taking it is not delivering it: a mistyped address ("hormail.com") is
+ * accepted and then never arrives. Resend reports that to /api/email-events,
+ * which finds the copy here and puts it in the box of emails that did not go
+ * (recordDeliveryProblem). The owner's own copies are not kept, as there.
+ */
+async function keepSent(msg: Message, resendId: string): Promise<void> {
+  if (msg.to.trim().toLowerCase() === ownerAddress().trim().toLowerCase()) return;
+  try {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO email_sent (resend_id, to_addr, subject, html, body_text, reply_to, order_ref)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(resendId, msg.to, msg.subject, msg.html, msg.text, msg.replyTo ?? null, orderRefOf(msg.subject))
+      .run();
+  } catch (err) {
+    /* never let the copy break a send path */
+    console.error('[email] could not keep a copy of the sent email', err);
+  }
+}
+
+/** Seven days: Resend reports a bounce or a delay within hours. */
+export async function pruneSentEmails(db: D1Database): Promise<number> {
+  const done = await db.prepare(`DELETE FROM email_sent WHERE sent_at < unixepoch() - 7 * 86400`).run();
+  return done.meta.changes ?? 0;
+}
+
 /** In a dry run, mail to this domain fails, so the tests can see a failure kept. */
 const DRY_RUN_FAILS = '@fail.invalid';
 
@@ -172,6 +204,8 @@ async function attempt(msg: Message): Promise<Attempt> {
       return { ok: false, reason: 'Dry run: this test address always fails.', overLimit: false };
     }
     console.log(`[email] dry run → ${msg.to}: ${msg.subject}`);
+    // An id of its own, so the tests can report a bounce against it.
+    await keepSent(msg, `dry-${crypto.randomUUID()}`);
     return { ok: true };
   }
 
@@ -218,6 +252,11 @@ async function attempt(msg: Message): Promise<Attempt> {
     }
     await clearFailure();
     await recordUsage(true, res);
+    const id = await res
+      .json()
+      .then((body) => (body as { id?: unknown }).id)
+      .catch(() => null);
+    if (typeof id === 'string' && id) await keepSent(msg, id);
     return { ok: true };
   } catch (err) {
     console.error(`[email] send threw → ${msg.to}:`, err);
@@ -246,7 +285,7 @@ async function keepFailed(msg: Message, reason: string, overLimit: boolean): Pro
         msg.html,
         msg.text,
         msg.replyTo ?? null,
-        msg.subject.match(/\bASB-[A-Z0-9]{4,}\b/)?.[0] ?? null,
+        orderRefOf(msg.subject),
         reason.slice(0, 500),
         overLimit ? 1 : 0,
       ),
@@ -282,6 +321,8 @@ export interface FailedEmail {
   order_ref: string | null;
   reason: string;
   over_limit: number;
+  /** 'refused' by Resend, 'bounced' by their mail server, or 'delayed' (not arrived yet). */
+  kind: 'refused' | 'bounced' | 'delayed';
   failed_at: number;
   attempts: number;
   last_try_at: number;
@@ -292,7 +333,7 @@ export interface FailedEmail {
 /** Emails still waiting to be sent again or dismissed, oldest first. */
 export async function failedEmails(limit = 100): Promise<FailedEmail[]> {
   const { results } = await env.DB.prepare(
-    `SELECT f.id, f.to_addr, f.subject, f.order_ref, f.reason, f.over_limit, f.failed_at,
+    `SELECT f.id, f.to_addr, f.subject, f.order_ref, f.reason, f.over_limit, f.kind, f.failed_at,
             f.attempts, f.last_try_at, o.status AS order_status
        FROM email_failures f LEFT JOIN orders o ON o.ref = f.order_ref
       WHERE f.resent_at IS NULL AND f.dismissed_at IS NULL
@@ -555,4 +596,59 @@ export function itemRows(
       : '';
 
   return `<table style="width:100%;border-collapse:collapse;font-size:15px">${rows}${subtotalRow}${extras}${total}</table>`;
+}
+
+export type DeliveryEvent = 'email.bounced' | 'email.delivery_delayed' | 'email.delivered';
+
+/**
+ * What Resend says happened to an email after it took it.
+ *
+ * A bounce or a delay puts the kept copy in the box of emails that did not go,
+ * once per email: a delay that later bounces becomes a bounce, never a second
+ * row. A delivery takes a delay back out, as nothing is wrong any more.
+ *
+ * Returns what it did, for the webhook's answer and the tests.
+ */
+export async function recordDeliveryProblem(
+  type: DeliveryEvent,
+  resendId: string,
+  detail?: string | null,
+): Promise<'kept' | 'cleared' | 'unknown' | 'nothing'> {
+  if (type === 'email.delivered') {
+    const done = await env.DB.prepare(
+      `UPDATE email_failures SET dismissed_at = unixepoch()
+        WHERE resend_id = ? AND kind = 'delayed' AND resent_at IS NULL AND dismissed_at IS NULL`,
+    )
+      .bind(resendId)
+      .run();
+    return (done.meta.changes ?? 0) > 0 ? 'cleared' : 'nothing';
+  }
+  const copy = await env.DB.prepare(`SELECT * FROM email_sent WHERE resend_id = ?`)
+    .bind(resendId)
+    .first<{ to_addr: string; subject: string; html: string; body_text: string; reply_to: string | null; order_ref: string | null }>();
+  if (!copy) return 'unknown';
+  /* To the address on the order now: if the owner has already put a typo
+     right (api/admin/orders/[ref]/email), Resend should not go back to it. */
+  const current = copy.order_ref
+    ? await env.DB.prepare(`SELECT email FROM orders WHERE ref = ?`)
+        .bind(copy.order_ref)
+        .first<{ email: string | null }>()
+    : null;
+  const to = current?.email?.trim() || copy.to_addr;
+  const bounced = type === 'email.bounced';
+  const reason = bounced
+    ? `Bounced: ${detail?.trim() || 'their mail server would not take it'}. Check the address is spelt right.`
+    : 'Not delivered yet: their mail server is not accepting it. Often the address is mistyped - check it.';
+  await env.DB.prepare(
+    `INSERT INTO email_failures (to_addr, subject, html, body_text, reply_to, order_ref, reason, over_limit, kind, resend_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+     ON CONFLICT (resend_id) WHERE resend_id IS NOT NULL DO UPDATE SET
+       kind = CASE WHEN email_failures.kind = 'bounced' THEN 'bounced' ELSE excluded.kind END,
+       reason = CASE WHEN email_failures.kind = 'bounced' THEN email_failures.reason ELSE excluded.reason END,
+       dismissed_at = CASE WHEN excluded.kind = 'bounced' AND email_failures.kind = 'delayed' THEN NULL ELSE email_failures.dismissed_at END`,
+  )
+    .bind(to, copy.subject, copy.html, copy.body_text, copy.reply_to, copy.order_ref,
+      reason.slice(0, 500), bounced ? 'bounced' : 'delayed', resendId)
+    .run();
+  return 'kept';
 }

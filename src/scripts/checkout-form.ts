@@ -13,6 +13,7 @@
  */
 
 import { checkOrder, type Field } from '../lib/validate.ts';
+import { suggestEmail } from '../lib/email-typo.ts';
 import { addressLabels, postcodeRequired, formatAddress, COUNTRIES } from '../lib/address.ts';
 import { lookupPostcode, tidyPostcode, looksLikePostcode } from '../lib/postcode-lookup.ts';
 
@@ -174,6 +175,28 @@ export function wireCheckoutForm(
   }
 
   paintCountry();
+
+  // A near-miss email domain ("hormail.com") is offered its correction.
+  const emailInput = fieldEl('email');
+  const emailSuggest = document.querySelector<HTMLElement>('#email-suggest');
+  const emailSuggestButton = emailSuggest?.querySelector<HTMLButtonElement>('[data-email-suggest]');
+  const paintEmailSuggest = () => {
+    if (!emailInput || !emailSuggest || !emailSuggestButton) return;
+    const better = suggestEmail(emailInput.value);
+    emailSuggestButton.textContent = better ?? '';
+    emailSuggest.hidden = !better;
+  };
+  emailInput?.addEventListener('blur', paintEmailSuggest);
+  emailInput?.addEventListener('input', () => {
+    if (emailSuggest) emailSuggest.hidden = true;
+  });
+  emailSuggestButton?.addEventListener('click', () => {
+    if (!emailInput || !emailSuggestButton.textContent) return;
+    emailInput.value = emailSuggestButton.textContent;
+    emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+    emailSuggest!.hidden = true;
+    emailInput.focus();
+  });
 
   // Checked as they leave a field, not as they type it: telling someone their
   // email is wrong while they are still typing it is nagging, not helping.
@@ -488,6 +511,8 @@ export function wireCheckoutForm(
     }
   });
   paintSteps();
+  // A remembered address with a slip in it is offered its correction too.
+  paintEmailSuggest();
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
