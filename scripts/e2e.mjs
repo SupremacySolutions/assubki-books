@@ -7097,7 +7097,7 @@ async function shipments() {
   const lapsedBox = (await html('/admin')).match(/data-need="reservations"[^>]*/)?.[0] ?? '';
   t.ok(/data-state="overdue"/.test(lapsedBox) && Number(lapsedBox.match(/data-count="(\d+)"/)?.[1]) >= 1,
     `the dashboard warns about it (${lapsedBox.match(/data-state="\w+"/)?.[0]})`);
-  t.ok(/week to reply ran out/.test(visibleText(await html('/admin/orders?kind=reservations'))),
+  t.ok(/week set aside ran out/.test(visibleText(await html('/admin/orders?kind=reservations'))),
     'and so does the reservations list');
   const lapsedPage = visibleText(await html(`/admin/orders/${first.ref}`));
   t.ok(lapsedPage.includes('Nothing has been cancelled') && lapsedPage.includes('Give them another week'),
@@ -7115,7 +7115,7 @@ async function shipments() {
    * a book somebody else is waiting on.
    */
   const orderPage = await html(`/admin/orders/${first.ref}`);
-  t.ok(/days to reply|week is up/.test(orderPage) && orderPage.includes('Give them another week'),
+  t.ok(/set aside \d+ more days?|week is up/.test(orderPage) && orderPage.includes('Give them another week'),
     'a reservation on the clock says so in the portal, with a way to extend it');
 
   await db(`UPDATE orders SET pay_by = unixepoch() - 86400 WHERE id = ${order.id}`);

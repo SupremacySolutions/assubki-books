@@ -383,8 +383,8 @@ const summary = lapsed
     ? 'They asked to cancel'
     : waitingOnReply && replyBy
       ? daysLeft > 0
-        ? `Reserved books · ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} to reply`
-        : `Week to reply ran out ${shortWhen(replyBy.getTime() / 1000)}`
+        ? `Reserved books · set aside ${daysLeft} more ${daysLeft === 1 ? 'day' : 'days'}`
+        : `Week set aside ran out ${shortWhen(replyBy.getTime() / 1000)}`
       : order.completed_at
         ? `Closed ${shortWhen(order.completed_at)}`
         : order.dispatched_at
@@ -797,7 +797,7 @@ const [strip, ...demotedFlags] = flags;
       <section class="bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] border-l-[3px] border-l-[#d9a23a] p-5">
         <h2 class="text-[16px]">
           {daysLeft > 0
-            ? `Reserved books - ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} to reply`
+            ? `Reserved books - set aside ${daysLeft} more ${daysLeft === 1 ? 'day' : 'days'}`
             : 'Reserved books - the week is up'}
         </h2>
         <p class="mt-1.5 text-[14px] text-[var(--color-ink-soft)] leading-relaxed max-w-[38rem]">
@@ -806,7 +806,7 @@ const [strip, ...demotedFlags] = flags;
             {replyBy!.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' })}
           </strong>.
           {daysLeft > 0
-            ? ' If they have not answered by then, this order is flagged for you. Nothing is cancelled on its own.'
+            ? ' They have been told the total is on its way - confirm it to send it. If it is not confirmed or paid by then, this order is flagged for you. Nothing is cancelled on its own.'
             : ' Nothing has been cancelled: the copies stay held under this order until you give them another week or cancel it.'}
         </p>
         {/* The same button on its own card, as it has always been - a

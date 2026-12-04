@@ -96,7 +96,7 @@ export default async function () {
      for a page left open from before. */
   const orderMarkup = await html(`/order?ref=${onlyComes.ref}&t=${token}`);
   const orderPage = visibleText(orderMarkup);
-  t.ok(/data-arrived-notice/.test(orderMarkup) && orderPage.includes('Your books are here, set aside for you until'),
+  t.ok(/data-arrived-notice/.test(orderMarkup) && orderPage.includes('Your books are here, set aside for you until') && orderPage.includes('We will send you the total and how to pay shortly'),
     'the order page announces the books are here and until when');
   t.ok(!orderMarkup.includes('/api/orders/reservation') && !orderPage.includes('Yes, please send them') && !orderPage.includes('I need longer'),
     'with no "Yes please" or "I need longer" to press');

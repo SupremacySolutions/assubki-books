@@ -568,16 +568,19 @@ const EDIT_COLS =
               {step.key === 'ready' && (
                 <Fragment>
                   <h3 class="text-[16px] font-semibold leading-snug">
+                    {/* Customers are not asked to reply any more: they are told the
+                        total is on its way, so confirming is what sends it. */}
                     {todo.ready.orders === 1
-                      ? '1 order has all its books - confirm it when the customer replies'
-                      : `${todo.ready.orders} orders have all their books - confirm them when the customers reply`}
+                      ? '1 order has all its books - confirm it to send the total'
+                      : `${todo.ready.orders} orders have all their books - confirm them to send the totals`}
                   </h3>
                   <p class="mt-1 text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]">
                     They are in Orders under To confirm, like any other order.
+                    {' '}The customers have been told their books are here and the total is coming.
                     {todo.ready.firstDue && todo.ready.lapsed === 0 &&
-                      ` The first reply is due by ${longDate(todo.ready.firstDue)}.`}
+                      ` The first is set aside until ${longDate(todo.ready.firstDue)}.`}
                     {todo.ready.lapsed > 0 &&
-                      ` ${plural(todo.ready.lapsed, 'customer has', 'customers have')} not replied within the week - give them another week from the order, or cancel it.`}
+                      ` ${plural(todo.ready.lapsed, 'has', 'have')} passed the week without being confirmed or paid - confirm, give another week from the order, or cancel.`}
                   </p>
                   <a href="/admin/orders?bucket=confirm" class="btn btn-primary mt-3 !py-2.5 !text-[14px] max-sm:w-full">
                     Go to orders to confirm

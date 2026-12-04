@@ -616,13 +616,18 @@ if (offerTelegram && telegramLink) {
           <div class="mt-4 p-4 border border-[var(--color-instock)]/25 bg-[var(--color-instock)]/6 rounded-[var(--radius-panel)]" data-arrived-notice>
             <p class="eyebrow">Arrived</p>
             <p class="mt-1.5 text-[15.5px] font-medium">
-              Your books are here, set aside for you until
-              {' '}{replyBy!.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+              {/* Nothing happens to the books when the date passes (the order is
+                  only flagged for the shop), so a date in the past is left out. */}
+              {replyBy!.getTime() > Date.now()
+                ? <>Your books are here, set aside for you until {replyBy!.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' })}</>
+                : 'Your books are here and set aside for you'}
             </p>
             <p class="mt-2 text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-              {order!.status === 'awaiting_payment'
-                ? 'Your total and how to pay are on this page.'
-                : 'We will send you the total and how to pay shortly.'}
+              {order!.status !== 'awaiting_payment'
+                ? 'We will send you the total and how to pay shortly.'
+                : cashPayment
+                  ? 'Your total is on this page, to pay in cash.'
+                  : 'Your total and how to pay are on this page.'}
               {' '}This page always shows where your order is up to. Any questions, or need longer?
               {' '}<a href="#thread" class="underline underline-offset-2 text-[var(--color-navy)]">Message us below</a>.
             </p>
