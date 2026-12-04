@@ -100,7 +100,10 @@ export async function sendMorningSummary(db: D1Database, now = new Date()): Prom
          SUM(CASE WHEN status = 'awaiting_payment' THEN 1 ELSE 0 END) AS unpaidOrders,
          SUM(CASE WHEN status = 'awaiting_payment'
                   THEN COALESCE(total_pence, subtotal_pence) ELSE 0 END) AS unpaidPence
-         FROM orders WHERE shipment_id IS NULL`,
+         FROM orders
+        /* Every order with its books in, as the dashboard counts them: a
+           reservation whose books have arrived is ordinary work by now. */
+        WHERE NOT EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1)`,
     ),
     db.prepare(
       `SELECT (SELECT COUNT(*) FROM shop_reviews WHERE status = 'pending') +

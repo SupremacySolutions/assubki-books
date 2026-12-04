@@ -55,15 +55,22 @@ export const POST: APIRoute = async (context) => {
   if (!Number.isSafeInteger(bookId) || bookId <= 0) return back({ e: 'Choose a title' });
 
   const book = await env.DB.prepare(
-    `SELECT b.id, b.title, b.incoming, s.title AS shipment_title, s.status
+    `SELECT b.id, b.title, b.incoming, s.title AS shipment_title, s.status, s.delivery_version
        FROM books b JOIN shipments s ON s.id = b.shipment_id
       WHERE b.id = ?1 AND b.shipment_id = ?2`,
   )
     .bind(bookId, shipmentId)
-    .first<{ id: number; title: string; incoming: number; shipment_title: string; status: string }>();
+    .first<{
+      id: number; title: string; incoming: number; shipment_title: string; status: string;
+      delivery_version: number;
+    }>();
   if (!book) return back({ e: 'That title is no longer on this shipment' });
   if (book.status !== 'open')
     return back({ e: 'Only a shipment that is still open can have titles marked as not coming' });
+  /* "Did not come with" is only true once a box has come. Before that the
+     title can simply be removed, and nothing could settle the shipment after. */
+  if (book.delivery_version <= 0)
+    return back({ e: 'Record a delivery first - until a box has come, remove the title instead' });
   if (book.incoming <= 0) return back({ e: 'Nothing more of that title is expected' });
 
   /* Every live order still waiting on a copy of this title, with its lines. */
@@ -89,6 +96,21 @@ export const POST: APIRoute = async (context) => {
   const cancelNote =
     `Sorry - "${short}" did not come with ${book.shipment_title} and is not expected any time soon. ` +
     'It was the only book on this order, so we have had to cancel it. Nothing is owed.';
+
+  /*
+   * Nothing more of it is expected beyond what orders already hold, so no new
+   * reservation can land while the orders below are changed. Each change
+   * releases a claim, which frees a copy again, so this is repeated after
+   * every order and checked once more at the end.
+   */
+  const freeze = () =>
+    env.DB.prepare(
+      `UPDATE books SET incoming = reserved_incoming, updated_at = unixepoch()
+        WHERE id = ?1 AND shipment_id = ?2 AND incoming > reserved_incoming`,
+    )
+      .bind(bookId, shipmentId)
+      .run();
+  await freeze();
 
   const origin = new URL(request.url).origin;
   const call = (handler: APIRoute, ref: string, path: string, body: URLSearchParams) =>
@@ -128,6 +150,7 @@ export const POST: APIRoute = async (context) => {
       console.error('[admin] not-coming could not change order', ref, err);
       failed.push(ref);
     }
+    await freeze();
   }
 
   if (failed.length) {
@@ -140,18 +163,23 @@ export const POST: APIRoute = async (context) => {
    * list; one that came in part keeps the copies it has and stops expecting
    * the rest. Either way the shipment may now have nothing left to come.
    */
-  await env.DB.prepare(
-    `UPDATE books SET incoming = reserved_incoming, updated_at = unixepoch()
-      WHERE id = ?1 AND shipment_id = ?2 AND reserved_incoming = 0`,
+  await freeze();
+  const left = await env.DB.prepare(
+    'SELECT stock + reserved AS held, reserved_incoming AS claims FROM books WHERE id = ? AND shipment_id = ?',
   )
     .bind(bookId, shipmentId)
-    .run();
-  const empty = await env.DB.prepare(
-    'SELECT stock + reserved AS held FROM books WHERE id = ? AND shipment_id = ?',
-  )
-    .bind(bookId, shipmentId)
-    .first<{ held: number }>();
-  if (empty && empty.held === 0) await dropNotComing(shipmentId, bookId);
+    .first<{ held: number; claims: number }>();
+  /* A claim that is still here was not on any order read above - placed in
+     the moment before the first freeze. Say so rather than report success. */
+  if (left && left.claims > 0) {
+    forgetDashboard();
+    return back({
+      e: 'A new reservation came in for this title while it was being taken off. Press "It is not coming" again to deal with it',
+      amended_n: amended,
+      cancelled_n: cancelled,
+    });
+  }
+  if (left && left.held === 0) await dropNotComing(shipmentId, bookId);
   await settleShipment(shipmentId);
   forgetDashboard();
 

@@ -353,7 +353,17 @@ const EDIT_COLS =
   {notComingFailed && (
     <p class="mb-4 text-[14px] text-[var(--color-outstock)] leading-relaxed max-w-[46rem]" role="alert">
       These orders could not be changed, so the title is still on the shipment: {notComingFailed}.
-      Open each one to see why, then try again.
+      Open each one to see why, then press “It is not coming” again.
+    </p>
+  )}
+  {/* When "not coming" stopped part way, what did go through - those customers
+      have been written to, and the owner should not write to them again. */}
+  {!notComing && (notComingAmended > 0 || notComingCancelled > 0) && (
+    <p class="mb-4 text-[14px] leading-relaxed max-w-[46rem]" role="status">
+      Already done:
+      {notComingAmended > 0 && ` the title was taken off ${plural(notComingAmended, 'order', 'orders')}.`}
+      {notComingCancelled > 0 && ` ${plural(notComingCancelled, 'order', 'orders')} with only this book ${notComingCancelled === 1 ? 'was' : 'were'} cancelled.`}
+      {' '}Those customers have been told.
     </p>
   )}
   {listed && (

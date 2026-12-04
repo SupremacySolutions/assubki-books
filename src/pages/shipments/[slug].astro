@@ -123,7 +123,9 @@ const href = (over: Record<string, string | number | null>) => {
   return `${base}${query ? `?${query}` : ''}`;
 };
 
-const CHIPS: { key: PublicFilter; label: string; count: number }[] = open
+/* Keyed on whether anything can still be reserved, as the default filter is:
+   a part-arrived shipment opens on "Available only" and needs the chip back. */
+const CHIPS: { key: PublicFilter; label: string; count: number }[] = takingReservations
   ? [
       { key: 'available', label: 'Available only', count: counts.available },
       { key: 'all', label: 'Everything', count: counts.all },

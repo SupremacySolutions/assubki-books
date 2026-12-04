@@ -31,8 +31,10 @@ export async function portalCounts(): Promise<PortalCounts> {
     const row = await env.DB.prepare(
       `SELECT
          (SELECT COUNT(*) FROM orders
-            WHERE (shipment_id IS NULL AND status IN ('requested', 'awaiting_payment', 'paid'))
-               OR (shipment_id IS NOT NULL AND status = 'requested')) AS orders,
+            /* Orders with their books in, as the default list shows them, and
+               reservations still waiting on a delivery that need confirming. */
+            WHERE (NOT EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1) AND status IN ('requested', 'awaiting_payment', 'paid'))
+               OR (EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1) AND status = 'requested')) AS orders,
          (SELECT COALESCE(SUM(unread_for_owner), 0) FROM orders WHERE unread_for_owner > 0) AS messages,
          (SELECT COUNT(*) FROM book_requests) AS requests,
          (SELECT COUNT(*) FROM shop_reviews WHERE status = 'pending') +

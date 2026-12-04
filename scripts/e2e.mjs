@@ -4013,13 +4013,13 @@ async function integrity() {
    * statement, and that statement has to say which half it is counting.
    */
   const dashLib = readFileSync('src/lib/dashboard.ts', 'utf8');
-  const dashWaiting = dashLib.slice(
-    dashLib.indexOf('AS toConfirm'),
-    dashLib.indexOf('AS toPost'),
-  );
-  t.ok(/FROM orders\s+WHERE NOT \$\{WAITING_FOR_BOOKS\}/.test(dashLib.slice(dashLib.indexOf('AS toConfirm'))),
+  /* The whole statement that feeds the tiles: from its first column to the
+     end of its template literal, WHERE clause included. */
+  const tilesFrom = dashLib.indexOf('AS toConfirm');
+  const tilesSql = dashLib.slice(tilesFrom, dashLib.indexOf('`,', dashLib.indexOf('AS toPost', tilesFrom)));
+  t.ok(/FROM orders\s+WHERE NOT \$\{WAITING_FOR_BOOKS\}\s*$/.test(tilesSql),
     'and the tiles are fed by a query that leaves out orders still waiting on a delivery');
-  t.ok(dashWaiting.length > 0 && !/WHERE \$\{WAITING_FOR_BOOKS\}/.test(dashWaiting),
+  t.ok((tilesSql.match(/\$\{WAITING_FOR_BOOKS\}/g) ?? []).length === 1 && !/shipment_id IS NOT NULL/.test(tilesSql),
     'with the waiting half kept out of it rather than mixed back in');
 
   /*

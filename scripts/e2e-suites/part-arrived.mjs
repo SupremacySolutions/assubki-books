@@ -80,9 +80,11 @@ export default async function () {
   t.ok(!orders.includes(mixed.ref) && !orders.includes(onlyMissing.ref),
     'while orders still waiting on the missing title stay behind the switch');
 
-  /* A spare copy can still be listed by hand while the shipment is open. */
-  const listed = await admin(`/api/admin/shipments/${sid}/promote`, { all: '1' });
-  t.ok(listed.location.includes('promoted=2'), `every spare title moves to Listings at once (${listed.location})`);
+  /* A spare title can still be listed by hand while the shipment is open.
+     Only that one: the title that came stays, so "not coming" below runs on a
+     shipment with other rows still on it. */
+  const listed = await admin(`/api/admin/shipments/${sid}/promote`, { book: String(spare.id) });
+  t.ok(listed.location.startsWith(`/admin/books/${spare.id}`), `a spare title moves to Listings (${listed.location})`);
   const moved = await one(`SELECT shipment_id AS s, status FROM books WHERE id = ${spare.id}`);
   t.ok(moved.s === null && moved.status === 'draft', 'as a draft, off the shipment');
 
@@ -100,6 +102,9 @@ export default async function () {
     'and is now ready: given its week, and queued to be told its books are here');
   t.ok((await one(`SELECT status FROM orders WHERE ref = '${onlyMissing.ref}'`)).status === 'cancelled',
     'the order with only the missing title is cancelled');
+  t.ok((await one(`SELECT COUNT(*) AS n FROM shipment_notices n JOIN orders o ON o.id = n.order_id
+                    WHERE o.ref = '${onlyMissing.ref}'`)).n === 0,
+    'and is not also queued a "your books are here" email');
   t.ok((await one(`SELECT COUNT(*) AS n FROM order_amendments a JOIN orders o ON o.id = a.order_id
                     WHERE o.ref = '${mixed.ref}' AND a.note LIKE '%not expected any time soon%'`)).n === 1,
     'and the customer is told why, in the amendment');
@@ -108,8 +113,21 @@ export default async function () {
   const done = await one(`SELECT status, arrived_at IS NOT NULL AS stamped FROM shipments WHERE id = ${sid}`);
   t.ok(done.status === 'arrived' && done.stamped === 1,
     'and with nothing left to come the shipment marks itself arrived');
-  t.ok((await one(`SELECT reserved_incoming AS r FROM books WHERE id = ${comes.id}`)).r === 0,
-    'no claim is left behind on the title that came');
+  const came = await one(`SELECT shipment_id AS s, stock, reserved, reserved_incoming AS ri FROM books WHERE id = ${comes.id}`);
+  t.ok(came.s === sid && came.stock === 3 && came.reserved === 2 && came.ri === 0,
+    `the title that came is untouched: still on the shipment, 3 in, 2 held for its orders (${JSON.stringify(came)})`);
+
+  /* Before any box has come there is nothing to have "not come with". */
+  const early = 90144;
+  const earlyBook = await makeBook({ title: 'E2E Short Box Early', stock: '0' });
+  await db(`INSERT INTO shipments (id, title, status, slug, opened_at)
+              VALUES (${early}, 'E2E Short Box Early Shipment', 'open', 'e2e-short-box-early', unixepoch());
+            UPDATE books SET shipment_id = ${early}, status = 'draft', incoming = 2 WHERE id = ${earlyBook.id};`);
+  const tooSoon = await admin(`/api/admin/shipments/${early}/not-coming`, { book: String(earlyBook.id) });
+  t.ok(/[?&]e=/.test(tooSoon.location)
+    && (await one(`SELECT incoming FROM books WHERE id = ${earlyBook.id}`)).incoming === 2,
+    'a shipment with no delivery yet refuses "not coming" and changes nothing');
+  await db(`UPDATE books SET shipment_id = NULL WHERE id = ${earlyBook.id}; DELETE FROM shipments WHERE id = ${early};`);
 
   /* Tidy: orders before the shipment they name. */
   for (const ref of [mixed.ref, onlyMissing.ref, onlyComes.ref]) {
