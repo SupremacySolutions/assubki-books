@@ -69,6 +69,7 @@ const canReceive = ['open', 'arrived'].includes(shipment.status) && stillExpecte
 const received = shipment.delivery_version > 0;
 const partly = partArrived(shipment);
 const notComing = params.get('not_coming');
+const notComingCount = Number(params.get('not_coming_n') ?? 0);
 const notComingCancelled = Number(params.get('cancelled_n') ?? 0);
 const notComingAmended = Number(params.get('amended_n') ?? 0);
 const notComingFailed = params.get('failed') ?? '';
@@ -143,6 +144,10 @@ const notComingPlan = (todo?.missing ?? []).map((m) => {
   const cancels = m.orders.filter((o) => o.here === 0 && o.only).length;
   return { ...m, cancels, trims: m.orders.length - cancels };
 });
+/* Orders waiting on any of the missing titles, each counted once - what
+   "None of these are coming" changes, with one email apiece. */
+const missingOrders = new Set(notComingPlan.flatMap((m) => m.orders.map((o) => o.ref))).size;
+const missingTotal = notComingPlan.length + (todo?.missingMore ?? 0);
 
 /* Links back to this page keep whatever the owner was looking at. */
 const href = (over: Record<string, string | number | null>) => {
@@ -342,9 +347,9 @@ const EDIT_COLS =
     </p>
   )}
   {error && <p class="mb-4 text-[14px] text-[var(--color-outstock)]">{error}.</p>}
-  {notComing && (
+  {(notComing || notComingCount > 0) && (
     <p class="mb-4 text-[14px] text-[var(--color-instock)] leading-relaxed max-w-[46rem]" role="status">
-      “{notComing}” is off the shipment.
+      {notComing ? `“${notComing}” is off the shipment.` : `${plural(notComingCount, 'title is', 'titles are')} off the shipment.`}
       {notComingAmended > 0 && ` Taken off ${plural(notComingAmended, 'order', 'orders')} - ${notComingAmended === 1 ? 'that customer carries' : 'those customers carry'} on with the rest of their books.`}
       {notComingCancelled > 0 && ` ${plural(notComingCancelled, 'order', 'orders')} that had only this book ${notComingCancelled === 1 ? 'was' : 'were'} cancelled.`}
       {(notComingAmended > 0 || notComingCancelled > 0) && ' Each customer has been told.'}
@@ -358,7 +363,7 @@ const EDIT_COLS =
   )}
   {/* When "not coming" stopped part way, what did go through - those customers
       have been written to, and the owner should not write to them again. */}
-  {!notComing && (notComingAmended > 0 || notComingCancelled > 0) && (
+  {!notComing && !notComingCount && (notComingAmended > 0 || notComingCancelled > 0) && (
     <p class="mb-4 text-[14px] leading-relaxed max-w-[46rem]" role="status">
       Already done:
       {notComingAmended > 0 && ` the title was taken off ${plural(notComingAmended, 'order', 'orders')}.`}
@@ -484,6 +489,7 @@ const EDIT_COLS =
                     “It is not coming”. It comes off every order below and each customer is told: an
                     order with other books carries on with the rest, and an order with only this book
                     is cancelled.
+                    {missingTotal > 1 && ' If none of them are coming, use the button at the bottom instead, so each customer gets one email rather than one per title.'}
                   </p>
                   <div class="mt-3 grid gap-2.5">
                     {notComingPlan.map((m) => (
@@ -531,6 +537,25 @@ const EDIT_COLS =
                       </div>
                     ))}
                   </div>
+                  {missingTotal > 1 && shipment.status === 'open' && (
+                    <form
+                      method="post"
+                      action={`/api/admin/shipments/${id}/not-coming`}
+                      class="mt-3"
+                      data-confirm={[
+                        `Are none of these ${missingTotal} titles coming?`,
+                        missingOrders > 0
+                          ? `${plural(missingOrders, 'order', 'orders')} waiting on them: each gets one email. The titles come off, or the order is cancelled if it had nothing else.`
+                          : 'They come off the shipment.',
+                        'This cannot be undone.',
+                      ].join('\n')}
+                    >
+                      <input type="hidden" name="all" value="1" />
+                      <button type="submit" class="btn btn-ghost !py-2.5 !text-[14px] max-sm:w-full !text-[var(--color-outstock)] !border-[var(--color-outstock)]/40">
+                        None of these {missingTotal} are coming
+                      </button>
+                    </form>
+                  )}
                   {todo.missingMore > 0 && (
                     <p class="mt-2 text-[13px] text-[var(--color-ink-faint)]">
                       And {plural(todo.missingMore, 'more title', 'more titles')} still expected -

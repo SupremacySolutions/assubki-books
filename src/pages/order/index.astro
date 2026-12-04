@@ -23,7 +23,7 @@ import { whenText } from '../../lib/incoming';
 import { getShipment } from '../../lib/shipments';
 import Thread from '../../components/Thread.astro';
 import { THREAD } from '../../lib/order-status';
-import { markRead, thread, threadOpen } from '../../lib/messages';
+import { markRead, reservationAnswer, thread, threadOpen } from '../../lib/messages';
 import { takePublicAction } from '../../lib/public-throttle';
 import { readForm } from '../../lib/request-body';
 import QRCode from 'qrcode';
@@ -232,7 +232,7 @@ const shortDelivery = !dropped && waitingLines.length > 0 && arrivedLines.length
 const stillWaiting = !dropped && waitingLines.length > 0 && arrivedLines.length === 0;
 /* Which of the two answers was just sent, so the panel can say it landed
    rather than looking exactly as it did before the button was pressed. */
-const replied = params.get('replied');
+const replied = params.get('replied') ?? reservationAnswer(messages);
 const shipmentName = order?.shipment_id
   ? (await getShipment(order.shipment_id))?.title ?? null
   : null;
@@ -632,20 +632,26 @@ if (offerTelegram && telegramLink) {
               </p>
             )}
             <div class="mt-3.5 flex flex-wrap gap-2.5">
-              <form method="post" action="/api/orders/reservation">
-                <input type="hidden" name="ref" value={order!.ref} />
-                <input type="hidden" name="t" value={token} />
-                <input type="hidden" name="action" value="confirm" />
-                <button type="submit" class="btn btn-primary !py-2.5 !text-[14px] !bg-[var(--color-instock)] !border-[var(--color-instock)]">
-                  Yes, please send them
-                </button>
-              </form>
-              <form method="post" action="/api/orders/reservation">
-                <input type="hidden" name="ref" value={order!.ref} />
-                <input type="hidden" name="t" value={token} />
-                <input type="hidden" name="action" value="longer" />
-                <button type="submit" class="btn btn-ghost !py-2.5 !text-[14px]">I need longer</button>
-              </form>
+              {/* An answer already given is not offered again until the shop
+                  replies - it would only post the same words twice. */}
+              {replied !== 'confirm' && (
+                <form method="post" action="/api/orders/reservation">
+                  <input type="hidden" name="ref" value={order!.ref} />
+                  <input type="hidden" name="t" value={token} />
+                  <input type="hidden" name="action" value="confirm" />
+                  <button type="submit" class="btn btn-primary !py-2.5 !text-[14px] !bg-[var(--color-instock)] !border-[var(--color-instock)]">
+                    Yes, please send them
+                  </button>
+                </form>
+              )}
+              {!replied && (
+                <form method="post" action="/api/orders/reservation">
+                  <input type="hidden" name="ref" value={order!.ref} />
+                  <input type="hidden" name="t" value={token} />
+                  <input type="hidden" name="action" value="longer" />
+                  <button type="submit" class="btn btn-ghost !py-2.5 !text-[14px]">I need longer</button>
+                </form>
+              )}
             </div>
           </div>
         )}
