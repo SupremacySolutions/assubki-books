@@ -15,9 +15,12 @@ export const prerender = false;
  * Before this the only way to put one right was to cancel it and have the
  * customer order again.
  *
- * To collection: while it is still to confirm or awaiting payment. Postage
- * comes off (and off the total, once there is one) and the tracking details
- * go, since a collection has none.
+ * To collection: while it is still to confirm, or - for a cash order, where
+ * no money has changed hands - awaiting payment or set aside but not sent.
+ * Postage comes off (and off the total, once there is one) and the tracking
+ * details go, since a collection has none. A transfer order already sent its
+ * total is not switched here: the customer may have paid the postage, and
+ * that wants a conversation and an amendment, not a silent change.
  *
  * To delivery: only while still to confirm, and only with an address on the
  * order. Postage is set when the order is confirmed, so after that a switch
@@ -51,7 +54,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
                   postage_pence = CASE WHEN postage_pence IS NULL THEN NULL ELSE 0 END,
                   postage_provider = NULL, postage_service = NULL, tracking_number = NULL,
                   updated_at = unixepoch()
-            WHERE ref = ? AND fulfilment = 'delivery' AND status IN ('requested', 'awaiting_payment')`,
+            WHERE ref = ? AND fulfilment = 'delivery'
+              AND (status = 'requested'
+                   OR (cash_payment = 1 AND status IN ('awaiting_payment', 'paid') AND dispatched_at IS NULL))`,
         )
           .bind(ref)
           .run()
@@ -69,7 +74,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       .bind(ref)
       .first<{ fulfilment: string; status: string }>();
     if (!order) return new Response('No such order', { status: 404 });
-    return back(`?e=${to === 'collection' ? 'nocollect' : 'nopost'}#change`);
+    // Pressed twice, or from a stale tab: already done, so say so.
+    if (order.fulfilment === to) return back(`?saved=${to === 'collection' ? 'collecting' : 'posting'}`);
+    return back(`?e=${to === 'collection' ? 'nocollect' : 'nopost'}#change-order`);
   }
   forgetDashboard();
   return back(`?saved=${to === 'collection' ? 'collecting' : 'posting'}`);

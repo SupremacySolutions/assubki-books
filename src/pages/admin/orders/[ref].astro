@@ -130,7 +130,10 @@ const journey = isCollection
   ? (isCash ? 'Collecting · cash when they collect' : 'Collecting · paid before they collect')
   : (isCash ? 'Posted or delivered · cash when you hand it over' : 'Posted · paid by bank transfer');
 const unusualJourney = !isCollection && isCash;
-const canCollect = !isCollection && ['requested', 'awaiting_payment'].includes(order.status);
+// Mirrors api/admin/orders/[ref]/fulfilment.ts: a transfer order whose total
+// has gone out may already have paid the postage, so it is not switched here.
+const canCollect = !isCollection && (order.status === 'requested'
+  || (isCash && ['awaiting_payment', 'paid'].includes(order.status) && !order.dispatched_at));
 const hasAddress = Boolean(order.address?.trim());
 const canPost = isCollection && order.status === 'requested' && hasAddress;
 

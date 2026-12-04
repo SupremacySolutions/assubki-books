@@ -109,7 +109,7 @@ function resultFlag(input: FlagInput): OrderFlag | null {
       kind: 'state',
       tone: 'ask',
       text: problem === 'nocollect'
-        ? 'This order cannot be switched to collection now - only before it is paid or sent.'
+        ? 'This order cannot be switched to collection now - only before it is confirmed, or, paying cash, before it is sent.'
         : 'This order cannot be switched to posting - only before it is confirmed, and only with an address on it.',
     };
   }

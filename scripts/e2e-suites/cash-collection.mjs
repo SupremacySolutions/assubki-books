@@ -68,6 +68,27 @@ export default async function cashCollection() {
   t.ok(text.includes('Posted · paid by bank transfer') && !text.includes('switch it to collection'),
     'a posted order paid by transfer says so, and is not nudged to collection');
 
+  /* Pressed twice: the second press reports it done, not refused. */
+  const twice = await admin(`/api/admin/orders/${posted.ref}/fulfilment`, { to: 'collection' });
+  t.ok(twice.location.includes('saved=collecting'), 'pressing the switch again says it is done, not refused');
+
+  /* A transfer order whose total has gone out may have paid the postage. */
+  await admin(`/api/admin/orders/${transfer.ref}/confirm`, { postage: '3.95' });
+  const paidPostage = await admin(`/api/admin/orders/${transfer.ref}/fulfilment`, { to: 'collection' });
+  t.ok(paidPostage.location.includes('e=nocollect') && (await row(transfer.ref)).postage_pence === 395,
+    'a transfer order already sent its total is not switched, so its postage stays');
+  t.ok(!(await page(transfer.ref)).includes('They are collecting instead'), 'and is not offered the switch');
+
+  /* Cash, set aside with "Ready, not sent yet": nothing paid, nothing sent. */
+  const ready = await placeOrder(book.id, 'delivery', { paymentPreference: 'cash' });
+  await admin(`/api/admin/orders/${ready.ref}/confirm`, { postage: '3.95' });
+  await admin(`/api/admin/orders/${ready.ref}/status`, { status: 'paid' });
+  t.ok((await row(ready.ref)).status === 'paid', 'a cash posted order is set aside, not sent');
+  const readySwitch = await admin(`/api/admin/orders/${ready.ref}/fulfilment`, { to: 'collection' });
+  const readyRow = await row(ready.ref);
+  t.ok(readySwitch.location.includes('saved=collecting') && readyRow.fulfilment === 'collection' && readyRow.postage_pence === 0,
+    'and can still be switched to collection');
+
   /* A cancelled order is not switched. */
   await admin(`/api/admin/orders/${transfer.ref}/status`, { status: 'cancelled' });
   const late = await admin(`/api/admin/orders/${transfer.ref}/fulfilment`, { to: 'collection' });
