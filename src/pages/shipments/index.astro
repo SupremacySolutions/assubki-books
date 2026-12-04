@@ -47,8 +47,8 @@ const when = (s: {
  * on the 30th leaves someone deciding whether to reserve with a date that is
  * already wrong.
  */
-const isLate = (s: { status: string; incoming_vague: string | null; incoming_month: string | null }) => {
-  if (s.status !== 'open' || !s.incoming_month) return false;
+const isLate = (s: { status: string; delivery_version: number; incoming_vague: string | null; incoming_month: string | null }) => {
+  if (s.status !== 'open' || s.delivery_version > 0 || !s.incoming_month) return false;
   const [y, m] = s.incoming_month.split('-').map(Number);
   if (!y || !m) return false;
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -94,6 +94,8 @@ const isLate = (s: { status: string; incoming_vague: string | null; incoming_mon
         const { origin, detail } = splitShipmentTitle(s.title);
         const late = isLate(s);
         const arrived = s.copies === 0;
+        /* Nothing received yet. After a part-load the status is still 'open'. */
+        const waiting = s.status === 'open' && s.delivery_version === 0;
         return (
           <li>
             <a
@@ -108,7 +110,7 @@ const isLate = (s: { status: string; incoming_vague: string | null; incoming_mon
                   <h2 class="mt-1 text-[21px] leading-snug">{s.title}</h2>
                   {when(s) && (
                     <p class:list={['mt-0.5 text-[14px]', late ? 'text-[var(--color-outstock)] font-medium' : 'text-[var(--color-ink-soft)]']}>
-                      {s.status === 'open'
+                      {waiting
                         ? late
                           ? `Running late · was expected ${when(s)}`
                           : `Expected ${when(s)}`
@@ -134,7 +136,7 @@ const isLate = (s: { status: string; incoming_vague: string | null; incoming_mon
                   ]}
                 >
                   {!arrived
-                    ? s.status === 'open'
+                    ? waiting
                       ? 'Open for reservations'
                       : 'More still on its way'
                     : 'Arrived'}
@@ -159,7 +161,7 @@ const isLate = (s: { status: string; incoming_vague: string | null; incoming_mon
               </p>
 
               <p class="mt-3 text-[14px] font-medium text-[var(--color-navy)]">
-                {s.status === 'open' ? 'See the list and reserve →' : 'See what came in →'}
+                {waiting ? 'See the list and reserve →' : 'See what came in →'}
               </p>
             </a>
           </li>

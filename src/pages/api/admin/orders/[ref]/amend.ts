@@ -241,6 +241,40 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
   );
 
   /*
+   * Taking off the last book still on its way makes the order ready.
+   *
+   * A delivery starts the week to reply, and queues the "your books are here"
+   * message, only for an order with nothing left waiting - so an order whose
+   * other books came in a part-load waits on the one that did not. When that
+   * title is not coming, the owner takes it off the order here, and until now
+   * that was the end of it: the rest of the books were on the shelf, and the
+   * customer was never told and never given a deadline. The same two writes a
+   * receipt makes (arrival.ts), under the same conditions, in the same batch.
+   *
+   * Only for an order on a shipment that has had a delivery. An order whose
+   * every remaining line is from the shelf, on a shipment nothing has come
+   * from yet, cannot exist - but it costs one clause to be sure.
+   */
+  const readyNow = `o.id = ?1 AND o.shipment_id IS NOT NULL
+      AND o.status IN ('requested','awaiting_payment')
+      AND EXISTS (SELECT 1 FROM shipments s WHERE s.id = o.shipment_id AND s.delivery_version > 0)
+      AND EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id)
+      AND NOT EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.from_incoming = 1)`;
+  if (plan.removed.some((r) => r.fromIncoming)) {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE orders AS o SET pay_by = unixepoch() + 7 * 86400
+          WHERE ${readyNow} AND o.pay_by IS NULL AND ${allowed}`,
+      ).bind(order.id),
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO shipment_notices (shipment_id, order_id)
+         SELECT o.shipment_id, o.id FROM orders o
+          WHERE ${readyNow} AND o.pay_by IS NOT NULL AND ${allowed}`,
+      ).bind(order.id),
+    );
+  }
+
+  /*
    * Last, and the one whose row count is read: if the guard has gone false
    * every statement above no-opped with it, so a zero here means the whole
    * amendment did not happen rather than half of it.

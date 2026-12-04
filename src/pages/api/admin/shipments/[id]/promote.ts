@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { readForm } from '../../../../../lib/request-body';
+import { SPARE_ROW } from '../../../../../lib/shipments';
 
 export const prerender = false;
 
@@ -34,18 +35,7 @@ export const POST: APIRoute = async ({ params, request }) => {
   const shipmentId = Number.parseInt(params.id ?? '', 10);
   const form = await readForm(request);
   if (!form) return new Response('Bad request', { status: 400 });
-  const ids = [
-    ...new Set(
-      form
-        .getAll('book')
-        .map((v) => Number.parseInt(String(v), 10))
-        .filter((n) => Number.isSafeInteger(n) && n > 0),
-    ),
-  ].slice(0, 200);
-
-  if (!Number.isInteger(shipmentId) || !ids.length) {
-    return new Response('Bad request', { status: 400 });
-  }
+  if (!Number.isInteger(shipmentId)) return new Response('Bad request', { status: 400 });
 
   const back = (query: string) =>
     new Response(null, {
@@ -54,11 +44,43 @@ export const POST: APIRoute = async ({ params, request }) => {
     });
 
   /*
+   * "Every spare title" as well as a ticked selection.
+   *
+   * A box of 185 titles is eight pages of twenty-five, and ticking each page
+   * in turn is not a job anybody finishes. The ids are read here rather than
+   * posted, so the button cannot carry a stale list; the UPDATE below still
+   * re-checks every row.
+   */
+  const everySpare = form.get('all') === '1';
+  const ids = everySpare
+    ? (
+        await env.DB.prepare(
+          `SELECT id FROM books WHERE shipment_id = ? AND ${SPARE_ROW}
+            ORDER BY shipment_sort, id LIMIT 200`,
+        )
+          .bind(shipmentId)
+          .all<{ id: number }>()
+      ).results.map((r) => r.id)
+    : [
+        ...new Set(
+          form
+            .getAll('book')
+            .map((v) => Number.parseInt(String(v), 10))
+            .filter((n) => Number.isSafeInteger(n) && n > 0),
+        ),
+      ].slice(0, 200);
+
+  if (!ids.length) {
+    if (everySpare) return back('?e=' + encodeURIComponent('There are no spare copies left to list'));
+    return new Response('Bad request', { status: 400 });
+  }
+
+  /*
    * One book keeps its own refusals, because there is a person looking at one
    * row and a specific reason it cannot move. A selection cannot say six
    * different things at once, so it reports what moved and what did not.
    */
-  if (ids.length === 1) {
+  if (ids.length === 1 && !everySpare) {
     const book = await env.DB.prepare(
       'SELECT id, stock, reserved, incoming FROM books WHERE id = ? AND shipment_id = ?',
     )
@@ -80,13 +102,28 @@ export const POST: APIRoute = async ({ params, request }) => {
     `UPDATE books SET shipment_id = NULL, updated_at = unixepoch()
       WHERE id IN (SELECT value FROM json_each(?1))
         AND shipment_id = ?2 AND incoming = 0 AND stock > reserved
+        /*
+         * Any shipment that has had a delivery, not only an 'arrived' one.
+         *
+         * A shipment stays open until nothing is still expected, so a part-load
+         * left every copy that did come stuck: unsellable on the shipment and
+         * unmovable off it, for as long as one title was outstanding. The row's
+         * own "incoming = 0" is the real test - nothing more of this title is
+         * coming - and "stock > reserved" means some of it is actually here.
+         */
         AND EXISTS (SELECT 1 FROM shipments
-                     WHERE id = books.shipment_id AND status IN ('arrived','closed'))`,
+                     WHERE id = books.shipment_id
+                       AND (status IN ('arrived','closed')
+                            OR (status = 'open' AND delivery_version > 0)))
+      RETURNING id`,
   )
     .bind(JSON.stringify(ids), shipmentId)
-    .run();
+    .all<{ id: number }>();
 
-  const moved = updated.meta.changes ?? 0;
+  /* Counted from the rows themselves. `meta.changes` also counts what the
+     books triggers touched (the search index), and reported 6 titles moved
+     when 3 had been. */
+  const moved = updated.results.length;
   if (!moved)
     return back('?e=' + encodeURIComponent('This shipment changed. Reload and try again.'));
 
@@ -94,7 +131,7 @@ export const POST: APIRoute = async ({ params, request }) => {
    * Straight to the listing, with a note saying what it still needs and a way
    * back to the shipment - the owner is usually working down a list of them.
    */
-  if (ids.length === 1) {
+  if (ids.length === 1 && !everySpare) {
     return new Response(null, {
       status: 302,
       headers: { Location: `/admin/books/${ids[0]}?from_shipment=${shipmentId}` },

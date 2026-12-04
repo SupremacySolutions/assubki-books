@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { readForm } from '../../../../../lib/request-body';
-import { REMOVABLE_ROW, shipmentReturn } from '../../../../../lib/shipments';
+import { REMOVABLE_ROW, settleShipment, shipmentReturn } from '../../../../../lib/shipments';
 
 export const prerender = false;
 
@@ -107,6 +107,9 @@ export const POST: APIRoute = async ({ params, request }) => {
   ]);
 
   const gone = removed.results.length;
+  /* Taking off, or zeroing, the last title still expected is how a part-load
+     that will never be completed gets finished. */
+  await settleShipment(shipmentId);
   /* One row edited is one row to land back on, not the top of the page. */
   const one = Number(form.get('edit'));
   const landOn = Number.isSafeInteger(one) && keep.some((r) => r.id === one) ? `row-${one}` : undefined;

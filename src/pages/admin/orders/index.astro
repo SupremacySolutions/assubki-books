@@ -17,9 +17,11 @@ const q = (params.get('q') ?? '').trim().slice(0, 200);
 const reservationsOnly = params.get('kind') === 'reservations';
 const include = params.getAll('include').at(-1);
 /*
- * Reservations are left out unless asked for: the box starts unticked, and
- * ticking it (include=on) brings them in. "Reservations only" still shows
- * nothing else.
+ * Orders still waiting on a delivery are left out unless asked for: the box
+ * starts unticked, and ticking it (include=on) brings them in. A reservation
+ * whose books have all arrived is not one of them - it is an order to confirm
+ * like any other, and shows without the box. "Reservations only" still shows
+ * every order from a shipment and nothing else.
  */
 const kind = reservationsOnly ? 'reservation'
   : include === 'on' ? 'all'
@@ -91,7 +93,7 @@ const skipped = params.get('skipped');
       <input type="hidden" name="include" value="off" />
       <label class="secondary inline-flex items-center gap-2 min-h-11 cursor-pointer text-sm">
         <input type="checkbox" role="switch" name="include" value="on" checked={includesReservations} />
-        Include reservations
+        Include orders waiting for a delivery
       </label>
       <noscript><button class="btn btn-ghost min-h-11" type="submit">Apply</button></noscript>
     </form>

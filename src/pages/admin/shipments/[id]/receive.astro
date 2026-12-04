@@ -26,9 +26,9 @@ const { claimed, rest } = await receiveRows(id);
 const receiptKey = crypto.randomUUID();
 const when = whenText(shipment.incoming_vague, shipment.incoming_month, { year: true });
 
-/* Every title posts a count, including the ones behind the disclosure - the
-   route requires one per title, and a row nobody touched arriving in full is
-   the sane default for a box that mostly turned up. */
+/* Every title posts a count - the route requires one per title - and each
+   starts at what was expected, the sane default for a box that mostly turned
+   up. All of them are on the page, so every count is one somebody saw. */
 const all = [...claimed, ...rest];
 const expectedCopies = all.reduce((n, i) => n + i.incoming, 0);
 const claimedCopies = claimed.reduce((n, i) => n + i.reserved_incoming, 0);
@@ -37,10 +37,37 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
 ---
 
 <Admin
-  title="What arrived?"
-  sub={`${shipment.title}${when ? ` · expected ${when}` : ''}`}
+  title="Record a delivery"
+  sub={shipment.title}
   back={{ href: `/admin/shipments/${id}`, label: shipment.title }}
 >
+  {/*
+    * Three steps, said once, before anything else.
+    *
+    * This page used to open with two paragraphs of how reservations are
+    * filled, then a second "What arrived?" heading, then a table whose
+    * unreserved titles were folded away - and recorded as arriving in full
+    * whether or not anybody had looked at them. On a phone the counts were
+    * three screens down. The owner needs to know what to do, in order; what
+    * the system does with the numbers is said beside the button, where it is
+    * the answer to "what happens if I press this?".
+    */}
+  <ol class="mb-5 grid gap-2.5 max-w-[46rem]">
+    {[
+      ['Count what is in the box.', ''],
+      ['Check the number beside each title.', 'Each starts at what was expected. Lower it if fewer came, or put 0 if none came.'],
+      ['Press “Record this delivery”.', 'Record each box as it lands - you do not have to wait for the rest.'],
+    ].map(([what, more], i) => (
+      <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 items-start">
+        <span aria-hidden="true" class="mt-0.5 w-7 h-7 rounded-full grid place-items-center bg-[var(--color-navy)] text-white text-[13.5px] font-semibold">{i + 1}</span>
+        <p class="text-[15px] leading-relaxed">
+          <strong>{what}</strong>
+          {more && <span class="block text-[14px] text-[var(--color-ink-soft)]">{more}</span>}
+        </p>
+      </li>
+    ))}
+  </ol>
+
   <form
     method="post"
     action={`/api/admin/shipments/${id}/arrived`}
@@ -50,47 +77,26 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
     <input type="hidden" name="receipt_key" value={receiptKey} />
     <input type="hidden" name="delivery_version" value={shipment.delivery_version} />
 
-    <div class="px-5 sm:px-7 py-5 bg-[var(--color-paper-raised)] border-b border-[var(--color-rule-soft)]">
-      <div class="flex flex-wrap items-baseline gap-3">
-        <h2 class="font-[family-name:var(--font-display)] text-[23px] font-semibold">What arrived?</h2>
-        <span class="text-[13.5px] text-[var(--color-ink-faint)]">
-          {all.length} {all.length === 1 ? 'title' : 'titles'} · {expectedCopies}
-          {expectedCopies === 1 ? ' copy' : ' copies'} expected
-        </span>
-      </div>
-      <p class="mt-2 max-w-[74ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-        Enter the copies actually in the box. Zero for a title that did not come. A short delivery
-        fills the oldest reservations first and the rest keep their place - nothing is cancelled
-        because a box was light.
+    <div class="px-4 sm:px-7 py-4 bg-[var(--color-paper-raised)] border-b border-[var(--color-rule-soft)]">
+      <p class="text-[14px] text-[var(--color-ink-soft)]">
+        {all.length} {all.length === 1 ? 'title' : 'titles'} · {expectedCopies}
+        {expectedCopies === 1 ? ' copy' : ' copies'} expected
+        {when && ` · due ${when}`}
       </p>
-      {/*
-        * Said out loud because it is the whole point and nothing said it.
-        * A part-load that happens to contain everything one customer asked
-        * for makes that order ready to send now - the shipment does not have
-        * to be finished, and one order going out early is not a special case
-        * to be handled by hand.
-        */}
-      <p class="mt-2 max-w-[74ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-        <strong>You do not have to wait for the whole shipment.</strong> Record each box as it
-        lands. Any order whose books have all now arrived is given seven days to pay, its customer
-        is told, and it is ready to send - while everyone still waiting on a later box keeps
-        their place in the queue.
-      </p>
-      <div class="mt-3.5 flex flex-wrap items-center gap-2.5" data-bulk hidden>
+      <div class="mt-3 flex flex-wrap items-center gap-2.5" data-bulk hidden>
         <button type="button" data-all-arrived class="btn btn-ghost !py-2 !text-[13.5px] !text-[var(--color-navy)]">
-          Everything arrived as expected
+          Set all to expected
         </button>
         <button type="button" data-none-arrived class="btn btn-ghost !py-2 !text-[13.5px]">
-          Clear all to zero
+          Set all to 0
         </button>
-        <span class="text-[12.5px] text-[var(--color-ink-faint)]">then correct the exceptions</span>
       </div>
     </div>
 
     <div
       class:list={[
         COLS,
-        'px-5 sm:px-7 py-2.5 bg-[var(--color-paper)] border-b border-[var(--color-rule-soft)] text-[11px] font-semibold tracking-[0.1em] uppercase text-[var(--color-ink-faint)]',
+        'px-4 sm:px-7 py-2.5 bg-[var(--color-paper)] border-b border-[var(--color-rule-soft)] text-[11px] font-semibold tracking-[0.1em] uppercase text-[var(--color-ink-faint)]',
       ]}
     >
       <span>Title</span>
@@ -99,18 +105,23 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
       <span class="hidden lg:block">What happens</span>
     </div>
 
-    {claimed.map((i) => (
-      <div class:list={[COLS, 'px-5 sm:px-7 py-3 border-b border-[var(--color-rule-faint)]']} data-row data-expected={i.incoming} data-claims={i.reserved_incoming}>
+    {/* Every title, the reserved ones first. Nothing folded away: a count
+        nobody looked at is a count nobody checked. */}
+    {all.map((i) => (
+      <div class:list={[COLS, 'px-4 sm:px-7 py-3 border-b border-[var(--color-rule-faint)]']} data-row data-expected={i.incoming} data-claims={i.reserved_incoming}>
         <div class="min-w-0 pr-3">
           <p dir="auto" class:list={['text-[16.5px] font-medium leading-[1.5]', isArabicScript(i.title) ? 'ar' : '!text-[15.5px]']}>{i.title}</p>
-          <p class="mt-0.5 text-[12px] text-[var(--color-brass)]">
-            {i.reserved_incoming} {i.reserved_incoming === 1 ? 'copy is' : 'copies are'} reserved
+          <p class:list={['mt-0.5 text-[12px]', i.reserved_incoming > 0 ? 'text-[var(--color-brass)]' : 'text-[var(--color-ink-faint)]']}>
+            {i.reserved_incoming > 0
+              ? `${i.reserved_incoming} ${i.reserved_incoming === 1 ? 'copy is' : 'copies are'} reserved`
+              : 'nothing reserved'}
           </p>
         </div>
         <span class="text-[14px] text-[var(--color-ink-soft)] tabular-nums">{i.incoming}</span>
-        <div class="flex items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <input
             type="number"
+            inputmode="numeric"
             name={`received_${i.id}`}
             min="0"
             max="999"
@@ -127,66 +138,25 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
       </div>
     ))}
 
-    {rest.length > 0 && (
-      <details class="border-b border-[var(--color-rule-faint)]">
-        <summary class="px-5 sm:px-7 py-3 bg-[var(--color-paper-raised)] text-[13px] text-[var(--color-ink-soft)] cursor-pointer select-none">
-          {claimed.length > 0
-            ? `Showing the ${claimed.length} ${claimed.length === 1 ? 'title' : 'titles'} with reservations against ${claimed.length === 1 ? 'it' : 'them'} first. Show the other ${rest.length}`
-            : `Nobody has reserved from this shipment. Show all ${rest.length} titles`}
-          <span class="text-[var(--color-ink-faint)]">
-            {' '}- anything you do not touch is recorded as arriving in full.
-          </span>
-        </summary>
-        {rest.map((i) => (
-          <div class:list={[COLS, 'px-5 sm:px-7 py-3 border-t border-[var(--color-rule-faint)]']} data-row data-expected={i.incoming} data-claims="0">
-            <div class="min-w-0 pr-3">
-              <p dir="auto" class:list={['text-[16.5px] font-medium leading-[1.5]', isArabicScript(i.title) ? 'ar' : '!text-[15.5px]']}>{i.title}</p>
-              <p class="mt-0.5 text-[12px] text-[var(--color-ink-faint)]">nothing reserved</p>
-            </div>
-            <span class="text-[14px] text-[var(--color-ink-soft)] tabular-nums">{i.incoming}</span>
-            <div class="flex items-center gap-2.5">
-              <input
-                type="number"
-                name={`received_${i.id}`}
-                min="0"
-                max="999"
-                step="1"
-                required
-                value={i.incoming}
-                data-count
-                class="field !w-[5.5rem] !py-2 !text-[15px] tabular-nums"
-                aria-label={`Copies received of ${i.title}`}
-              />
-              <span data-short class="text-[12px] font-medium px-2 py-1 rounded-[6px] bg-[var(--color-outstock)]/10 text-[var(--color-outstock)]" hidden></span>
-            </div>
-            <span data-effect class="hidden lg:block text-[12.5px] leading-[1.5] text-[var(--color-ink-faint)]"></span>
-          </div>
-        ))}
-      </details>
-    )}
-
-    <div class="flex flex-wrap items-center gap-5 px-5 sm:px-7 py-5 bg-[var(--color-instock)]/6 border-t border-[var(--color-instock)]/25">
-      <div class="flex-1 min-w-[20rem]">
-        <p id="receiveHead" class="font-[family-name:var(--font-display)] text-[16px] font-semibold">
+    <div class="px-4 sm:px-7 py-5 bg-[var(--color-instock)]/6 border-t border-[var(--color-instock)]/25">
+      <p class="text-[12px] font-semibold tracking-[0.1em] uppercase text-[var(--color-ink-faint)]">When you press the button</p>
+      <ul id="receiveSummary" class="mt-2 grid gap-1.5 text-[14.5px] leading-relaxed max-w-[64ch] list-disc pl-5">
+        <li>
           {claimedCopies > 0
-            ? `${claimedCopies} reserved ${claimedCopies === 1 ? 'copy' : 'copies'} to fill`
-            : 'Nothing on this shipment is reserved'}
-        </p>
-        <p id="receiveBody" class="mt-1.5 max-w-[70ch] text-[13.5px] leading-relaxed text-[var(--color-ink-soft)]">
-          Everything is set to arrive in full. Change the counts that did not, then record the
-          delivery.
-        </p>
-      </div>
-      <button type="submit" class="btn btn-primary !py-3 !px-6 !text-[15px]">
+            ? `${claimedCopies} reserved ${claimedCopies === 1 ? 'copy goes' : 'copies go'} to the customers waiting for ${claimedCopies === 1 ? 'it' : 'them'}.`
+            : 'Nothing on this shipment is reserved.'}
+        </li>
+        <li>Anyone whose books are all here is told, and their order appears in Orders to confirm.</li>
+        <li>Anyone still waiting on a title that did not come keeps their place - nothing is cancelled.</li>
+      </ul>
+      <button type="submit" class="btn btn-primary mt-4 !py-3 !px-6 !text-[15px] max-sm:w-full">
         Record this delivery
       </button>
+      <p class="mt-3 text-[13px] text-[var(--color-ink-faint)]">
+        Afterwards the shipment page lists what is left to do.
+      </p>
     </div>
   </form>
-
-  <p class="mt-4 text-[13px] text-[var(--color-ink-faint)] leading-relaxed max-w-[76ch]">
-    Recording a delivery cannot happen twice by accident - this form carries a key that is spent
-    the first time it is used, so a second submit is ignored rather than adding the stock again.
-  </p>
 </Admin>
 
 {/*
@@ -202,8 +172,7 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
     const form = document.getElementById('receiveForm');
     if (!form) return;
     const rows = [...form.querySelectorAll('[data-row]')];
-    const head = document.getElementById('receiveHead');
-    const body = document.getElementById('receiveBody');
+    const summary = document.getElementById('receiveSummary');
     const bulk = form.querySelector('[data-bulk]');
     if (bulk) bulk.hidden = false;
 
@@ -258,26 +227,29 @@ const COLS = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem] lg:grid-cols-[minmax(0,1f
         }
       }
 
-      if (!head || !body) return;
-      head.textContent = filled > 0
-        ? `${plural(filled, 'reserved copy', 'reserved copies')} filled`
-        : 'No reservations filled by this delivery';
-
+      if (!summary) return;
       const lines = [];
+      lines.push(filled > 0
+        ? `${plural(filled, 'reserved copy goes', 'reserved copies go')} to ${filled === 1 ? 'the customer waiting for it' : 'the customers waiting for them'}.`
+        : 'No reserved copies are filled by this delivery.');
       if (waiting > 0)
-        lines.push(
-          `${plural(waiting, 'claim keeps', 'claims keep')} its place for the next box - nothing is cancelled`,
-        );
-      if (shelf > 0) lines.push(`${plural(shelf, 'copy goes', 'copies go')} on the shelf`);
-      if (missing > 0) lines.push(`${plural(missing, 'title', 'titles')} did not come at all`);
-      else if (short > 0) lines.push(`${plural(short, 'title', 'titles')} came up short`);
-      if (filled > 0)
-        lines.push(
-          'customers whose books are all here get seven days to reply - anyone who has not is flagged for you, never cancelled',
-        );
-      body.textContent = lines.length
-        ? `${lines.join('; ')}.`
-        : 'Nothing would change. Enter at least one received copy.';
+        lines.push(`${plural(waiting, 'reserved copy', 'reserved copies')} did not come. ${waiting === 1 ? 'That customer keeps' : 'Those customers keep'} their place - nothing is cancelled. Afterwards you can say whether the rest is still coming.`);
+      else if (missing > 0)
+        lines.push(`${plural(missing, 'title', 'titles')} did not come.`);
+      else if (short > 0)
+        lines.push(`${plural(short, 'title', 'titles')} came short.`);
+      if (shelf > 0) lines.push(`${plural(shelf, 'spare copy', 'spare copies')} to put on sale afterwards.`);
+      if (filled + shelf === 0) {
+        lines.length = 0;
+        lines.push('Nothing would be recorded - enter at least one copy that arrived.');
+      } else if (filled > 0) {
+        lines.push('Anyone whose books are all here is told, and their order appears in Orders to confirm.');
+      }
+      summary.replaceChildren(...lines.map((text) => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        return li;
+      }));
     }
 
     form.addEventListener('input', (event) => {

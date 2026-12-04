@@ -135,10 +135,15 @@ END`;
 function orderListWhere({ kind = 'all', q }: OrderListFilters) {
   const clauses: string[] = [];
   const binds: string[] = [];
-  // Old status URLs used the shipment column. The switch also covers older
-  // incoming claims whose orders were never attached to a shipment.
-  if (kind === 'shop') clauses.push('o.shipment_id IS NULL');
-  if (kind === 'without-reservations') clauses.push(`NOT ${isReservation}`);
+  /*
+   * The orders list leaves out only what is still waiting on a delivery.
+   *
+   * It used to leave out everything that came from a shipment, so once a
+   * reservation's books had all arrived - an order to confirm like any other -
+   * it stayed hidden until "Include reservations" was ticked. The Pakistan
+   * delivery of 4 December 2026 made 27 orders ready and none of them showed.
+   */
+  if (kind === 'shop' || kind === 'without-reservations') clauses.push(`NOT ${hasIncoming}`);
   if (kind === 'reservation') clauses.push(isReservation);
 
   const needle = likeNeedle(q ?? '');

@@ -3,21 +3,17 @@ import { test } from './harness.mjs';
 import { describeSection } from '../../src/lib/home-layout.ts';
 import { shipmentStage, stageAction } from '../../src/lib/shipment-stage.ts';
 
-test('shipments progress from writing to reservations to arrival and published spares', () => {
-  for (const status of ['draft', 'open']) {
-    assert.equal(shipmentStage({ status, spareCopies: 0, sparesListed: false }), status);
+test('shipments go from writing to reservations to arrival, and arrival is the last stage', () => {
+  for (const status of ['draft', 'open', 'arrived']) {
+    assert.equal(shipmentStage({ status }), status);
   }
-  assert.equal(shipmentStage({ status: 'arrived', spareCopies: 5, sparesListed: true }), 'arrived');
-  assert.equal(shipmentStage({ status: 'arrived', spareCopies: 0, sparesListed: false }), 'arrived');
-  assert.equal(shipmentStage({ status: 'arrived', spareCopies: 0, sparesListed: true }), 'spares_listed');
 });
 
 test('each stage has one action and a stuck notice takes priority', () => {
   for (const [stage, label, tone] of [
     ['draft', 'Check and open it', 'primary'],
     ['open', 'Record the delivery', 'primary'],
-    ['arrived', 'List the spare copies', 'primary'],
-    ['spares_listed', 'Open', 'plain'],
+    ['arrived', 'Open', 'plain'],
   ]) {
     assert.deepEqual(stageAction(stage, false), { label, tone });
     assert.deepEqual(stageAction(stage, true), { label: 'Retry the emails', tone: 'danger' });

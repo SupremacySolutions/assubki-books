@@ -4002,15 +4002,17 @@ async function integrity() {
     const m = dash.match(new RegExp(`data-need="${kind}"[^>]*data-count="(\\d+)"`));
     return m ? Number(m[1]) : null;
   };
+  const waitingForBooks =
+    'EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1)';
   const [shopWaiting] = await db(
-    `SELECT COUNT(*) AS n FROM orders WHERE shipment_id IS NULL AND status='requested'`,
+    `SELECT COUNT(*) AS n FROM orders WHERE NOT ${waitingForBooks} AND status='requested'`,
   );
   const [allWaiting] = await db(
     `SELECT COUNT(*) AS n FROM orders WHERE status='requested'`,
   );
   const [openReservations] = await db(
-    `SELECT COUNT(*) AS n FROM orders WHERE shipment_id IS NOT NULL
-       AND status IN ('requested','awaiting_payment','paid','dispatched')`,
+    `SELECT COUNT(*) AS n FROM orders WHERE status IN ('requested','awaiting_payment')
+       AND (${waitingForBooks} OR (shipment_id IS NOT NULL AND lapsed_at IS NOT NULL))`,
   );
 
   t.ok(tile('To confirm') === shopWaiting.n,
@@ -4030,14 +4032,14 @@ async function integrity() {
    * statement, and that statement has to say which half it is counting.
    */
   const dashLib = readFileSync('src/lib/dashboard.ts', 'utf8');
-  const dashWaiting = dashLib.slice(
-    dashLib.indexOf('AS toConfirm'),
-    dashLib.indexOf('AS toPost'),
-  );
-  t.ok(/FROM orders\s+WHERE shipment_id IS NULL/.test(dashLib.slice(dashLib.indexOf('AS toConfirm'))),
-    'and the tiles are fed by a query that says it counts shop orders only');
-  t.ok(dashWaiting.length > 0 && !/shipment_id IS NOT NULL/.test(dashWaiting),
-    'with the reservation half kept out of it rather than mixed back in');
+  /* The whole statement that feeds the tiles: from its first column to the
+     end of its template literal, WHERE clause included. */
+  const tilesFrom = dashLib.indexOf('AS toConfirm');
+  const tilesSql = dashLib.slice(tilesFrom, dashLib.indexOf('`,', dashLib.indexOf('AS toPost', tilesFrom)));
+  t.ok(/FROM orders\s+WHERE NOT \$\{WAITING_FOR_BOOKS\}\s*$/.test(tilesSql),
+    'and the tiles are fed by a query that leaves out orders still waiting on a delivery');
+  t.ok((tilesSql.match(/\$\{WAITING_FOR_BOOKS\}/g) ?? []).length === 1 && !/shipment_id IS NOT NULL/.test(tilesSql),
+    'with the waiting half kept out of it rather than mixed back in');
 
   /*
    * Carriers, the postage stepper, and the stepped checkout.
@@ -6901,9 +6903,9 @@ async function shipments() {
    * it can be asked what it tells the owner.
    */
   const receivePage = visibleText(await html(`/admin/shipments/${sid}/receive`));
-  t.ok(/do not have to wait for the whole shipment/i.test(receivePage),
+  t.ok(/do not have to wait for the rest/i.test(receivePage),
     'the receive page says a part-load is enough on its own');
-  t.ok(/ready to send/i.test(receivePage) && /place/i.test(receivePage),
+  t.ok(/Orders to confirm/i.test(receivePage) && /keeps their place - nothing is cancelled/i.test(receivePage),
     'with the rest keeping their place rather than being cancelled');
 
   /*
@@ -7076,8 +7078,11 @@ async function shipments() {
   const nothingReleased = await one(
     `SELECT COUNT(*) AS n FROM stock_ledger WHERE order_id=${order.id} AND reason='reservation not paid'`);
   t.ok(nothingReleased.n === 0, 'the sweep writes no release to the ledger');
-  t.ok(/past the week to reply/.test(visibleText(await html('/admin'))),
-    'the dashboard warns about it');
+  /* The dashboard says it with colour now (PR #93): the Reservations box goes
+     red, over a count that includes this order even though its books are in. */
+  const lapsedBox = (await html('/admin')).match(/data-need="reservations"[^>]*/)?.[0] ?? '';
+  t.ok(/data-state="overdue"/.test(lapsedBox) && Number(lapsedBox.match(/data-count="(\d+)"/)?.[1]) >= 1,
+    `the dashboard warns about it (${lapsedBox.match(/data-state="\w+"/)?.[0]})`);
   t.ok(/week to reply ran out/.test(visibleText(await html('/admin/orders?kind=reservations'))),
     'and so does the reservations list');
   const lapsedPage = visibleText(await html(`/admin/orders/${first.ref}`));
@@ -7180,10 +7185,16 @@ async function shipments() {
     'and has a product page of its own at last');
   created.books.push(spareBook);
 
+  /*
+   * Every book on this order has arrived, so it is an order to confirm like
+   * any other. It used to stay behind "Include reservations" because it came
+   * from a shipment - the Pakistan delivery of 4 December 2026 made 27 orders
+   * ready and none of them showed until the box was ticked.
+   */
   const shopQueue = await html('/admin/orders?include=off');
   const resQueue = await html('/admin/orders?kind=reservations');
-  t.ok(!shopQueue.includes(first.ref), 'the orders list hides reservations when the switch is off');
-  t.ok(resQueue.includes(first.ref), 'the reservations link still shows it');
+  t.ok(shopQueue.includes(first.ref), 'an order whose books have all arrived shows without ticking anything');
+  t.ok(resQueue.includes(first.ref), 'and the reservations link still shows it');
 
   /*
    * Orders first. `orders.shipment_id` is a plain reference with no delete
