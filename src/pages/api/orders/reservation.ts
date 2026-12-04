@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { getOrder } from '../../../lib/orders';
 import { notifyNewMessage } from '../../../lib/notify';
 import { overHourlyCap, postMessage, thread, threadOpen } from '../../../lib/messages';
-import { RESERVATION_REPLIES, reservationAnswer, type ReservationReply } from '../../../lib/reservation-replies';
+import { RESERVATION_REPLIES, alertsOwner, reservationAnswer, type ReservationReply } from '../../../lib/reservation-replies';
 import { readForm } from '../../../lib/request-body';
 
 export const prerender = false;
@@ -67,7 +67,9 @@ export const POST: APIRoute = async ({ request }) => {
   const id = await postMessage({ orderId: order.id, sender: 'customer', via: 'web', body });
   if (id === null) return back('&e=empty');
 
-  await notifyNewMessage({
+  /* "Yes please" is saved and shown unread in the portal, without a ping
+     (see alertsOwner). */
+  if (alertsOwner(action as ReservationReply)) await notifyNewMessage({
     orderId: order.id,
     ref: order.ref,
     sender: 'customer',
