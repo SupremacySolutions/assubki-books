@@ -1,6 +1,9 @@
 ---
 /**
- * The phone's tab bar: Home, Shelves, Shipments, Search, Orders, Basket.
+ * The phone's tab bar: Home, Shelves, Shipments, Orders, Basket.
+ *
+ * No Search tab: the header's search icon sits at the top right of every
+ * phone page already, and two buttons for one sheet was one too many.
  *
  * Shipments (the header's "Coming soon": shipments and pre-orders) was there on a computer but
  * had no tab here, so on a phone the books on their way were only reachable
@@ -30,7 +33,7 @@ const active = 'text-[var(--color-navy-deep)]';
 
 <nav
   aria-label="App"
-  class="tabbar md:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+  class="tabbar md:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
 >
   <a href="/" class:list={[tab, on.home ? active : idle]} aria-current={on.home ? 'page' : undefined}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z" /></svg>
@@ -42,14 +45,10 @@ const active = 'text-[var(--color-navy-deep)]';
   </a>
   <a href="/shipments" class:list={[tab, on.coming ? active : idle]} aria-current={on.coming ? 'page' : undefined}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h11v10h-11zM13.5 10h4l3 3.5v3h-7" /><circle cx="6.5" cy="18" r="1.6" /><circle cx="17" cy="18" r="1.6" /></svg>
-    {/* Not "Coming soon", as the header has it: at six tabs a 360px phone
-        gives each 60px, and that label is 62. */}
+    {/* "Shipments", which says what is behind it; the header calls the same
+        pages "Coming soon". */}
     Shipments
   </a>
-  <button type="button" data-search-open class:list={[tab, idle]}>
-    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-    Search
-  </button>
   <a href="/order" class:list={[tab, on.orders ? active : idle]} aria-current={on.orders ? 'page' : undefined}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 4h14v16H5z" /><path d="M9 9h6M9 13h6" /></svg>
     Orders

@@ -299,6 +299,7 @@ const description = category
           <select
             class="field"
             data-go
+            data-sheet="Subject"
             aria-label="Jump to a subject"
           >
             <option value={`/catalogue${keep}`} selected={!categoryPath}>All titles</option>
@@ -408,6 +409,7 @@ const description = category
               <select
                 name="pub"
                 data-autosubmit
+                data-sheet="Publisher"
                 class="field !py-1.5 !text-[14px]"
               >
                 <option value="" selected={!chosenPublisher}>Any publisher</option>
@@ -501,6 +503,7 @@ const description = category
               <select
                 name="sort"
                 data-autosubmit
+                data-sheet="Sort by"
                 class="field !py-1.5 !w-auto !text-[14px] !rounded-[var(--radius-pill)] !px-3.5"
               >
                 {q && <option value="relevance" selected={!sort}>Best match</option>}

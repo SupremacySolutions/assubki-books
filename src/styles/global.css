@@ -1078,3 +1078,149 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
 /* No savings to list: the subtotal starts the panel, with no gap above it. */
 #savings[hidden] + .basket-total { margin-top: 0; }
 
+
+/*
+ * The phone's choice sheet (scripts/select-sheet.ts): a select's options in
+ * the shop's own paper, navy and brass, sliding up from the bottom, instead of
+ * the platform's grey picker. Only on a phone, and only once script has made
+ * the button that opens it - otherwise the select shows as it always did.
+ */
+@layer components {
+  .asb-sheet-trigger { display: none; }
+  @media (max-width: 767.98px) {
+    .js select.has-sheet { display: none; }
+    .js .asb-sheet-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      text-align: start;
+      cursor: pointer;
+    }
+  }
+  .asb-sheet-trigger .asb-sheet-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .asb-sheet-trigger svg { flex: none; color: var(--color-navy); }
+
+  .asb-sheet {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 82dvh;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border: 0;
+    border-radius: 18px 18px 0 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: 0 -12px 40px rgb(14 42 85 / 0.18);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .asb-sheet[open] {
+    display: flex;
+    animation: asb-sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .asb-sheet::backdrop {
+    background: rgb(16 24 40 / 0.5);
+    backdrop-filter: blur(2px);
+  }
+  @keyframes asb-sheet-up {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .asb-sheet[open] { animation: none; }
+  }
+  /* A modal dialog does not stop the page behind it scrolling on an iPhone. */
+  html:has(.asb-sheet[open]) { overflow: hidden; }
+
+  .asb-sheet-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.1rem 1.25rem 0.85rem;
+    border-bottom: 1px solid var(--color-rule-soft);
+    background: var(--color-paper-raised);
+  }
+  .asb-sheet-grip {
+    position: absolute;
+    top: 0.45rem;
+    left: 50%;
+    width: 2.5rem;
+    height: 4px;
+    margin-left: -1.25rem;
+    border-radius: 999px;
+    background: var(--color-rule);
+  }
+  .asb-sheet-head h2 {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--color-navy-deep);
+  }
+  .asb-sheet-close {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-right: -0.5rem;
+    border-radius: 999px;
+    color: var(--color-ink-faint);
+  }
+  .asb-sheet-close:hover { background: var(--color-wash-soft); color: var(--color-ink); }
+
+  .asb-sheet-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.4rem 0.6rem 0.8rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .asb-sheet-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    text-align: start;
+    font-size: 15.5px;
+    color: var(--color-ink);
+  }
+  .asb-sheet-option.is-nested {
+    padding-inline-start: 1.9rem;
+    font-size: 14.5px;
+    color: var(--color-ink-soft);
+  }
+  .asb-sheet-option:hover { background: var(--color-wash-soft); }
+  .asb-sheet-option:focus-visible {
+    background: var(--color-wash-soft);
+    outline: 2px solid var(--color-brass);
+    outline-offset: -2px;
+  }
+  .asb-sheet-option[aria-selected='true']:focus-visible { outline-color: var(--color-brass-on-navy); }
+  .asb-sheet-name { flex: 1; min-width: 0; }
+  .asb-sheet-count {
+    font-size: 13px;
+    color: var(--color-ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .asb-sheet-tick { flex: none; width: 18px; height: 18px; }
+  .asb-sheet-option[aria-selected='true'] {
+    background: var(--color-navy);
+    color: #fff;
+    font-weight: 600;
+  }
+  .asb-sheet-option[aria-selected='true'] .asb-sheet-count { color: rgb(255 255 255 / 0.75); }
+  .asb-sheet-option[aria-selected='true'] .asb-sheet-tick {
+    background: no-repeat center / 18px
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b56a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17.5 19 7'/%3E%3C/svg%3E");
+  }
+}
