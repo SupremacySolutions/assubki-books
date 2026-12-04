@@ -694,15 +694,24 @@ export function amendmentMessage(opts: {
   totalPence?: number | null;
   /** Nothing is owed until the books change hands. */
   cashPayment?: boolean;
+  /** Every book taken off was still on its way, so none of it is on a shelf. */
+  notArrived?: boolean;
 }): { subject: string; line: string; totalLine: string | null } {
-  const { ref, removed, count, fulfilment, totalPence, cashPayment } = opts;
+  const { ref, removed, count, fulfilment, totalPence, cashPayment, notArrived } = opts;
   const money = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
   return {
     subject: `Your order has been amended - ${ref}`,
+    /*
+     * "Back on the shelf" only when there is a shelf. A book that never
+     * arrived - taken off because it did not come with its shipment - is not
+     * in stock, and saying so reads as an invitation to buy it.
+     */
     line:
       `${removed} ${count === 1 ? 'has' : 'have'} been taken off your order. ` +
-      'The rest of it is unchanged, and the copies that came off are back on the shelf.',
+      (notArrived
+        ? 'The rest of it is unchanged.'
+        : 'The rest of it is unchanged, and the copies that came off are back on the shelf.'),
     /*
      * The new figure, and only when there is one.
      *

@@ -493,7 +493,7 @@ export interface AmendedInput {
   email: string;
   telegramChatId?: string | null;
   /** What came off, as the lines read before they went. */
-  removed: { title: string; qty: number; pricePence: number; multibuyPence?: number }[];
+  removed: { title: string; qty: number; pricePence: number; multibuyPence?: number; fromIncoming?: boolean }[];
   /** What is left, which is the list that now describes the order. */
   items: { title: string; qty: number; pricePence: number; multibuyPence?: number }[];
   subtotalPence: number;
@@ -529,6 +529,7 @@ export async function notifyOrderAmended(
     fulfilment: input.fulfilment,
     totalPence: input.totalPence,
     cashPayment: input.cashPayment,
+    notArrived: input.removed.length > 0 && input.removed.every((r) => r.fromIncoming),
   });
   const note = (input.note ?? '').trim();
   // The whole point of the message is that the list has changed, so the list is
