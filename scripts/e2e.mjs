@@ -2243,6 +2243,24 @@ async function ownerSettings() {
   t.ok((await html(`/admin/orders/${next.ref}`)).includes('value="4.75"'),
     'the postage box offers what the last posted order used');
 
+  // --- the account used last is the one the next order opens on -------------
+  //
+  // The box always opened on the first account while the owner used the
+  // fifth, and the pinned "Confirm and send" never said which was chosen - a
+  // confirmation went out with the wrong bank details that way.
+  const usedBook = await makeBook();
+  const used = await placeOrder(usedBook.id, 'delivery');
+  await admin(`/api/admin/orders/${used.ref}/confirm`,
+    { postage: '4.75', payment_message: 'ACCOUNT-TWO the other account.', payment_slot: 'account_2' });
+  const laterBook = await makeBook();
+  const later = await placeOrder(laterBook.id, 'delivery');
+  const laterPage = await html(`/admin/orders/${later.ref}`);
+  t.ok(draftInBox(laterPage).includes('ACCOUNT-TWO') && !draftInBox(laterPage).includes('ACCOUNT-ONE'),
+    'the next order opens on the account used last');
+  t.ok(/data-next-account[^>]*>Second account</.test(laterPage),
+    'and the card beside Confirm and send names that account');
+  await db(`DELETE FROM settings WHERE key = 'payment_last_account'`);
+
   // --- one handle, set in one place -----------------------------------------
   await admin('/api/admin/settings', { contact_telegram: '@e2econtact' });
   const [home, contact, order] = await Promise.all([
@@ -3838,7 +3856,7 @@ async function integrity() {
   const dash = await html('/admin');
   const dashText = visibleText(dash);
   for (const panel of [
-    'Needs you now', 'To confirm', 'Messages', 'To post', 'Awaiting payment', 'Reservations', 'Reviews',
+    'Needs you now', 'to confirm', 'new messages', 'to post', 'awaiting payment', 'reservations', 'new reviews',
     'How the shop is doing', 'Visitors', 'Taken', 'Orders', 'Conversion', 'Average order',
     'Returning customers', 'Selling best', 'Looked for, not found', 'Catalogue to tidy',
   ]) {
@@ -3980,8 +3998,9 @@ async function integrity() {
    * bare `includes('1')` passes on almost any dashboard.
    */
   const tile = (name) => {
-    const at = dash.indexOf(`>${name}</p>`);
-    return at === -1 ? null : Number(dash.slice(at).match(/tabular-nums[^>]*>\s*(\d+)/)?.[1] ?? NaN);
+    const kind = { 'To confirm': 'confirm', Reservations: 'reservations' }[name];
+    const m = dash.match(new RegExp(`data-need="${kind}"[^>]*data-count="(\\d+)"`));
+    return m ? Number(m[1]) : null;
   };
   const waitingForBooks =
     'EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1)';
@@ -3992,8 +4011,8 @@ async function integrity() {
     `SELECT COUNT(*) AS n FROM orders WHERE status='requested'`,
   );
   const [openReservations] = await db(
-    `SELECT COUNT(*) AS n FROM orders WHERE ${waitingForBooks}
-       AND status IN ('requested','awaiting_payment')`,
+    `SELECT COUNT(*) AS n FROM orders WHERE status IN ('requested','awaiting_payment')
+       AND (${waitingForBooks} OR (shipment_id IS NOT NULL AND lapsed_at IS NOT NULL))`,
   );
 
   t.ok(tile('To confirm') === shopWaiting.n,
@@ -5040,12 +5059,12 @@ async function messages() {
   t.ok(list.includes(order.ref) && /\b1 new message\b/.test(visibleText(list)), 'the order row shows its new message');
 
   // The dashboard is the page the owner opens every day, so it says so too -
-  // and its tile goes straight to the newest conversation, not to a list.
+  // as a count, and the box opens the inbox rather than any one order.
   const home = await html('/admin');
-  t.ok(
-    home.includes(`/admin/orders/${order.ref}#thread`) || home.includes('href="/admin/messages"'),
-    'the dashboard tile opens the thread, or the inbox when several are waiting',
-  );
+  const unreadBox = (h) => Number(h.match(/data-need="messages"[^>]*data-count="(\d+)"/)?.[1] ?? NaN);
+  const unreadBefore = unreadBox(home);
+  t.ok(unreadBefore >= 1 && /data-need="messages"[^>]*href="\/admin\/messages"|href="\/admin\/messages"[^>]*data-need="messages"/.test(home),
+    `the dashboard counts the new message (${unreadBefore}) and opens the Messages inbox`);
 
   // The inbox: every conversation in one place, waiting-on-you first.
   const inboxPage = await html('/admin/messages');
@@ -5060,8 +5079,8 @@ async function messages() {
   t.ok(portal.includes('second volume in stock'), 'the owner reads it beside the books');
   counters = await one(`SELECT unread_for_owner AS owner FROM orders WHERE id = ${row.id}`);
   t.ok(counters.owner === 0, 'and opening the order marks it read');
-  t.ok(!(await html('/admin')).includes(`/admin/orders/${order.ref}#thread`),
-    'and reading it takes it off the dashboard straight away');
+  t.ok(unreadBox(await html('/admin')) < unreadBefore,
+    'and reading it takes it off the dashboard count straight away');
 
   // --- the owner answers ----------------------------------------------------
   const reply = await admin(`/api/admin/orders/${order.ref}/message`, {
@@ -7059,8 +7078,11 @@ async function shipments() {
   const nothingReleased = await one(
     `SELECT COUNT(*) AS n FROM stock_ledger WHERE order_id=${order.id} AND reason='reservation not paid'`);
   t.ok(nothingReleased.n === 0, 'the sweep writes no release to the ledger');
-  t.ok(/past the week to reply/.test(visibleText(await html('/admin'))),
-    'the dashboard warns about it');
+  /* The dashboard says it with colour now (PR #93): the Reservations box goes
+     red, over a count that includes this order even though its books are in. */
+  const lapsedBox = (await html('/admin')).match(/data-need="reservations"[^>]*/)?.[0] ?? '';
+  t.ok(/data-state="overdue"/.test(lapsedBox) && Number(lapsedBox.match(/data-count="(\d+)"/)?.[1]) >= 1,
+    `the dashboard warns about it (${lapsedBox.match(/data-state="\w+"/)?.[0]})`);
   t.ok(/week to reply ran out/.test(visibleText(await html('/admin/orders?kind=reservations'))),
     'and so does the reservations list');
   const lapsedPage = visibleText(await html(`/admin/orders/${first.ref}`));

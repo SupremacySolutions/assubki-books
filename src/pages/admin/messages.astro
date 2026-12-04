@@ -76,7 +76,7 @@ const lastOurs = messages.findLast((message) => message.sender === 'owner');
 const conversationNote = order && lastOurs
   ? lastOurs.id > order.read_cursor_customer
     ? 'They have not read your last message yet'
-    : 'They have read everything'
+    : null
   : null;
 const stale = params.get('stale') === '1';
 ---
@@ -127,16 +127,20 @@ const stale = params.get('stale') === '1';
                   <span class="min-w-0 flex-1">
                     <span class="flex items-baseline justify-between gap-2">
                       <span class:list={['min-w-0 truncate text-sm', c.yourTurn ? 'font-semibold' : 'font-medium']}>{c.name}</span>
-                      <span class="shrink-0 text-xs text-[#626a79]">{ago(c.lastAt)}</span>
+                      {/* The edge and the time carry the state; overdue keeps a mark. */}
+                      <span class:list={['inline-flex shrink-0 items-center gap-1 text-xs', attention === 'overdue' ? 'font-semibold text-[#9a1c12]' : attention === 'waiting' ? 'font-semibold text-[#7a5a10]' : 'text-[#626a79]']}>
+                        {attention === 'overdue' && (
+                          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="10" /><path d="M12 7v6M12 17h.01" /></svg>
+                        )}
+                        {attention !== 'clear' && <span class="sr-only">{ATTENTION_WORD[attention]}, </span>}
+                        {ago(c.lastAt)}
+                      </span>
                     </span>
-                    <span class="block truncate text-sm text-[var(--color-ink-soft)]">{previewOf(c)}</span>
-                    <span class="mt-1 flex flex-wrap items-center gap-1 text-xs text-[#626a79]">
-                      <span>{c.ref} · {portalLabel(c.status, c.fulfilment, Boolean(c.cash))}</span>
-                      {Boolean(c.reservation) && <span>· reservation</span>}
-                      {c.lastVia === 'telegram' && <span>· Telegram</span>}
-                      {c.unread > 0 && <span class="rounded-full bg-[var(--color-navy)] px-1.5 text-white">{c.unread} new</span>}
-                      {attention !== 'clear' && <span class:list={['rounded-full px-1.5', attention === 'overdue' ? 'bg-[#fbe4dd] text-[#9a1c12]' : 'bg-[#f6ecd2] text-[#6b4f0e]']}>{ATTENTION_WORD[attention]}</span>}
+                    <span class="flex items-center gap-2">
+                      <span class="min-w-0 flex-1 truncate text-sm text-[var(--color-ink-soft)]">{previewOf(c)}</span>
+                      {c.unread > 0 && <span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[var(--color-navy)] px-1.5 text-[11px] font-semibold text-white">{c.unread}<span class="sr-only"> new</span></span>}
                     </span>
+                    <span class="mt-0.5 block text-xs text-[#626a79]">{c.ref}{Boolean(c.reservation) && ' · reservation'}</span>
                   </span>
                 </a>
               </li>

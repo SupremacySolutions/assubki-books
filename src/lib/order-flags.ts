@@ -187,19 +187,13 @@ export function orderFlags(input: FlagInput): OrderFlag[] {
     flags.push({
       kind: 'lapsed',
       tone: 'warn',
-      text:
-        'The 48-hour hold ran out' +
-        (lapsedDays >= 1 ? ` ${lapsedDays} ${plural(lapsedDays, 'day', 'days')} ago` : '') +
-        ', and this is waiting on you.',
+      text: 'Hold ran out' + (lapsedDays >= 1 ? ` ${lapsedDays} ${plural(lapsedDays, 'day', 'days')} ago` : ''),
       /*
        * What ignoring it costs, which is the whole reason the sweep stopped
        * cancelling these outright: an order left here keeps books off the
        * shelf, and the owner has to be told that rather than find out.
        */
-      sub:
-        `Nothing was cancelled and nothing was sent. ${totalCopies} ` +
-        `${plural(totalCopies, 'copy is', 'copies are')} still held off the shelf, so it ` +
-        'is worth an answer either way.',
+      sub: `Nothing was cancelled. ${totalCopies} ${plural(totalCopies, 'copy is', 'copies are')} still held off the shelf.`,
     });
   }
 

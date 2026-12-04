@@ -358,7 +358,10 @@ if (root) {
     if (message.sender === side) {
       note.textContent = 'They have not read your last message yet';
     } else if (message.via === 'web') {
-      note.textContent = 'They have read everything';
+      // Read: each message already says so, so the line simply goes.
+      note.textContent = '';
+      note.classList.add('hidden');
+      return;
     } else {
       return;
     }

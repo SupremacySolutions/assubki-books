@@ -228,17 +228,16 @@ async function read(days: number): Promise<Dashboard> {
      * its books are in, so by the time one runs out the order is no longer
      * waiting on anything and is counted with the shop's orders above. It is
      * still a reservation that went quiet, not a basket hold that expired, so
-     * it is counted here, over every shipment order, and kept out of the
-     * "holds ran out" figure.
+     * it is counted here too - the box goes red over a number that includes
+     * it - and kept out of the "holds ran out" figure.
      */
     env.DB.prepare(
-      `SELECT COUNT(*) AS open, SUM(CASE WHEN status = 'requested' THEN 1 ELSE 0 END) AS toConfirm,
-              (SELECT COUNT(*) FROM orders
-                WHERE shipment_id IS NOT NULL AND lapsed_at IS NOT NULL
-                  AND status IN ('requested','awaiting_payment')) AS lapsed
+      `SELECT COUNT(*) AS open,
+              SUM(CASE WHEN status = 'requested' AND ${WAITING_FOR_BOOKS} THEN 1 ELSE 0 END) AS toConfirm,
+              SUM(CASE WHEN lapsed_at IS NOT NULL THEN 1 ELSE 0 END) AS lapsed
          FROM orders
-        WHERE ${WAITING_FOR_BOOKS}
-          AND status IN ('requested','awaiting_payment')`,
+        WHERE status IN ('requested','awaiting_payment')
+          AND (${WAITING_FOR_BOOKS} OR (shipment_id IS NOT NULL AND lapsed_at IS NOT NULL))`,
     ),
     env.DB.prepare(
       `SELECT
