@@ -126,7 +126,7 @@ export function needBoxes(d: NeedsInput): NeedBox[] {
       value: String(d.reservations),
       line1: d.reservations
         ? d.reservationsToConfirm ? `${d.reservationsToConfirm} to confirm` : 'All confirmed, waiting on a delivery'
-        : 'None waiting on a delivery',
+        : d.reservationsLapsed ? 'Books in, waiting on the customer' : 'None waiting on a delivery',
       line2: d.reservationsLapsed ? `${d.reservationsLapsed} past the week to reply` : 'Reserved books wait for their shipment',
       urgent: d.reservationsLapsed > 0,
       cta: 'Open reservations',

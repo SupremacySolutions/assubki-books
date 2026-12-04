@@ -119,6 +119,16 @@ export interface OldestItem {
 const EARNED = `('paid','dispatched','completed')`;
 
 /*
+ * An order still waiting on a delivery. The line between the shop's queues and
+ * the reservations tile, the same one `/admin/orders` draws: a reservation
+ * whose books have all arrived is an ordinary order to confirm, and it used to
+ * stay behind the "Include reservations" switch, out of every count, until the
+ * owner thought to tick it.
+ */
+const WAITING_FOR_BOOKS =
+  'EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1)';
+
+/*
  * When the money came in, which is not when the request was placed.
  *
  * Every figure below used to be dated by `created_at`. An order placed on the
@@ -187,9 +197,10 @@ async function read(days: number): Promise<Dashboard> {
     /*
      * Everything the owner might need to act on, counted in one pass.
      *
-     * Shop orders only, because that is what every one of these tiles opens.
-     * `/admin/orders` shows one half at a time - `shipment_id IS NULL` unless
-     * asked for reservations - so counting both halves here made a tile read 9
+     * Orders with every book in, because that is what every one of these tiles
+     * opens. `/admin/orders` shows one half at a time - orders still waiting on
+     * a delivery only when asked for reservations - so counting both halves
+     * here made a tile read 9
      * and its own page read 1, which is how this was reported: "says 8 but
      * there is only 1". A number that disagrees with the page behind it is
      * worse than no number.
@@ -201,23 +212,33 @@ async function read(days: number): Promise<Dashboard> {
     env.DB.prepare(
       `SELECT
          SUM(CASE WHEN status = 'requested' THEN 1 ELSE 0 END) AS toConfirm,
-         SUM(CASE WHEN status = 'requested' AND lapsed_at IS NOT NULL
+         SUM(CASE WHEN status = 'requested' AND lapsed_at IS NOT NULL AND shipment_id IS NULL
                   THEN 1 ELSE 0 END) AS lapsed,
          MIN(CASE WHEN status = 'requested' THEN created_at END) AS oldest,
          SUM(CASE WHEN status = 'awaiting_payment' THEN 1 ELSE 0 END) AS awaiting,
          SUM(CASE WHEN status = 'awaiting_payment'
                   THEN COALESCE(total_pence, subtotal_pence) ELSE 0 END) AS awaitingPence,
          SUM(CASE WHEN status = 'paid' AND fulfilment <> 'collection' THEN 1 ELSE 0 END) AS toPost
-       FROM orders WHERE shipment_id IS NULL`,
+       FROM orders WHERE NOT ${WAITING_FOR_BOOKS}`,
     ),
-    /* The other half, on the same terms `reservationCount` uses. */
+    /*
+     * The other half: orders still waiting on a delivery.
+     *
+     * Except the lapse count. A reservation's week to reply only starts once
+     * its books are in, so by the time one runs out the order is no longer
+     * waiting on anything and is counted with the shop's orders above. It is
+     * still a reservation that went quiet, not a basket hold that expired, so
+     * it is counted here, over every shipment order, and kept out of the
+     * "holds ran out" figure.
+     */
     env.DB.prepare(
       `SELECT COUNT(*) AS open, SUM(CASE WHEN status = 'requested' THEN 1 ELSE 0 END) AS toConfirm,
-              SUM(CASE WHEN status IN ('requested','awaiting_payment') AND lapsed_at IS NOT NULL
-                       THEN 1 ELSE 0 END) AS lapsed
+              (SELECT COUNT(*) FROM orders
+                WHERE shipment_id IS NOT NULL AND lapsed_at IS NOT NULL
+                  AND status IN ('requested','awaiting_payment')) AS lapsed
          FROM orders
-        WHERE shipment_id IS NOT NULL
-          AND status IN ('requested','awaiting_payment','paid','dispatched')`,
+        WHERE ${WAITING_FOR_BOOKS}
+          AND status IN ('requested','awaiting_payment')`,
     ),
     env.DB.prepare(
       `SELECT
@@ -388,20 +409,20 @@ async function read(days: number): Promise<Dashboard> {
       `SELECT * FROM (
          SELECT 'confirm' AS q, ref, customer_name AS name, COALESCE(total_pence, subtotal_pence) AS pence,
                 created_at AS since, expires_at, lapsed_at
-           FROM orders WHERE shipment_id IS NULL AND status = 'requested'
+           FROM orders WHERE NOT ${WAITING_FOR_BOOKS} AND status = 'requested'
           ORDER BY (lapsed_at IS NULL), created_at LIMIT 1)
        UNION ALL SELECT * FROM (
          SELECT 'payment', ref, customer_name, COALESCE(total_pence, subtotal_pence),
                 COALESCE(confirmed_at, updated_at, created_at), NULL, NULL
-           FROM orders WHERE shipment_id IS NULL AND status = 'awaiting_payment'
+           FROM orders WHERE NOT ${WAITING_FOR_BOOKS} AND status = 'awaiting_payment'
           ORDER BY COALESCE(confirmed_at, updated_at, created_at) LIMIT 1)
        UNION ALL SELECT * FROM (
          SELECT 'post', ref, customer_name, COALESCE(total_pence, subtotal_pence),
                 COALESCE(paid_at, updated_at, created_at), NULL, NULL
-           FROM orders WHERE shipment_id IS NULL AND status = 'paid' AND fulfilment <> 'collection'
+           FROM orders WHERE NOT ${WAITING_FOR_BOOKS} AND status = 'paid' AND fulfilment <> 'collection'
           ORDER BY COALESCE(paid_at, updated_at, created_at) LIMIT 1)
        UNION ALL SELECT 'hold', NULL, NULL, NULL, MIN(expires_at), NULL, NULL
-           FROM orders WHERE shipment_id IS NULL AND status = 'requested'
+           FROM orders WHERE NOT ${WAITING_FOR_BOOKS} AND status = 'requested'
             AND lapsed_at IS NULL AND expires_at > unixepoch()`,
     ),
     /* Same rule as the Reviews page: book stars given with an order review are decided with it. */

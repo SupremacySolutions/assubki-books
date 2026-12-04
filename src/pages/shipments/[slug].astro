@@ -60,7 +60,10 @@ const base = shipmentPath(shipment);
  * `copies` is the sum of what is still incoming, so it is the question being
  * asked here: is there anything left to reserve?
  */
-const open = shipment.status === 'open';
+/* Open and nothing received yet. A shipment stays 'open' until nothing more is
+   expected, so after a part-load the status alone said "Running late" over a
+   list of books that had arrived. */
+const open = shipment.status === 'open' && shipment.delivery_version === 0;
 const stillComing = shipment.copies > 0;
 const takingReservations = stillComing && shipment.status !== 'closed';
 const params = Astro.url.searchParams;
@@ -295,7 +298,7 @@ const late = (() => {
                       * they can have is the whole of it.
                       */}
                     {item.free === 0
-                      ? 'fully reserved'
+                      ? item.incoming === 0 && !open ? 'arrived' : 'fully reserved'
                       : `${item.free} left to reserve`}
                   </span>
                 )}
@@ -343,7 +346,7 @@ const late = (() => {
 
             {takingReservations && item.free === 0 && (
               <span class="shrink-0 text-[13.5px] font-medium px-4 py-2.5 rounded-[var(--radius-pill)] bg-[var(--color-paper)] text-[var(--color-ink-faint)]">
-                Fully reserved
+                {item.incoming === 0 && !open ? 'Arrived' : 'Fully reserved'}
               </span>
             )}
           </li>

@@ -87,9 +87,11 @@ const COUNTS = `
       AND o.status NOT IN ('cancelled','expired')) AS orders_waiting,
   /* What the index needs to say what each shipment is waiting for, rather than
      making the owner open every one of them to find out. */
+  /* A row that has been through a receipt has nought coming because it came,
+     not because nobody typed a count - see fixingSql. */
   (SELECT COUNT(*) FROM books b WHERE b.shipment_id = s.id
      AND (TRIM(b.title) = '' OR b.price_pence <= 0
-          OR (b.incoming <= 0 AND s.status IN ('draft','open')))) AS holes,
+          OR (b.incoming <= 0 AND b.delivery_version = 0 AND s.status IN ('draft','open')))) AS holes,
   (SELECT COALESCE(SUM(CASE WHEN b.incoming = 0 THEN MAX(0, b.stock - b.reserved) ELSE 0 END),0)
      FROM books b WHERE b.shipment_id = s.id) AS spare,
   (SELECT COUNT(*) FROM shipment_notices n
@@ -546,6 +548,149 @@ export async function closeShipment(id: number): Promise<void> {
 }
 
 /**
+ * A shipment whose last expected copy is accounted for has arrived.
+ *
+ * A receipt does this itself, in `arrival.ts`. The other way the last copies
+ * stop being expected is the owner taking a title that never came off the
+ * list - and without this the shipment stayed "open" for ever, short by one
+ * title nobody was going to send.
+ *
+ * Only after a delivery: an open shipment nobody has received anything from
+ * is waiting for its box, however few titles are left on it.
+ */
+export async function settleShipment(id: number): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE shipments
+        SET status = 'arrived', arrived_at = COALESCE(arrived_at, unixepoch()), updated_at = unixepoch()
+      WHERE id = ?1 AND status = 'open' AND delivery_version > 0
+        AND NOT EXISTS (SELECT 1 FROM books WHERE shipment_id = ?1 AND incoming > 0)`,
+  )
+    .bind(id)
+    .run();
+}
+
+/**
+ * Take off a title that is not coming, once nothing points at it.
+ *
+ * The ordinary Remove keeps the last title on an open shipment, because an
+ * open shipment with nothing on it answers its own link with a 404. After a
+ * delivery that reasoning has gone: the shipment is about to mark itself
+ * arrived, and an arrived shipment with nothing left on it simply drops out of
+ * the list. Keeping an empty row would leave customers a title that "arrived"
+ * and never did.
+ */
+export async function dropNotComing(shipmentId: number, bookId: number): Promise<boolean> {
+  const done = await removeShipmentRow(shipmentId, bookId);
+  if (done.ok) return true;
+  const gone = await env.DB.prepare(
+    `DELETE FROM books WHERE id = ?1 AND shipment_id = ?2
+        AND stock = 0 AND reserved = 0 AND reserved_incoming = 0
+        AND NOT ${LIVE_ORDER_ON_BOOK}
+        AND EXISTS (SELECT 1 FROM shipments s WHERE s.id = ?2 AND s.delivery_version > 0)
+      RETURNING id`,
+  )
+    .bind(bookId, shipmentId)
+    .first<{ id: number }>();
+  return Boolean(gone);
+}
+
+/** A shipment some of which has been received and some of which has not. */
+export const partArrived = (s: { delivery_version: number; copies: number; status: string }): boolean =>
+  s.delivery_version > 0 && s.copies > 0 && s.status !== 'closed';
+
+export interface ShipmentTodo {
+  /** Titles still expected, the ones somebody is waiting on first. */
+  missing: {
+    id: number;
+    title: string;
+    incoming: number;
+    reserved_incoming: number;
+    /* `here`: lines on the order that have already arrived. `only`: every
+       line on the order is a claim on this title, so losing it empties it. */
+    orders: { ref: string; name: string; qty: number; here: number; only: boolean }[];
+  }[];
+  /** Still-expected titles beyond the ones listed. */
+  missingMore: number;
+  notices: { told: number; waiting: number };
+  /** Orders with every book in, waiting on the customer. */
+  ready: { orders: number; lapsed: number; firstDue: number | null };
+}
+
+const TODO_TITLES = 12;
+
+/**
+ * Everything left to do once a delivery has been recorded, in one read.
+ *
+ * The owner's page had each of these facts somewhere - a count in the header,
+ * a chip, a line that came and went with the notice queue - and none of them
+ * said what to do next. On 4 December 2026 the Pakistan shipment came in short
+ * by two titles: the page went on calling itself "Open for reservations", with
+ * 183 rows flagged as broken and no word about the two titles missing. This is
+ * the list the page reads from to say it plainly instead.
+ */
+export async function shipmentTodo(id: number): Promise<ShipmentTodo> {
+  const [missing, waiting, notices, ready] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT id, title, incoming, reserved_incoming FROM books
+        WHERE shipment_id = ?1 AND incoming > 0
+        ORDER BY reserved_incoming DESC, shipment_sort, id`,
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT oi.book_id, o.ref, o.customer_name AS name, SUM(oi.qty) AS qty,
+              (SELECT COUNT(*) FROM order_items x WHERE x.order_id = o.id AND x.from_incoming = 0) AS here,
+              NOT EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id
+                           AND NOT (x.book_id = oi.book_id AND x.from_incoming = 1)) AS only
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         JOIN books b  ON b.id = oi.book_id
+        WHERE b.shipment_id = ?1 AND b.incoming > 0 AND oi.from_incoming = 1
+          AND o.status NOT IN ('cancelled','expired')
+        GROUP BY oi.book_id, o.id
+        ORDER BY o.id`,
+    ).bind(id),
+    /* The same population as the shipments index: everyone told, plus everyone
+       still to be told who has not cancelled in the meantime. */
+    env.DB.prepare(
+      `SELECT COUNT(n.sent_at) AS told, COALESCE(SUM(n.sent_at IS NULL), 0) AS waiting
+         FROM shipment_notices n JOIN orders o ON o.id = n.order_id
+        WHERE n.shipment_id = ?1 AND (n.sent_at IS NOT NULL OR (
+          o.status IN ('requested','awaiting_payment') AND NOT EXISTS (
+            SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.from_incoming = 1)))`,
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS orders, COALESCE(SUM(o.lapsed_at IS NOT NULL), 0) AS lapsed,
+              MIN(o.pay_by) AS firstDue
+         FROM orders o
+        WHERE o.shipment_id = ?1 AND o.status IN ('requested','awaiting_payment')
+          AND o.pay_by IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.from_incoming = 1)`,
+    ).bind(id),
+  ]);
+
+  type Missing = { id: number; title: string; incoming: number; reserved_incoming: number };
+  type Waiting = { book_id: number; ref: string; name: string; qty: number; here: number; only: number };
+  const all = missing.results as Missing[];
+  const byBook = new Map<number, Waiting[]>();
+  for (const w of waiting.results as Waiting[]) {
+    byBook.set(w.book_id, [...(byBook.get(w.book_id) ?? []), w]);
+  }
+  const n = (notices.results[0] ?? {}) as { told?: number; waiting?: number };
+  const r = (ready.results[0] ?? {}) as { orders?: number; lapsed?: number; firstDue?: number | null };
+
+  return {
+    missing: all.slice(0, TODO_TITLES).map((m) => ({
+      ...m,
+      orders: (byBook.get(m.id) ?? []).map(({ ref, name, qty, here, only }) => ({
+        ref, name, qty, here, only: Boolean(only),
+      })),
+    })),
+    missingMore: Math.max(0, all.length - TODO_TITLES),
+    notices: { told: n.told ?? 0, waiting: n.waiting ?? 0 },
+    ready: { orders: r.orders ?? 0, lapsed: r.lapsed ?? 0, firstDue: r.firstDue ?? null },
+  };
+}
+
+/**
  * The shipments a customer may see.
  *
  * Everything except drafts, so a list stays readable after the box has landed -
@@ -573,9 +718,12 @@ export async function publicShipments(): Promise<Shipment[]> {
  */
 export const ADMIN_SHIPMENT_PAGE = 25;
 
-export type ShipmentFilter = 'all' | 'fixing' | 'claimed' | 'unclaimed';
+export type ShipmentFilter = 'all' | 'fixing' | 'claimed' | 'unclaimed' | 'spare';
 
-export const SHIPMENT_FILTERS: ShipmentFilter[] = ['all', 'fixing', 'claimed', 'unclaimed'];
+export const SHIPMENT_FILTERS: ShipmentFilter[] = ['all', 'fixing', 'claimed', 'unclaimed', 'spare'];
+
+/** Copies that came and nobody claimed: what "List the spare copies" moves. */
+export const SPARE_ROW = 'incoming = 0 AND stock > reserved';
 
 export function asFilter(value: string | null): ShipmentFilter {
   return SHIPMENT_FILTERS.includes(value as ShipmentFilter) ? (value as ShipmentFilter) : 'all';
@@ -605,16 +753,20 @@ const folded = (column: string): string => foldArabicSql(column);
  *
  * After a delivery has landed `incoming` is nought on every title that came,
  * which is the shipment working correctly rather than three hundred broken
- * rows, so the copies clause only applies while copies are still expected.
+ * rows, so the copies clause only applies while copies are still expected -
+ * and even then only to a row no receipt has touched. A part-load leaves the
+ * shipment expecting more, and every title that did come used to read "no
+ * number of copies": 183 rows of the Pakistan shipment, on 4 December 2026,
+ * flagged as broken for having arrived.
  */
 function fixingSql(expectingMore: boolean): string {
   return expectingMore
-    ? `(TRIM(title) = '' OR price_pence <= 0 OR incoming <= 0)`
+    ? `(TRIM(title) = '' OR price_pence <= 0 OR (incoming <= 0 AND delivery_version = 0))`
     : `(TRIM(title) = '' OR price_pence <= 0)`;
 }
 
 export interface AdminShipmentPage {
-  items: (ShipmentItem & { free: number; spare: number; removable: number })[];
+  items: (ShipmentItem & { free: number; spare: number; removable: number; received: number })[];
   /** Rows matching the current search and filter. */
   total: number;
   page: number;
@@ -655,11 +807,12 @@ export async function adminShipmentPage(
     `SELECT COUNT(*) AS all_n,
             COALESCE(SUM(CASE WHEN ${fixing} THEN 1 ELSE 0 END),0) AS fixing_n,
             COALESCE(SUM(CASE WHEN reserved_incoming > 0 THEN 1 ELSE 0 END),0) AS claimed_n,
-            COALESCE(SUM(CASE WHEN reserved_incoming = 0 THEN 1 ELSE 0 END),0) AS unclaimed_n
+            COALESCE(SUM(CASE WHEN reserved_incoming = 0 THEN 1 ELSE 0 END),0) AS unclaimed_n,
+            COALESCE(SUM(CASE WHEN ${SPARE_ROW} THEN 1 ELSE 0 END),0) AS spare_n
        FROM books WHERE shipment_id = ?1${search}`,
   )
     .bind(id, ...bindSearch)
-    .first<{ all_n: number; fixing_n: number; claimed_n: number; unclaimed_n: number }>();
+    .first<{ all_n: number; fixing_n: number; claimed_n: number; unclaimed_n: number; spare_n: number }>();
 
   const where =
     filter === 'fixing'
@@ -668,7 +821,9 @@ export async function adminShipmentPage(
         ? ' AND reserved_incoming > 0'
         : filter === 'unclaimed'
           ? ' AND reserved_incoming = 0'
-          : '';
+          : filter === 'spare'
+            ? ` AND ${SPARE_ROW}`
+            : '';
 
   const total =
     filter === 'fixing'
@@ -677,7 +832,9 @@ export async function adminShipmentPage(
         ? (counts?.claimed_n ?? 0)
         : filter === 'unclaimed'
           ? (counts?.unclaimed_n ?? 0)
-          : (counts?.all_n ?? 0);
+          : filter === 'spare'
+            ? (counts?.spare_n ?? 0)
+            : (counts?.all_n ?? 0);
 
   const pages = Math.max(1, Math.ceil(total / perPage));
   const at = Math.min(Math.max(1, opts.page ?? 1), pages);
@@ -685,6 +842,7 @@ export async function adminShipmentPage(
   const { results } = await env.DB.prepare(
     `SELECT id, slug, title, title_ar, title_ur, price_pence, volumes,
             incoming, reserved_incoming, stock, reserved, status, shipment_sort,
+            delivery_version > 0 AS received,
             MAX(0, incoming - reserved_incoming) AS free,
             /* What is left to sell once the claims on it are honoured. A title
                still expecting copies has nothing spare yet by definition. */
@@ -697,7 +855,7 @@ export async function adminShipmentPage(
       LIMIT ${perPage} OFFSET ${(at - 1) * perPage}`,
   )
     .bind(id, ...bindSearch)
-    .all<ShipmentItem & { free: number; spare: number; removable: number }>();
+    .all<ShipmentItem & { free: number; spare: number; removable: number; received: number }>();
 
   return {
     items: results,
@@ -709,6 +867,7 @@ export async function adminShipmentPage(
       fixing: counts?.fixing_n ?? 0,
       claimed: counts?.claimed_n ?? 0,
       unclaimed: counts?.unclaimed_n ?? 0,
+      spare: counts?.spare_n ?? 0,
     },
   };
 }
@@ -817,7 +976,10 @@ export async function removeShipmentRow(shipmentId: number, bookId: number): Pro
   )
     .bind(bookId, shipmentId)
     .first<{ title: string }>();
-  if (gone) return { ok: true, title: gone.title };
+  if (gone) {
+    await settleShipment(shipmentId);
+    return { ok: true, title: gone.title };
+  }
 
   const now = await env.DB.prepare(
     `SELECT b.title, b.reserved_incoming AS claimed, b.reserved + b.stock AS held,

@@ -9,7 +9,9 @@ import {
   asFilter,
   ensureShipmentSlugs,
   getShipment,
+  partArrived,
   shipmentPath,
+  shipmentTodo,
   suggestShipmentSlug,
 } from '../../../lib/shipments';
 import { pendingNotices, stuckNotices } from '../../../lib/shipment-notify';
@@ -62,6 +64,14 @@ const editable = isDraft || shipment.status === 'open';
  */
 const stillExpected = shipment.copies > 0;
 const canReceive = ['open', 'arrived'].includes(shipment.status) && stillExpected;
+/* Anything recorded at all. A shipment stays 'open' until nothing is still
+   expected, so the status alone cannot say whether a box has come. */
+const received = shipment.delivery_version > 0;
+const partly = partArrived(shipment);
+const notComing = params.get('not_coming');
+const notComingCancelled = Number(params.get('cancelled_n') ?? 0);
+const notComingAmended = Number(params.get('amended_n') ?? 0);
+const notComingFailed = params.get('failed') ?? '';
 
 /* Rows read as broken for want of a price only while copies are still coming;
    after the box lands a nought in `incoming` is the shipment working. */
@@ -91,13 +101,48 @@ const isEditing = (rowId: number) => editAll || editOne === rowId;
 const showAdd = params.get('add') === '1' && editable;
 const showDetails = params.get('details') === '1';
 
-const waitingToSend = shipment.status === 'arrived' ? await pendingNotices(env.DB, id) : 0;
-const stuck =
-  shipment.status === 'arrived'
-    ? await stuckNotices(env.DB, id)
-    : { orders: 0, lastError: null };
+const waitingToSend = received ? await pendingNotices(env.DB, id) : 0;
+const stuck = received ? await stuckNotices(env.DB, id) : { orders: 0, lastError: null };
+const todo = received && shipment.status !== 'closed' ? await shipmentTodo(id) : null;
 
 const money = (pence: number) => (pence / 100).toFixed(2);
+
+/*
+ * What is left to do, as steps rather than as facts scattered over the page.
+ *
+ * Things the owner has to do come first, numbered; things the shop is doing by
+ * itself (telling customers) and things already finished follow, so the eye
+ * lands on the next job. Shown from the first delivery until there is nothing
+ * left but finished steps.
+ */
+type StepState = 'todo' | 'auto' | 'done';
+/* Spare copies are not a step: they stay on the shipment unless the owner
+   chooses to list one from the title list below. */
+type StepKey = 'missing' | 'ready' | 'telling';
+const steps: { key: StepKey; state: StepState }[] = todo
+  ? (
+      [
+        partly && todo.missing.length > 0 ? { key: 'missing', state: 'todo' } : null,
+        todo.ready.orders > 0 ? { key: 'ready', state: 'todo' } : null,
+        todo.notices.told + todo.notices.waiting > 0
+          ? { key: 'telling', state: todo.notices.waiting > 0 ? 'auto' : 'done' }
+          : null,
+      ].filter(Boolean) as { key: StepKey; state: StepState }[]
+    )
+  : [];
+const showSteps = steps.some((step) => step.state !== 'done');
+const stepNumber = (key: StepKey) =>
+  steps.filter((step) => step.state === 'todo').findIndex((step) => step.key === key) + 1;
+const longDate = (t: number) =>
+  new Date(t * 1000).toLocaleDateString('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London',
+  });
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+/* What "not coming" will do to each order, said before the button is pressed. */
+const notComingPlan = (todo?.missing ?? []).map((m) => {
+  const cancels = m.orders.filter((o) => o.here === 0 && o.only).length;
+  return { ...m, cancels, trims: m.orders.length - cancels };
+});
 
 /* Links back to this page keep whatever the owner was looking at. */
 const href = (over: Record<string, string | number | null>) => {
@@ -137,14 +182,21 @@ if (shipment.incoming_month && !months.some((m) => m.value === shipment.incoming
 }
 
 const when = whenText(shipment.incoming_vague, shipment.incoming_month, { year: true });
+const arrivedOn =
+  shipment.status === 'arrived' && shipment.arrived_at
+    ? new Date(shipment.arrived_at * 1000).toLocaleDateString('en-GB', {
+        day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London',
+      })
+    : null;
 
 /*
  * What the link picture should say, and a signature of it. When the stored
  * card was drawn from something else - renamed, re-dated, rows added - the
  * script on this page draws it again. Only once customers can see the page.
  */
-const cardWhen =
-  shipment.status === 'arrived' && shipment.arrived_at
+const cardWhen = partly
+  ? 'Part of it has arrived'
+  : shipment.status === 'arrived' && shipment.arrived_at
     ? `Arrived ${new Date(shipment.arrived_at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
     : when
       ? `Arriving ${when}`
@@ -164,7 +216,9 @@ const STATUS: Record<string, { label: string; class: string }> = {
   arrived: { label: 'Arrived', class: 'bg-[var(--color-navy)]/10 text-[var(--color-navy)]' },
   closed: { label: 'Hidden from customers', class: 'bg-[var(--color-rule-faint)] text-[var(--color-ink-faint)]' },
 };
-const status = STATUS[shipment.status] ?? STATUS.draft;
+const status = partly
+  ? { label: 'Part arrived', class: 'bg-[var(--color-navy)]/10 text-[var(--color-navy)]' }
+  : (STATUS[shipment.status] ?? STATUS.draft);
 
 const claimedPct = shipment.copies > 0 ? Math.round((shipment.claimed / shipment.copies) * 100) : 0;
 
@@ -173,6 +227,9 @@ const CHIPS: { key: typeof filter; label: string; count: number }[] = [
   { key: 'fixing', label: 'Needs fixing', count: view.counts.fixing },
   { key: 'claimed', label: 'Has reservations', count: view.counts.claimed },
   { key: 'unclaimed', label: 'Nothing reserved', count: view.counts.unclaimed },
+  ...(received || view.counts.spare > 0
+    ? [{ key: 'spare' as const, label: 'Spare copies', count: view.counts.spare }]
+    : []),
 ];
 
 /*
@@ -186,7 +243,7 @@ const rows = view.items.map((i) => {
   const problems = [
     !i.title.trim() ? 'no title' : null,
     i.price_pence <= 0 ? 'no price on the line' : null,
-    expectingMore && i.incoming <= 0 ? 'no number of copies' : null,
+    expectingMore && i.incoming <= 0 && !i.received ? 'no number of copies' : null,
   ].filter(Boolean) as string[];
   const promised = i.incoming + i.reserved_incoming;
   return {
@@ -195,7 +252,7 @@ const rows = view.items.map((i) => {
     broken: problems.length > 0,
     promised,
     claimPct: promised > 0 ? Math.round((i.reserved_incoming / promised) * 100) : 0,
-    noCount: expectingMore && i.incoming <= 0,
+    noCount: expectingMore && i.incoming <= 0 && !i.received,
     noPrice: i.price_pence <= 0,
     /* Why the Remove control is locked, in the words the refusal would use. */
     keptBecause: i.removable
@@ -216,7 +273,7 @@ function lockReason(why: string | null): string {
 }
 
 const spareOnPage = view.items.filter((i) => i.spare > 0);
-const canPromote = ['arrived', 'closed'].includes(shipment.status) && spareOnPage.length > 0;
+const canPromote = (['arrived', 'closed'].includes(shipment.status) || received) && spareOnPage.length > 0;
 
 /* The grid is written once and used by the header row and every row under it,
    so a column cannot drift out of line with its own heading. */
@@ -231,7 +288,7 @@ const EDIT_COLS =
 
 <Admin
   title={shipment.title}
-  sub={when ? `Expected ${when}` : undefined}
+  sub={partly ? 'Part arrived - the rest is still expected' : arrivedOn ? `Arrived ${arrivedOn}` : when ? `Expected ${when}` : undefined}
   back={{ href: '/admin/shipments', label: 'Shipments' }}
 >
   {added > 0 && (
@@ -285,6 +342,20 @@ const EDIT_COLS =
     </p>
   )}
   {error && <p class="mb-4 text-[14px] text-[var(--color-outstock)]">{error}.</p>}
+  {notComing && (
+    <p class="mb-4 text-[14px] text-[var(--color-instock)] leading-relaxed max-w-[46rem]" role="status">
+      “{notComing}” is off the shipment.
+      {notComingAmended > 0 && ` Taken off ${plural(notComingAmended, 'order', 'orders')} - ${notComingAmended === 1 ? 'that customer carries' : 'those customers carry'} on with the rest of their books.`}
+      {notComingCancelled > 0 && ` ${plural(notComingCancelled, 'order', 'orders')} that had only this book ${notComingCancelled === 1 ? 'was' : 'were'} cancelled.`}
+      {(notComingAmended > 0 || notComingCancelled > 0) && ' Each customer has been told.'}
+    </p>
+  )}
+  {notComingFailed && (
+    <p class="mb-4 text-[14px] text-[var(--color-outstock)] leading-relaxed max-w-[46rem]" role="alert">
+      These orders could not be changed, so the title is still on the shipment: {notComingFailed}.
+      Open each one to see why, then try again.
+    </p>
+  )}
   {listed && (
     <p class="mb-4 text-[14px] text-[var(--color-instock)]">
       “{listed}” is now an ordinary listing. Add photos and a description to it in
@@ -300,84 +371,27 @@ const EDIT_COLS =
         ` ${askedToPromote - promoted} could not be moved - their copies are all spoken for, or more are still coming.`}
     </p>
   )}
+  {/*
+    * After recording: one line saying it worked and what came.
+    *
+    * This used to be a second panel of eight figures and three buttons above
+    * the page's own list of what to do next - two places answering "what now?"
+    * that did not quite agree. Its first line said how many customers were
+    * "being told", counting every order the box touched rather than the ones
+    * it completed: 38 on the Pakistan delivery, when 28 were told. The steps
+    * below are the answer; this only confirms the button did its job.
+    */}
   {arrivedCount >= 0 && (
-    <section class="mb-5 p-5 sm:p-6 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)]">
-      <p class="eyebrow">After recording</p>
-      <h2 class="mt-2 font-[family-name:var(--font-display)] text-[22px] font-semibold leading-tight">
-        Delivery recorded.
-        {arrivedCount === 0
-          ? ' Nobody had reserved any of it.'
-          : ` ${arrivedCount} ${arrivedCount === 1 ? 'customer is' : 'customers are'} being told.`}
-      </h2>
-      {arrivedCount > 0 && (
-        <p class="mt-2 max-w-[76ch] text-[14px] leading-relaxed text-[var(--color-ink-soft)]">
-          They go out a few at a time so a large shipment does not spend the day's email - expect
-          the queue to drain within the hour. Each of them has seven days to reply; anyone who has
-          not is flagged for you on the dashboard. Nothing is cancelled on its own.
-        </p>
-      )}
-      <dl class="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--color-rule-soft)] border border-[var(--color-rule-soft)] rounded-[10px] overflow-hidden">
-        {/*
-          * First, because it is the only figure that is a job rather than a
-          * fact. A part-load that happens to hold everything one customer
-          * asked for makes that order ready to send while the rest of the
-          * shipment is still coming - and until this said so, that looked
-          * like nothing had happened.
-          */}
-        {receipt.released > 0 && (
-          <a
-            href="/admin/orders?kind=reservations"
-            class="p-3.5 bg-white border-l-[3px] border-[var(--color-navy)] hover:bg-[var(--color-paper)] transition-colors"
-          >
-            <dd class="font-[family-name:var(--font-display)] text-[20px] font-semibold tabular-nums text-[var(--color-navy)]">
-              {receipt.released}
-            </dd>
-            <dt class="mt-0.5 text-[12.5px] text-[var(--color-navy)]">
-              {receipt.released === 1
-                ? 'order now complete - ready to send'
-                : 'orders now complete - ready to send'}
-            </dt>
-          </a>
-        )}
-        <div class="p-3.5 bg-white">
-          <dd class="font-[family-name:var(--font-display)] text-[20px] font-semibold tabular-nums">{receipt.full}</dd>
-          <dt class="mt-0.5 text-[12.5px] text-[var(--color-ink-faint)]">
-            {receipt.full === 1 ? 'title received in full' : 'titles received in full'}
-          </dt>
-        </div>
-        <div class="p-3.5 bg-white">
-          <dd class="font-[family-name:var(--font-display)] text-[20px] font-semibold tabular-nums text-[var(--color-brass)]">{receipt.short}</dd>
-          <dt class="mt-0.5 text-[12.5px] text-[var(--color-ink-faint)]">
-            short - {receipt.waiting} {receipt.waiting === 1 ? 'claim' : 'claims'} still waiting
-          </dt>
-        </div>
-        <div class="p-3.5 bg-white">
-          <dd class="font-[family-name:var(--font-display)] text-[20px] font-semibold tabular-nums text-[var(--color-outstock)]">{receipt.missing}</dd>
-          <dt class="mt-0.5 text-[12.5px] text-[var(--color-ink-faint)]">did not come at all</dt>
-        </div>
-        <div class="p-3.5 bg-white">
-          <dd class="font-[family-name:var(--font-display)] text-[20px] font-semibold tabular-nums text-[var(--color-instock)]">{receipt.spare}</dd>
-          <dt class="mt-0.5 text-[12.5px] text-[var(--color-ink-faint)]">
-            {receipt.spare === 1 ? 'spare copy to list' : 'spare copies to list'}
-          </dt>
-        </div>
-      </dl>
-      <div class="mt-4 flex flex-wrap gap-2.5">
-        {receipt.spare > 0 && (
-          <a href={href({ filter: 'unclaimed', page: null, edit: null, arrived: null })} class="btn btn-primary !py-2.5 !text-[14px]">
-            List the spare copies
-          </a>
-        )}
-        <a href="/admin/orders?kind=reservations" class="btn btn-ghost !py-2.5 !text-[14px]">
-          Reservations queue{shipment.orders_waiting > 0 && ` (${shipment.orders_waiting})`}
-        </a>
-        {receipt.waiting > 0 && (
-          <a href={href({ filter: 'claimed', page: null, edit: null, arrived: null })} class="btn btn-ghost !py-2.5 !text-[14px]">
-            The {receipt.waiting} {receipt.waiting === 1 ? 'claim' : 'claims'} still waiting
-          </a>
-        )}
-      </div>
-    </section>
+    <p class="mb-4 p-3.5 rounded-[var(--radius-field)] bg-[#e2efe6] text-[#24563a] text-[14.5px] leading-relaxed max-w-[46rem]" role="status">
+      <strong>Delivery recorded.</strong>
+      {' '}{plural(receipt.full, 'title', 'titles')} came in full
+      {receipt.short > 0 && `, ${receipt.short} came short`}
+      {receipt.missing > 0 && `, ${receipt.missing} did not come`}.
+      {receipt.released > 0
+        ? ` ${plural(receipt.released, 'order is', 'orders are')} now complete, and ${receipt.released === 1 ? 'that customer is' : 'those customers are'} being told.`
+        : ' No order is complete yet.'}
+      {' '}What to do next is below.
+    </p>
   )}
 
   {stuck.orders > 0 && (
@@ -406,7 +420,7 @@ const EDIT_COLS =
     * minutes and sends a few at a time, so the count is polled slowly and the
     * line takes itself away when the last one has gone.
     */}
-  {waitingToSend > 0 && (
+  {waitingToSend > 0 && !showSteps && (
     <p
       data-notice-queue
       data-shipment={id}
@@ -418,6 +432,157 @@ const EDIT_COLS =
       {' '}They go out a few at a time, so a large shipment does not spend the day's email in one
       go.
     </p>
+  )}
+
+  {showSteps && todo && (
+    <section
+      aria-labelledby="todo-heading"
+      class="mb-5 bg-white border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] shadow-[var(--shadow-panel)] overflow-hidden"
+    >
+      <div class="px-5 sm:px-6 pt-5 pb-4 border-b border-[var(--color-rule-faint)]">
+        <p class="eyebrow">{partly ? 'Part of this shipment has arrived' : 'This shipment has arrived'}</p>
+        <h2 id="todo-heading" class="mt-1.5 font-[family-name:var(--font-display)] text-[22px] sm:text-[24px] font-semibold leading-tight">
+          What needs doing
+        </h2>
+      </div>
+      <ol class="divide-y divide-[var(--color-rule-faint)]">
+        {steps.map((step) => (
+          <li class="todo-step px-5 sm:px-6 py-4 grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3.5" data-step={step.key} data-state={step.state}>
+            <span
+              aria-hidden="true"
+              class:list={[
+                'mt-0.5 w-7 h-7 rounded-full grid place-items-center text-[13.5px] font-semibold',
+                step.state === 'todo' && 'bg-[var(--color-navy)] text-white',
+                step.state === 'auto' && 'bg-[var(--color-brass)]/15 text-[var(--color-brass)]',
+                step.state === 'done' && 'bg-[var(--color-instock)]/12 text-[var(--color-instock)]',
+              ]}
+            >
+              {step.state === 'todo' ? stepNumber(step.key) : step.state === 'done' ? '✓' : '…'}
+            </span>
+            <div class="min-w-0">
+              {step.key === 'missing' && (
+                <Fragment>
+                  <h3 class="text-[16px] font-semibold leading-snug">
+                    {notComingPlan.length + todo.missingMore === 1
+                      ? '1 title did not come - decide what happens to it'
+                      : `${notComingPlan.length + todo.missingMore} titles did not come - decide what happens to them`}
+                  </h3>
+                  <p class="mt-1 text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]">
+                    <strong class="text-[var(--color-ink)]">Coming in a later box?</strong> Leave it. Press
+                    Record a delivery when that box lands.
+                    {' '}<strong class="text-[var(--color-ink)]">Not coming?</strong> Press
+                    “It is not coming”. It comes off every order below and each customer is told: an
+                    order with other books carries on with the rest, and an order with only this book
+                    is cancelled.
+                  </p>
+                  <div class="mt-3 grid gap-2.5">
+                    {notComingPlan.map((m) => (
+                      <div class="rounded-[10px] border border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)] p-3.5">
+                        <p dir="auto" class:list={['leading-[1.5] font-medium', isArabicScript(m.title) ? 'ar text-[17px]' : 'text-[15px]']}>{m.title}</p>
+                        <p class="mt-0.5 text-[13px] text-[var(--color-ink-faint)]">
+                          {plural(m.incoming, 'copy', 'copies')} still expected ·
+                          {' '}{m.orders.length === 0 ? 'nobody is waiting on it' : `${plural(m.orders.length, 'order is', 'orders are')} waiting on it`}
+                        </p>
+                        {m.orders.length > 0 && (
+                          <ul class="mt-2 grid gap-1 text-[13.5px]">
+                            {m.orders.map((o) => (
+                              <li class="flex flex-wrap gap-x-2">
+                                <a href={`/admin/orders/${o.ref}`} class="font-medium text-[var(--color-navy)] underline underline-offset-2">{o.ref}</a>
+                                <span class="text-[var(--color-ink-soft)]">{o.name}</span>
+                                <span class="text-[var(--color-ink-faint)]">
+                                  {o.here === 0 && o.only
+                                    ? '- only this book, so it would be cancelled'
+                                    : o.here > 0
+                                      ? `- keeps ${plural(o.here, 'book', 'books')} that came`
+                                      : '- keeps its other books'}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {shipment.status === 'open' && (
+                          <form
+                            method="post"
+                            action={`/api/admin/shipments/${id}/not-coming`}
+                            class="mt-3"
+                            data-confirm={[
+                              `Is "${m.title.slice(0, 60)}" really not coming?`,
+                              m.trims > 0 ? `${plural(m.trims, 'order', 'orders')}: it comes off, and the customer carries on with the rest.` : '',
+                              m.cancels > 0 ? `${plural(m.cancels, 'order', 'orders')} with only this book: cancelled.` : '',
+                              m.orders.length > 0 ? 'Every customer affected is told. This cannot be undone.' : 'It comes off the shipment.',
+                            ].filter(Boolean).join('\n')}
+                          >
+                            <input type="hidden" name="book" value={m.id} />
+                            <button type="submit" class="btn btn-ghost !py-2 !text-[14px] max-sm:w-full !text-[var(--color-outstock)]">
+                              It is not coming
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {todo.missingMore > 0 && (
+                    <p class="mt-2 text-[13px] text-[var(--color-ink-faint)]">
+                      And {plural(todo.missingMore, 'more title', 'more titles')} still expected -
+                      {' '}<a href={`${href({ filter: 'claimed', page: null })}#titles`} class="underline">see them in the list</a>.
+                    </p>
+                  )}
+                </Fragment>
+              )}
+
+              {step.key === 'ready' && (
+                <Fragment>
+                  <h3 class="text-[16px] font-semibold leading-snug">
+                    {todo.ready.orders === 1
+                      ? '1 order has all its books - confirm it when the customer replies'
+                      : `${todo.ready.orders} orders have all their books - confirm them when the customers reply`}
+                  </h3>
+                  <p class="mt-1 text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]">
+                    They are in Orders under To confirm, like any other order.
+                    {todo.ready.firstDue && todo.ready.lapsed === 0 &&
+                      ` The first reply is due by ${longDate(todo.ready.firstDue)}.`}
+                    {todo.ready.lapsed > 0 &&
+                      ` ${plural(todo.ready.lapsed, 'customer has', 'customers have')} not replied within the week - give them another week from the order, or cancel it.`}
+                  </p>
+                  <a href="/admin/orders?bucket=confirm" class="btn btn-primary mt-3 !py-2.5 !text-[14px] max-sm:w-full">
+                    Go to orders to confirm
+                  </a>
+                </Fragment>
+              )}
+
+              {step.key === 'telling' && (
+                <Fragment>
+                  <h3 class="text-[16px] font-semibold leading-snug">
+                    {step.state === 'done'
+                      ? `All ${todo.notices.told} customers have been told their books are here`
+                      : `Telling customers their books are here`}
+                  </h3>
+                  {step.state === 'auto' && (
+                    <p
+                      class="mt-1 text-[14px] leading-relaxed text-[var(--color-ink-soft)] max-w-[62ch]"
+                      data-notice-queue
+                      data-shipment={id}
+                    >
+                      {todo.notices.told} told so far.{' '}
+                      <span data-notice-count>
+                        {waitingToSend} {waitingToSend === 1 ? 'customer has' : 'customers have'} still to be told.
+                      </span>
+                      {' '}They go out by themselves, five every quarter of an hour - nothing to do.
+                    </p>
+                  )}
+                </Fragment>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {partly && (
+        <p class="px-5 sm:px-6 py-3 bg-[var(--color-paper)] border-t border-[var(--color-rule-faint)] text-[13px] text-[var(--color-ink-soft)] leading-relaxed">
+          The shipment marks itself Arrived once nothing is left to come - by recording the last box,
+          or by marking the missing titles as not coming.
+        </p>
+      )}
+    </section>
   )}
 
   <div class="bg-[var(--color-paper-raised)] border border-[var(--color-rule-soft)] rounded-[var(--radius-panel)] overflow-hidden shadow-[var(--shadow-panel)]">
@@ -437,7 +602,9 @@ const EDIT_COLS =
             </a>
           </div>
           <p class="mt-1.5 text-[14px] text-[var(--color-ink-soft)]">
-            {when ? `Expected ${when}` : 'No expected date yet'}
+            {partly
+              ? `Part arrived · ${plural(shipment.copies, 'copy', 'copies')} still expected`
+              : arrivedOn ? `Arrived ${arrivedOn}` : when ? `Expected ${when}` : 'No expected date yet'}
             {openedOn && ` · opened ${openedOn}`}
             {' · '}
             <a href={shipmentPath(shipment)} class="text-[var(--color-navy)] underline underline-offset-2">
@@ -621,9 +788,11 @@ const EDIT_COLS =
       )}
     </div>
 
-    {/* Toolbar: find one title among three hundred. */}
-    <div class="flex flex-wrap items-center gap-3 px-5 sm:px-7 py-3.5 bg-[var(--color-paper-raised)] border-b border-[var(--color-rule-soft)]">
-      <form method="get" action={`/admin/shipments/${id}`} class="flex items-center gap-2 w-full sm:w-auto">
+    {/* Toolbar: find one title among three hundred. Links into the list land
+        here (#titles) rather than at the top of the page, which on a phone
+        is three screens above the rows they were meant to show. */}
+    <div id="titles" class="scroll-mt-20 flex flex-wrap items-center gap-3 px-5 sm:px-7 py-3.5 bg-[var(--color-paper-raised)] border-b border-[var(--color-rule-soft)]">
+      <form method="get" action={`/admin/shipments/${id}#titles`} class="flex items-center gap-2 w-full sm:w-auto">
         {filter !== 'all' && <input type="hidden" name="filter" value={filter} />}
         <input
           type="search"
@@ -645,7 +814,7 @@ const EDIT_COLS =
       <div class="flex flex-wrap gap-1.5">
         {CHIPS.map((chip) => (
           <a
-            href={href({ filter: chip.key === 'all' ? null : chip.key, page: null, edit: null })}
+            href={`${href({ filter: chip.key === 'all' ? null : chip.key, page: null, edit: null })}#titles`}
             class:list={[
               'text-[13px] font-medium px-3 py-1.5 rounded-[var(--radius-pill)] border transition-colors',
               chip.key === filter

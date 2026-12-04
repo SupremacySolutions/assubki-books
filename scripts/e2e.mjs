@@ -3983,15 +3983,17 @@ async function integrity() {
     const at = dash.indexOf(`>${name}</p>`);
     return at === -1 ? null : Number(dash.slice(at).match(/tabular-nums[^>]*>\s*(\d+)/)?.[1] ?? NaN);
   };
+  const waitingForBooks =
+    'EXISTS (SELECT 1 FROM order_items wi WHERE wi.order_id = orders.id AND wi.from_incoming = 1)';
   const [shopWaiting] = await db(
-    `SELECT COUNT(*) AS n FROM orders WHERE shipment_id IS NULL AND status='requested'`,
+    `SELECT COUNT(*) AS n FROM orders WHERE NOT ${waitingForBooks} AND status='requested'`,
   );
   const [allWaiting] = await db(
     `SELECT COUNT(*) AS n FROM orders WHERE status='requested'`,
   );
   const [openReservations] = await db(
-    `SELECT COUNT(*) AS n FROM orders WHERE shipment_id IS NOT NULL
-       AND status IN ('requested','awaiting_payment','paid','dispatched')`,
+    `SELECT COUNT(*) AS n FROM orders WHERE ${waitingForBooks}
+       AND status IN ('requested','awaiting_payment')`,
   );
 
   t.ok(tile('To confirm') === shopWaiting.n,
@@ -4015,10 +4017,10 @@ async function integrity() {
     dashLib.indexOf('AS toConfirm'),
     dashLib.indexOf('AS toPost'),
   );
-  t.ok(/FROM orders\s+WHERE shipment_id IS NULL/.test(dashLib.slice(dashLib.indexOf('AS toConfirm'))),
-    'and the tiles are fed by a query that says it counts shop orders only');
-  t.ok(dashWaiting.length > 0 && !/shipment_id IS NOT NULL/.test(dashWaiting),
-    'with the reservation half kept out of it rather than mixed back in');
+  t.ok(/FROM orders\s+WHERE NOT \$\{WAITING_FOR_BOOKS\}/.test(dashLib.slice(dashLib.indexOf('AS toConfirm'))),
+    'and the tiles are fed by a query that leaves out orders still waiting on a delivery');
+  t.ok(dashWaiting.length > 0 && !/WHERE \$\{WAITING_FOR_BOOKS\}/.test(dashWaiting),
+    'with the waiting half kept out of it rather than mixed back in');
 
   /*
    * Carriers, the postage stepper, and the stepped checkout.
@@ -6882,9 +6884,9 @@ async function shipments() {
    * it can be asked what it tells the owner.
    */
   const receivePage = visibleText(await html(`/admin/shipments/${sid}/receive`));
-  t.ok(/do not have to wait for the whole shipment/i.test(receivePage),
+  t.ok(/do not have to wait for the rest/i.test(receivePage),
     'the receive page says a part-load is enough on its own');
-  t.ok(/ready to send/i.test(receivePage) && /place/i.test(receivePage),
+  t.ok(/Orders to confirm/i.test(receivePage) && /keeps their place - nothing is cancelled/i.test(receivePage),
     'with the rest keeping their place rather than being cancelled');
 
   /*
@@ -7161,10 +7163,16 @@ async function shipments() {
     'and has a product page of its own at last');
   created.books.push(spareBook);
 
+  /*
+   * Every book on this order has arrived, so it is an order to confirm like
+   * any other. It used to stay behind "Include reservations" because it came
+   * from a shipment - the Pakistan delivery of 4 December 2026 made 27 orders
+   * ready and none of them showed until the box was ticked.
+   */
   const shopQueue = await html('/admin/orders?include=off');
   const resQueue = await html('/admin/orders?kind=reservations');
-  t.ok(!shopQueue.includes(first.ref), 'the orders list hides reservations when the switch is off');
-  t.ok(resQueue.includes(first.ref), 'the reservations link still shows it');
+  t.ok(shopQueue.includes(first.ref), 'an order whose books have all arrived shows without ticking anything');
+  t.ok(resQueue.includes(first.ref), 'and the reservations link still shows it');
 
   /*
    * Orders first. `orders.shipment_id` is a plain reference with no delete
