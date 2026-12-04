@@ -1,10 +1,8 @@
 import type { APIRoute } from 'astro';
 import { getOrder } from '../../../lib/orders';
 import { notifyNewMessage } from '../../../lib/notify';
-import {
-  RESERVATION_REPLIES, overHourlyCap, postMessage, reservationAnswer, thread, threadOpen,
-  type ReservationReply,
-} from '../../../lib/messages';
+import { overHourlyCap, postMessage, thread, threadOpen } from '../../../lib/messages';
+import { RESERVATION_REPLIES, reservationAnswer, type ReservationReply } from '../../../lib/reservation-replies';
 import { readForm } from '../../../lib/request-body';
 
 export const prerender = false;

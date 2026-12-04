@@ -83,7 +83,7 @@ export const POST: APIRoute = async (context) => {
   const { results: books } = await (everyMissing
     ? env.DB.prepare(
         `SELECT id, title FROM books WHERE shipment_id = ?1 AND incoming > 0
-          ORDER BY shipment_sort, id LIMIT 100`,
+          ORDER BY shipment_sort, id`,
       ).bind(shipmentId)
     : env.DB.prepare(
         `SELECT id, title FROM books
@@ -137,10 +137,15 @@ export const POST: APIRoute = async (context) => {
    * cancelled and nothing was charged), so this only says why. It names the
    * titles because the same note sits alone in the customer's message thread.
    */
-  const named = (titles: string[]) =>
-    titles.length === 1
-      ? `"${titles[0]}"`
-      : `${titles.slice(0, -1).map((t) => `"${t}"`).join(', ')} and "${titles.at(-1)}"`;
+  /* Three titles at most by name: the routes keep 600 characters of a note,
+     and a note cut off mid-title reads worse than "and 4 other titles". */
+  const named = (titles: string[]) => {
+    const q = (t: string) => `"${t}"`;
+    if (titles.length === 1) return q(titles[0]);
+    if (titles.length <= 3) return `${titles.slice(0, -1).map(q).join(', ')} and ${q(titles.at(-1)!)}`;
+    const rest = titles.length - 3;
+    return `${titles.slice(0, 3).map(q).join(', ')} and ${rest} other ${rest === 1 ? 'title' : 'titles'}`;
+  };
   const amendNote = (titles: string[]) =>
     `Unfortunately ${named(titles)} did not come with this shipment. ` +
     `Hopefully we will have ${titles.length === 1 ? 'it' : 'them'} in again soon.`;
@@ -193,15 +198,12 @@ export const POST: APIRoute = async (context) => {
     await freeze();
   }
 
-  if (failed.length) {
-    forgetDashboard();
-    return back({ failed: failed.join(', '), amended_n: amended, cancelled_n: cancelled });
-  }
-
   /*
-   * Nothing is waiting on them now. A row with no copies at all comes off the
-   * list; one that came in part keeps the copies it has and stops expecting
-   * the rest. Either way the shipment may now have nothing left to come.
+   * Whatever is no longer waited on comes off, even when something below
+   * stops the run: a title whose orders all went through has had its
+   * `incoming` frozen to nothing, so a second press would never pick it up and
+   * it would sit on the shipment as an "arrived" title with no copies. A row
+   * that came in part keeps the copies it has and stops expecting the rest.
    */
   await freeze();
   const { results: left } = await env.DB.prepare(
@@ -210,6 +212,14 @@ export const POST: APIRoute = async (context) => {
   )
     .bind(idList, shipmentId)
     .all<{ id: number; held: number; claims: number }>();
+  for (const b of left) if (b.held === 0 && b.claims === 0) await dropNotComing(shipmentId, b.id);
+
+  if (failed.length) {
+    await settleShipment(shipmentId);
+    forgetDashboard();
+    return back({ failed: failed.join(', '), amended_n: amended, cancelled_n: cancelled });
+  }
+
   /* A claim that is still here was not on any order read above - placed in
      the moment before the first freeze. Say so rather than report success. */
   if (left.some((b) => b.claims > 0)) {
@@ -220,7 +230,6 @@ export const POST: APIRoute = async (context) => {
       cancelled_n: cancelled,
     });
   }
-  for (const b of left) if (b.held === 0) await dropNotComing(shipmentId, b.id);
   await settleShipment(shipmentId);
   forgetDashboard();
 

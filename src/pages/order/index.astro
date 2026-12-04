@@ -23,7 +23,8 @@ import { whenText } from '../../lib/incoming';
 import { getShipment } from '../../lib/shipments';
 import Thread from '../../components/Thread.astro';
 import { THREAD } from '../../lib/order-status';
-import { markRead, reservationAnswer, thread, threadOpen } from '../../lib/messages';
+import { markRead, thread, threadOpen } from '../../lib/messages';
+import { reservationAnswer } from '../../lib/reservation-replies';
 import { takePublicAction } from '../../lib/public-throttle';
 import { readForm } from '../../lib/request-body';
 import QRCode from 'qrcode';
@@ -232,7 +233,9 @@ const shortDelivery = !dropped && waitingLines.length > 0 && arrivedLines.length
 const stillWaiting = !dropped && waitingLines.length > 0 && arrivedLines.length === 0;
 /* Which of the two answers was just sent, so the panel can say it landed
    rather than looking exactly as it did before the button was pressed. */
-const replied = params.get('replied') ?? reservationAnswer(messages);
+/* From the thread, never the address: the answer is saved before the
+   redirect, and a "replied" left in an old tab must not outlive the shop's reply. */
+const replied = reservationAnswer(messages);
 const shipmentName = order?.shipment_id
   ? (await getShipment(order.shipment_id))?.title ?? null
   : null;

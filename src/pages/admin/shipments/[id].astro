@@ -146,7 +146,7 @@ const notComingPlan = (todo?.missing ?? []).map((m) => {
 });
 /* Orders waiting on any of the missing titles, each counted once - what
    "None of these are coming" changes, with one email apiece. */
-const missingOrders = new Set(notComingPlan.flatMap((m) => m.orders.map((o) => o.ref))).size;
+const missingOrders = todo?.missingOrders ?? 0;
 const missingTotal = notComingPlan.length + (todo?.missingMore ?? 0);
 
 /* Links back to this page keep whatever the owner was looking at. */
@@ -351,7 +351,7 @@ const EDIT_COLS =
     <p class="mb-4 text-[14px] text-[var(--color-instock)] leading-relaxed max-w-[46rem]" role="status">
       {notComing ? `“${notComing}” is off the shipment.` : `${plural(notComingCount, 'title is', 'titles are')} off the shipment.`}
       {notComingAmended > 0 && ` Taken off ${plural(notComingAmended, 'order', 'orders')} - ${notComingAmended === 1 ? 'that customer carries' : 'those customers carry'} on with the rest of their books.`}
-      {notComingCancelled > 0 && ` ${plural(notComingCancelled, 'order', 'orders')} that had only this book ${notComingCancelled === 1 ? 'was' : 'were'} cancelled.`}
+      {notComingCancelled > 0 && ` ${plural(notComingCancelled, 'order', 'orders')} that had only ${notComingCount > 1 ? 'these books' : 'this book'} ${notComingCancelled === 1 ? 'was' : 'were'} cancelled.`}
       {(notComingAmended > 0 || notComingCancelled > 0) && ' Each customer has been told.'}
     </p>
   )}
