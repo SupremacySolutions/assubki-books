@@ -33,6 +33,8 @@ export interface QueuedNotice {
   email: string;
   telegram_chat_id: string | null;
   pay_by: number | null;
+  /** requested until the owner confirms it with a total; awaiting_payment after. */
+  status: string;
   shipment_title: string;
 }
 
@@ -44,7 +46,13 @@ function wording(notice: QueuedNotice, origin: string) {
         weekday: 'long', day: 'numeric', month: 'long',
       })
     : null;
-  return { link, by };
+  /* What happens next. No reply is asked for: the books are kept either way,
+     and a date passing only flags the order for the owner. */
+  const next =
+    notice.status === 'awaiting_payment'
+      ? 'Your total and how to pay are on your order page.'
+      : 'We will send you the total and how to pay shortly.';
+  return { link, by, next };
 }
 
 /*
@@ -58,18 +66,16 @@ function wording(notice: QueuedNotice, origin: string) {
  * spacing, and the greeting sat in the blue header where the reference goes.
  */
 async function tellByEmail(notice: QueuedNotice, origin: string): Promise<boolean> {
-  const { link, by } = wording(notice, origin);
+  const { link, by, next } = wording(notice, origin);
   const p = 'margin:0 0 16px;font-size:15px;line-height:1.6';
-  const ask = by
-    ? `Please let us know by <strong>${escapeHtml(by)}</strong> so we can keep them for you.`
-    : 'Please let us know within seven days so we can keep them for you.';
+  const until = by ? ` until <strong>${escapeHtml(by)}</strong>` : ' for seven days';
   const body = `
     <p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(notice.customer_name)},</p>
     <p style="${p}">The books you reserved from <strong>${escapeHtml(notice.shipment_title)}</strong>
-       have arrived, and your copies are set aside in your name.</p>
-    <p style="${p}">Your order page has the latest total and how to pay. ${ask}</p>
-    <p style="margin:0;font-size:15px;line-height:1.6">If you need longer, or would rather not go ahead,
-       tell us on your order page and we will sort it out.</p>
+       have arrived, and your copies are set aside in your name${until}.</p>
+    <p style="${p}">${next} Your order page always shows where your order is up to.</p>
+    <p style="margin:0;font-size:15px;line-height:1.6">If you have any questions, or need longer,
+       message us on your order page.</p>
     ${button(link, 'See your order')}
     ${noReply(link)}`;
   return deliver({
@@ -84,30 +90,26 @@ async function tellByEmail(notice: QueuedNotice, origin: string): Promise<boolea
     text:
       `Your reserved books have arrived - ${notice.ref}\n\n` +
       `السلام عليكم ${notice.customer_name},\n\n` +
-      `The books you reserved from ${notice.shipment_title} have arrived, and your copies are set aside in your name.\n\n` +
-      `Your order page has the latest total and how to pay. ${
-        by ? `Please let us know by ${by}` : 'Please let us know within seven days'
-      } so we can keep them for you.\n\n` +
-      `If you need longer, or would rather not go ahead, tell us on your order page.\n\n` +
+      `The books you reserved from ${notice.shipment_title} have arrived, and your copies are set aside in your name${
+        by ? ` until ${by}` : ' for seven days'
+      }.\n\n` +
+      `${next} Your order page always shows where your order is up to.\n\n` +
+      `If you have any questions, or need longer, message us on your order page.\n\n` +
       `${link}${noReplyText(link)}`,
   }, { retriesItself: true });
 }
 
 async function tellByTelegram(notice: QueuedNotice, origin: string): Promise<boolean> {
-  const { link, by } = wording(notice, origin);
+  const { link, by, next } = wording(notice, origin);
   return sendMessage(
     notice.telegram_chat_id!,
     [
       `السلام عليكم ${esc(notice.customer_name)}`,
       '',
       `*Your reserved books have arrived*`,
-      esc(`From ${notice.shipment_title}. Your copies are set aside in your name.`),
+      esc(`From ${notice.shipment_title}. Your copies are set aside in your name${by ? ` until ${by}` : ' for seven days'}.`),
       '',
-      esc(
-        by
-          ? `See your order for payment details. Please let us know by ${by} so we can keep them for you.`
-          : 'See your order for payment details. Please let us know within seven days.',
-      ),
+      esc(`${next} Any questions, or need longer? Message us on your order page.`),
       '',
       mdLink('See your order', link),
     ].join('\n'),
@@ -130,7 +132,7 @@ export async function drainArrivalNotices(
   const { results: due } = await db
     .prepare(
       `SELECT n.id, n.order_id, o.ref, o.access_token, o.customer_name, o.email,
-              o.telegram_chat_id, o.pay_by, COALESCE(s.title,'your reservation') AS shipment_title
+              o.telegram_chat_id, o.pay_by, o.status, COALESCE(s.title,'your reservation') AS shipment_title
          FROM shipment_notices n
          JOIN orders o    ON o.id = n.order_id
          LEFT JOIN shipments s ON s.id = n.shipment_id

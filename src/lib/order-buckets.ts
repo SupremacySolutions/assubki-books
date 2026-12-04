@@ -77,7 +77,7 @@ export function orderTiming(bucket: Exclude<Bucket, 'needs'>, o: OrderDates, now
   if (bucket === 'confirm' && deadline !== null && !lapsed) {
     label = `${Math.max(1, Math.ceil((deadline - now) / 3600))}h left`;
   }
-  if (lapsed) label = o.pay_by ? 'week to reply ran out' : 'hold ran out';
+  if (lapsed) label = o.pay_by ? 'week set aside ran out' : 'hold ran out';
   return { tone, label };
 }
 

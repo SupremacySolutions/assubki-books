@@ -35,7 +35,7 @@ test('order timings apply the portal attention rules and preserve deadline wordi
   const now = 10 * day;
   const stamps = { created_at: day, confirmed_at: null, paid_at: null, expires_at: null, pay_by: null, lapsed_at: null };
   assert.deepEqual(orderTiming('confirm', { ...stamps, pay_by: now - 1 }, now),
-    { tone: 'overdue', label: 'week to reply ran out' });
+    { tone: 'overdue', label: 'week set aside ran out' });
   assert.deepEqual(orderTiming('confirm', { ...stamps, expires_at: now + 4 * 3600 }, now),
     { tone: 'waiting', label: '4h left' });
   assert.equal(orderTiming('payment', stamps, now).tone, 'overdue');
