@@ -51,10 +51,12 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         SET status = 'awaiting_payment', postage_pence = ?, total_pence = ?,
             payment_message = ?, confirmed_at = unixepoch(),
             payment_sent_at = unixepoch(), updated_at = unixepoch()
-      WHERE id = ? AND status = 'requested'
+      WHERE id = ? AND status = 'requested' AND fulfilment = ?
         AND NOT EXISTS (SELECT 1 FROM order_items WHERE order_id=orders.id AND from_incoming=1)`,
   )
-    .bind(postagePence, totalPence, paymentInstructions, order.id)
+    /* The postage above was worked out from this fulfilment; switched to or
+       from collection meanwhile, it would be wrong, so nothing is written. */
+    .bind(postagePence, totalPence, paymentInstructions, order.id, order.fulfilment)
     .run();
 
   if (claim.meta.changes !== 1) {

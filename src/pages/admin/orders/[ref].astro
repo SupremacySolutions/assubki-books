@@ -118,6 +118,24 @@ const isCollection = order.fulfilment === 'collection';
 // Cash applies to either journey now - on a posted order it means one handed
 // over in person - so this no longer depends on how the books are going.
 const isCash = Boolean(order.cash_payment);
+/*
+ * Collecting or posted, and how it is paid, said in one line at the top.
+ * Most cash orders are collected from the warehouse; a posted order paid in
+ * cash is the rarer case, and on 4 December 2026 several collections were
+ * sitting as posted orders ("Get their parcel ready", a tracking box) because
+ * the customer had ticked "Post them to me" and then "Cash in person". So the
+ * rarer one is set apart in brass, and can be switched while still early.
+ */
+const journey = isCollection
+  ? (isCash ? 'Collecting · cash when they collect' : 'Collecting · paid before they collect')
+  : (isCash ? 'Posted or delivered · cash when you hand it over' : 'Posted · paid by bank transfer');
+const unusualJourney = !isCollection && isCash;
+// Mirrors api/admin/orders/[ref]/fulfilment.ts: a transfer order whose total
+// has gone out may already have paid the postage, so it is not switched here.
+const canCollect = !isCollection && (order.status === 'requested'
+  || (isCash && ['awaiting_payment', 'paid'].includes(order.status) && !order.dispatched_at));
+const hasAddress = Boolean(order.address?.trim());
+const canPost = isCollection && order.status === 'requested' && hasAddress;
 
 // Every part is fetched, not just the ones in force: picking another, or
 // ticking "paying in cash", rebuilds the box without a page load, so the other
@@ -343,7 +361,7 @@ const stepConfirm = (step: { action: string; label: string }) => {
 const nextHeading = answeringCancel ? 'They asked to cancel'
   : canConfirm ? 'Confirm and tell them how to pay'
   : waitingForBooks && openOrder ? 'Waiting for reserved books to arrive'
-  : primaryStep ? (postageStep === primaryStep ? 'Get their parcel ready' : 'Update the order')
+  : primaryStep ? (postageStep === primaryStep ? (isCash ? 'Get their books ready to hand over' : 'Get their parcel ready') : 'Update the order')
   : order.status === 'cancelled' ? 'Order cancelled'
   : order.status === 'expired' ? 'Order expired' : 'Order complete';
 const bookDetailsById = new Map(bookDetails.results.map((book) => [book.id, book]));
@@ -483,6 +501,7 @@ const [strip, ...demotedFlags] = flags;
       <a href="/admin/orders" class="inline-flex min-h-11 items-center text-sm text-[var(--color-navy)] hover:underline md:min-h-7">← All orders</a>
       <h1 class="break-words font-[family-name:var(--font-display)] text-3xl leading-tight font-semibold">{order.customer_name}</h1>
       <p class="mt-1 text-sm text-[#626a79]">{order.ref} · {totalCopies} {totalCopies === 1 ? 'book' : 'books'} · {price(order.total_pence ?? order.subtotal_pence)}</p>
+      <p data-journey={isCollection ? 'collection' : 'delivery'} class:list={['mt-1.5 w-fit rounded-full px-2.5 py-0.5 text-[12.5px] font-medium', unusualJourney ? 'bg-[#f6ecd2] text-[#6b4f0e]' : 'bg-[var(--color-wash-soft)] text-[var(--color-navy)]']}>{journey}</p>
     </div>
     <div class="text-sm">
       <p class:list={['w-fit rounded-full px-3 py-1 font-semibold', chipTone]}>
@@ -520,7 +539,7 @@ const [strip, ...demotedFlags] = flags;
     </a>
   </nav>
 
-  <details id="change-order" class="order-changes mb-4 min-w-0 scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4" open={['nochange', 'empty', 'noadd', 'gone'].includes(problem ?? '')}>
+  <details id="change-order" class="order-changes mb-4 min-w-0 scroll-mt-4 rounded-[var(--radius-panel)] border border-[var(--color-rule-soft)] bg-white px-4" open={['nochange', 'empty', 'noadd', 'gone', 'nocollect', 'nopost'].includes(problem ?? '')}>
     <summary class="min-h-11 content-center cursor-pointer font-medium text-[var(--color-navy)]">Change this order</summary>
     <div class="pb-4">
     {addable && (
@@ -973,6 +992,24 @@ const [strip, ...demotedFlags] = flags;
       </section>
     )}
 
+    {(canCollect || canPost) && (
+      <section id="change" class="mt-4 pt-4 border-t border-[var(--color-rule-faint)] scroll-mt-4">
+        <h3 class="text-[14.5px] font-medium">How they get the books</h3>
+        <p class="mt-1 text-[14px] text-[var(--color-ink-soft)] leading-relaxed max-w-[38rem]">
+          {canCollect
+            ? <>This order is to be posted or delivered.{isCash && ' They are paying in cash, which usually means collecting.'} If they are coming to collect, switch it: postage comes off{order.total_pence !== null ? ' the total' : ''}, and their order page tells them to collect.</>
+            : <>This order is to be collected. If they want it posted instead, switch it before you confirm, and set the postage then. It goes to the address they gave.</>}
+          {' '}Nothing is sent to them.
+        </p>
+        <form method="post" action={`/api/admin/orders/${order.ref}/fulfilment`} class="mt-3" data-switch-journey>
+          <input type="hidden" name="to" value={canCollect ? 'collection' : 'delivery'} />
+          <button type="submit" class="btn btn-ghost !py-1.5 !text-[13.5px]">
+            {canCollect ? 'They are collecting instead' : 'Post it to them instead'}
+          </button>
+        </form>
+      </section>
+    )}
+
     </div>
   </details>
 
@@ -1373,6 +1410,12 @@ const [strip, ...demotedFlags] = flags;
       )}
       {answeringCancel && <p>Use Change this order if you agree to cancel.</p>}
       {primaryStep?.hint && <p>{primaryStep.hint}</p>}
+      {unusualJourney && canCollect && (
+        <p class="mt-2 text-[13px]" data-cash-delivery-note>
+          Paying in cash but set to be posted. If they are collecting,
+          {' '}<a href="#change" class="underline underline-offset-2 text-[var(--color-navy)]">switch it to collection</a>.
+        </p>
+      )}
       {waitingForBooks && openOrder && <p>Confirm the order once every copy is here.</p>}
     </OrderNextStep>
   </div>

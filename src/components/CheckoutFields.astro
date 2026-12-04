@@ -238,6 +238,12 @@ const {
                 <span class="text-[15px]">Cash in person</span>
               </label>
             </div>
+            {/* Cash usually means collecting. Shown when they choose post and
+                cash together, so they know it is the less usual one. */}
+            <p id="cashPostNote" hidden class="mt-2 text-[13px] text-[var(--color-ink-soft)] leading-relaxed">
+              Cash is usually paid when you collect from Leicester. If you want them
+              posted or brought to you and paid in cash, we will agree that with you.
+            </p>
             <p id="paymentPreference-error" data-error-for="paymentPreference" hidden class="field-error"></p>
           </fieldset>
           <div>

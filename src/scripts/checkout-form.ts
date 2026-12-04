@@ -326,9 +326,16 @@ export function wireCheckoutForm(
   const sections = [...form.querySelectorAll<HTMLElement>('[data-step]')];
   // Whether the customer has picked how to pay themselves (see paintSteps).
   let paymentChosen = false;
+  const cashPostNote = document.querySelector<HTMLElement>('#cashPostNote');
+  const paintCashNote = () => {
+    if (!cashPostNote) return;
+    const v = currentValues();
+    cashPostNote.hidden = !(v.fulfilment === 'delivery' && v.paymentPreference === 'cash');
+  };
   for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="paymentPreference"]')) {
     radio.addEventListener('change', (event) => {
       if (event.isTrusted) paymentChosen = true;
+      paintCashNote();
     });
   }
   const summaryBar = document.querySelector<HTMLButtonElement>('#ckbar');
@@ -407,6 +414,7 @@ export function wireCheckoutForm(
       );
       if (pick) pick.checked = true;
     }
+    paintCashNote();
   }
 
   function goto(n: number) {

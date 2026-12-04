@@ -27,6 +27,7 @@ export type OrderFlagKind =
   | 'cancel-requested'
   | 'siblings'
   | 'saved-tracking'
+  | 'switched'
   | 'sent'
   | 'nosend'
   | 'state'
@@ -89,6 +90,27 @@ function resultFlag(input: FlagInput): OrderFlag | null {
       kind: 'saved-tracking',
       tone: 'good',
       text: 'Tracking updated. Nothing was sent to the customer.',
+    };
+  }
+
+  /* Collecting instead of posted, or back (api/admin/orders/[ref]/fulfilment). */
+  if (saved === 'collecting' || saved === 'posting') {
+    return {
+      kind: 'switched',
+      tone: 'good',
+      text: saved === 'collecting'
+        ? 'Now a collection. Postage is off, and their order page says to collect.'
+        : 'Now posted to them. Set the postage when you confirm.',
+      sub: 'Nothing was sent to the customer.',
+    };
+  }
+  if (problem === 'nocollect' || problem === 'nopost') {
+    return {
+      kind: 'state',
+      tone: 'ask',
+      text: problem === 'nocollect'
+        ? 'This order cannot be switched to collection now - only before it is confirmed, or, paying cash, before it is sent.'
+        : 'This order cannot be switched to posting - only before it is confirmed, and only with an address on it.',
     };
   }
 
