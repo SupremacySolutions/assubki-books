@@ -39,6 +39,14 @@ async function publicCatalogue() {
   const home = await html('/');
   t.ok(home.includes(`${stats.titles} titles`), 'home page states the real number of titles');
 
+  /* The phone's tab bar has Shipments, as the header has "Coming soon"; it
+     had no tab, and Shelves lit up on the shipments pages instead. */
+  const appBar = (markup) => markup.match(/<nav[^>]*aria-label="App"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  const current = (markup) => appBar(markup).match(/<a[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+  t.ok(/href="\/shipments"[\s\S]*?Shipments/.test(appBar(home)), 'the phone tab bar has a Shipments tab');
+  t.ok(/href="\/shipments"/.test(current(await html('/preorders'))) && /href="\/catalogue"/.test(current(await html('/catalogue'))),
+    'which is the one lit up on the shipments pages, with Shelves for the catalogue');
+
   const cat = await html('/catalogue');
   t.ok(/\d+ titles/.test(cat), 'catalogue reports a count');
   t.ok((await get('/catalogue?page=2')).status === 200, 'pagination serves page two');

@@ -1,6 +1,11 @@
 ---
 /**
- * The phone's tab bar: Home, Shelves, Search, Orders, Basket.
+ * The phone's tab bar: Home, Shelves, Shipments, Search, Orders, Basket.
+ *
+ * Shipments (the header's "Coming soon": shipments and pre-orders) was there on a computer but
+ * had no tab here, so on a phone the books on their way were only reachable
+ * from the home page - and the Shelves tab lit up for them, which said they
+ * were somewhere they were not.
  *
  * Phones only (below md). It replaces the header's scrolling pill row, which
  * cut off "Pre-order" and "Look up order" at the screen edge and cost a whole
@@ -11,20 +16,21 @@
 const path = Astro.url.pathname;
 const on = {
   home: path === '/',
-  shelves: path.startsWith('/catalogue') || path.startsWith('/shipments') || path.startsWith('/preorders'),
+  shelves: path.startsWith('/catalogue'),
+  coming: path.startsWith('/shipments') || path.startsWith('/preorders'),
   orders: path.startsWith('/order'),
   basket: path.startsWith('/basket'),
 };
 // 55px and a 1px border: exactly the 56px the bars above it (.basketbar,
 // .shipbar) and the page padding are measured from, so nothing shows between.
-const tab = 'relative flex flex-col items-center justify-center gap-0.5 h-[55px] text-[10.5px] font-medium';
+const tab = 'relative flex flex-col items-center justify-center gap-0.5 h-[55px] text-[10.5px] font-medium whitespace-nowrap';
 const idle = 'text-[var(--color-ink-faint)]';
 const active = 'text-[var(--color-navy-deep)]';
 ---
 
 <nav
   aria-label="App"
-  class="tabbar md:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+  class="tabbar md:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[var(--color-rule-soft)] bg-[var(--color-paper-raised)]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
 >
   <a href="/" class:list={[tab, on.home ? active : idle]} aria-current={on.home ? 'page' : undefined}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z" /></svg>
@@ -33,6 +39,12 @@ const active = 'text-[var(--color-navy-deep)]';
   <a href="/catalogue" class:list={[tab, on.shelves ? active : idle]} aria-current={on.shelves ? 'page' : undefined}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15" /></svg>
     Shelves
+  </a>
+  <a href="/shipments" class:list={[tab, on.coming ? active : idle]} aria-current={on.coming ? 'page' : undefined}>
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h11v10h-11zM13.5 10h4l3 3.5v3h-7" /><circle cx="6.5" cy="18" r="1.6" /><circle cx="17" cy="18" r="1.6" /></svg>
+    {/* Not "Coming soon", as the header has it: at six tabs a 360px phone
+        gives each 60px, and that label is 62. */}
+    Shipments
   </a>
   <button type="button" data-search-open class:list={[tab, idle]}>
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
