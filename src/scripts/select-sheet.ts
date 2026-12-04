@@ -11,9 +11,12 @@
  * Without script, or on a wider screen, the select is what it always was.
  */
 
-const PHONE = window.matchMedia('(max-width: 767px)');
+const PHONE = window.matchMedia('(max-width: 767.98px)');
 
 let sheet: HTMLDialogElement | null = null;
+/* The button that opened the sheet, given focus back when it closes: Safari
+   does not focus a tapped button, so otherwise VoiceOver lands on the body. */
+let opener: HTMLButtonElement | null = null;
 
 /** "  - Hanafi fiqh (12)" -> indented, "Hanafi fiqh", 12. */
 function readOption(option: HTMLOptionElement) {
@@ -50,6 +53,7 @@ function ensureSheet(): HTMLDialogElement {
   sheet.addEventListener('click', (event) => {
     if (event.target === sheet) sheet!.close();
   });
+  sheet.addEventListener('close', () => opener?.focus({ preventScroll: true }));
   return sheet;
 }
 
@@ -64,6 +68,7 @@ function openSheet(select: HTMLSelectElement, trigger: HTMLButtonElement) {
     if (option.disabled) continue;
     const { nested, text, count } = readOption(option);
     const li = document.createElement('li');
+    li.setAttribute('role', 'none');
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'option');
@@ -88,7 +93,7 @@ function openSheet(select: HTMLSelectElement, trigger: HTMLButtonElement) {
     button.addEventListener('click', () => {
       dialog.close();
       if (option.selected) return;
-      select.value = option.value;
+      option.selected = true;
       trigger.querySelector('.asb-sheet-value')!.textContent = text;
       trigger.setAttribute('aria-label', `${select.getAttribute('aria-label') || select.dataset.sheet || ''}: ${text}`);
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -98,9 +103,11 @@ function openSheet(select: HTMLSelectElement, trigger: HTMLButtonElement) {
     if (on) current = button;
   }
 
+  opener = trigger;
   dialog.showModal();
-  // Long lists (thirty subjects) open where the current choice is.
-  current?.scrollIntoView({ block: 'center' });
+  /* Long lists (thirty subjects) open where the current choice is. The list
+     alone is scrolled: scrollIntoView would move the page behind it too. */
+  if (current) list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
   current?.focus({ preventScroll: true });
 }
 
@@ -117,9 +124,25 @@ function enhance(field: HTMLSelectElement) {
   field.insertAdjacentElement('afterend', trigger);
   field.classList.add('has-sheet');
 
-  /* Back from the next page (bfcache), the field may hold an older value. */
-  window.addEventListener('pageshow', () => {
-    trigger.querySelector('.asb-sheet-value')!.textContent = labelFor(field);
+  /* Tapping the visible "Sort" or "Publisher" words opens the sheet, as they
+     would have focused the select. Cancelling the label's own click also stops
+     it passing one on to the hidden select. */
+  field.closest('label')?.addEventListener('click', (event) => {
+    if (!PHONE.matches || trigger.contains(event.target as Node) || event.target === field) return;
+    event.preventDefault();
+    trigger.click();
+  });
+
+  /* Back to this page from the next (bfcache), the select still holds the
+     choice that navigated away while the page shows the results from before
+     it: the button would say one thing and the list another, and picking that
+     choice again would do nothing. Put it back to what the page shows. */
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    for (const option of Array.from(field.options)) option.selected = option.defaultSelected;
+    const text = labelFor(field);
+    trigger.querySelector('.asb-sheet-value')!.textContent = text;
+    trigger.setAttribute('aria-label', `${said}: ${text}`);
   });
 }
 for (const el of document.querySelectorAll<HTMLElement>('select[data-sheet]')) {

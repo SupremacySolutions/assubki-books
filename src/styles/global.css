@@ -1087,7 +1087,7 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
  */
 @layer components {
   .asb-sheet-trigger { display: none; }
-  @media (max-width: 767px) {
+  @media (max-width: 767.98px) {
     .js select.has-sheet { display: none; }
     .js .asb-sheet-trigger {
       display: flex;
@@ -1136,6 +1136,8 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
   @media (prefers-reduced-motion: reduce) {
     .asb-sheet[open] { animation: none; }
   }
+  /* A modal dialog does not stop the page behind it scrolling on an iPhone. */
+  html:has(.asb-sheet[open]) { overflow: hidden; }
 
   .asb-sheet-head {
     position: relative;
@@ -1197,8 +1199,13 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
     font-size: 14.5px;
     color: var(--color-ink-soft);
   }
-  .asb-sheet-option:hover,
-  .asb-sheet-option:focus-visible { background: var(--color-wash-soft); outline: none; }
+  .asb-sheet-option:hover { background: var(--color-wash-soft); }
+  .asb-sheet-option:focus-visible {
+    background: var(--color-wash-soft);
+    outline: 2px solid var(--color-brass);
+    outline-offset: -2px;
+  }
+  .asb-sheet-option[aria-selected='true']:focus-visible { outline-color: var(--color-brass-on-navy); }
   .asb-sheet-name { flex: 1; min-width: 0; }
   .asb-sheet-count {
     font-size: 13px;
