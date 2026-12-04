@@ -51,6 +51,10 @@ async function publicCatalogue() {
 
   const cat = await html('/catalogue');
   t.ok(/\d+ titles/.test(cat), 'catalogue reports a count');
+  /* The shelves' dropdowns open the shop's own choice sheet on a phone
+     (select-sheet.ts), not the platform's grey picker. */
+  t.ok(/data-go[^>]*data-sheet="Subject"/.test(cat) && /name="sort"[^>]*data-sheet="Sort by"/.test(cat),
+    "the subject and sort dropdowns are marked to open the shop's own sheet on a phone");
   t.ok((await get('/catalogue?page=2')).status === 200, 'pagination serves page two');
 
   /*
