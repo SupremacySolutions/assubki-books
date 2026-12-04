@@ -497,3 +497,4 @@ export function normaliseBody(value: unknown): string | null {
 export function threadOpen(status: string): boolean {
   return !['completed', 'cancelled', 'expired'].includes(status);
 }
+

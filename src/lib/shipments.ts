@@ -611,6 +611,8 @@ export interface ShipmentTodo {
   }[];
   /** Still-expected titles beyond the ones listed. */
   missingMore: number;
+  /** Live orders waiting on any still-expected title, listed or not, each once. */
+  missingOrders: number;
   notices: { told: number; waiting: number };
   /** Orders with every book in, waiting on the customer. */
   ready: { orders: number; lapsed: number; firstDue: number | null };
@@ -685,6 +687,7 @@ export async function shipmentTodo(id: number): Promise<ShipmentTodo> {
       })),
     })),
     missingMore: Math.max(0, all.length - TODO_TITLES),
+    missingOrders: new Set((waiting.results as Waiting[]).map((w) => w.ref)).size,
     notices: { told: n.told ?? 0, waiting: n.waiting ?? 0 },
     ready: { orders: r.orders ?? 0, lapsed: r.lapsed ?? 0, firstDue: r.firstDue ?? null },
   };

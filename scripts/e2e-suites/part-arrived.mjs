@@ -74,6 +74,24 @@ export default async function () {
   t.ok(publicText.includes('Part of it has arrived') && !publicText.includes('Running late'),
     'customers are told part of it has arrived, not that it is late');
 
+  /*
+   * The customer's "Yes, please send them", pressed twice. ASB-63GK did on
+   * 4 December 2026 - the buttons were still there after the first press -
+   * and the owner was alerted twice over the same words.
+   */
+  const token = (await one(`SELECT access_token AS t FROM orders WHERE ref = '${onlyComes.ref}'`)).t;
+  const yes = () => admin('/api/orders/reservation', { ref: onlyComes.ref, t: token, action: 'confirm' });
+  const firstYes = await yes();
+  const secondYes = await yes();
+  t.ok(firstYes.location.includes('replied=confirm') && secondYes.location.includes('replied=confirm'),
+    'both presses land on "Told"');
+  t.ok((await one(`SELECT COUNT(*) AS n FROM messages m JOIN orders o ON o.id = m.order_id
+                    WHERE o.ref = '${onlyComes.ref}' AND m.sender = 'customer'`)).n === 1,
+    'but the answer is posted once');
+  const orderPage = visibleText(await html(`/order?ref=${onlyComes.ref}&t=${token}`));
+  t.ok(orderPage.includes('Told. We will send the total') && !orderPage.includes('Yes, please send them'),
+    'and coming back to the page shows it was told, without the button to say it again');
+
   /* The ready order shows in Orders with nothing ticked; a waiting one does not. */
   const orders = await html(`/admin/orders?q=${encodeURIComponent(contact.email)}`);
   t.ok(orders.includes(onlyComes.ref), 'the completed order is in Orders without ticking anything');
@@ -116,6 +134,61 @@ export default async function () {
   const came = await one(`SELECT shipment_id AS s, stock, reserved, reserved_incoming AS ri FROM books WHERE id = ${comes.id}`);
   t.ok(came.s === sid && came.stock === 3 && came.reserved === 2 && came.ri === 0,
     `the title that came is untouched: still on the shipment, 3 in, 2 held for its orders (${JSON.stringify(came)})`);
+
+  /*
+   * Two titles missing, and one order waiting on both. Pressed title by title
+   * that was two near-identical emails (ASB-KXNY, 4 December 2026); "None of
+   * these are coming" changes each order once.
+   */
+  const pair = 90145;
+  const kept = await makeBook({ title: 'E2E Pair Kept', stock: '0' });
+  const gone1 = await makeBook({ title: 'E2E Pair Gone One', stock: '0' });
+  const gone2 = await makeBook({ title: 'E2E Pair Gone Two', stock: '0' });
+  await db(`INSERT INTO shipments (id, title, status, slug, opened_at)
+              VALUES (${pair}, 'E2E Pair Shipment', 'open', 'e2e-pair', unixepoch());
+            UPDATE books SET shipment_id = ${pair}, status = 'draft', incoming = 2, shipment_sort = id
+             WHERE id IN (${kept.id}, ${gone1.id}, ${gone2.id});`);
+  const pairContact = { ...contact, email: 'pair-box@example.invalid' };
+  const allThree = await placeOrder(kept.id, 'collection', {
+    ...pairContact, items: [{ bookId: kept.id, qty: 1 }, { bookId: gone1.id, qty: 1 }, { bookId: gone2.id, qty: 1 }],
+  });
+  const bothGone = await placeOrder(gone1.id, 'collection', {
+    ...pairContact, name: 'Pair Both Gone', items: [{ bookId: gone1.id, qty: 1 }, { bookId: gone2.id, qty: 1 }],
+  });
+  await admin(`/api/admin/shipments/${pair}/arrived`, {
+    receipt_key: crypto.randomUUID(), delivery_version: '0',
+    [`received_${kept.id}`]: '2', [`received_${gone1.id}`]: '0', [`received_${gone2.id}`]: '0',
+  });
+  const pairPage = visibleText(await html(`/admin/shipments/${pair}`));
+  t.ok(pairPage.includes('None of these 2 are coming'), 'with two titles missing, the page offers them together');
+  const none = await admin(`/api/admin/shipments/${pair}/not-coming`, { all: '1' });
+  t.ok(none.location.includes('not_coming_n=2') && none.location.includes('amended_n=1') && none.location.includes('cancelled_n=1'),
+    `both titles go in one press (${none.location})`);
+  const allThreeNow = await one(`SELECT o.status,
+      (SELECT COUNT(*) FROM order_amendments a WHERE a.order_id = o.id) AS amendments,
+      (SELECT note FROM order_amendments a WHERE a.order_id = o.id) AS note,
+      (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id) AS lines
+     FROM orders o WHERE o.ref = '${allThree.ref}'`);
+  t.ok(allThreeNow.amendments === 1 && allThreeNow.lines === 1 && allThreeNow.status === 'requested',
+    'the order waiting on both is amended once, and keeps the book that came');
+  t.ok(/"E2E Pair Gone One" and "E2E Pair Gone Two" did not come with this shipment\. Hopefully we will have them in again soon\./
+    .test(allThreeNow.note ?? ''), `and its one email names both (${allThreeNow.note})`);
+  const bothGoneNow = await one(`SELECT status, cancel_note FROM orders WHERE ref = '${bothGone.ref}'`);
+  t.ok(bothGoneNow.status === 'cancelled' && /they were the only books on this order/.test(bothGoneNow.cancel_note ?? ''),
+    'an order of only the two missing titles is cancelled once, saying so');
+  t.ok((await one(`SELECT status FROM shipments WHERE id = ${pair}`)).status === 'arrived',
+    'and the shipment, with nothing left to come, is arrived');
+  for (const ref of [allThree.ref, bothGone.ref]) created.orders = created.orders.filter((r) => r !== ref);
+  await db(`DELETE FROM shipment_notices WHERE shipment_id = ${pair};
+    DELETE FROM order_amendments WHERE order_id IN (SELECT id FROM orders WHERE shipment_id = ${pair});
+    DELETE FROM messages WHERE order_id IN (SELECT id FROM orders WHERE shipment_id = ${pair});
+    DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE shipment_id = ${pair});
+    DELETE FROM orders WHERE shipment_id = ${pair};
+    DELETE FROM delivery_allocations WHERE delivery_id IN (SELECT id FROM deliveries WHERE shipment_id = ${pair});
+    DELETE FROM delivery_items WHERE delivery_id IN (SELECT id FROM deliveries WHERE shipment_id = ${pair});
+    DELETE FROM deliveries WHERE shipment_id = ${pair};
+    UPDATE books SET shipment_id = NULL, reserved = 0 WHERE shipment_id = ${pair};
+    DELETE FROM shipments WHERE id = ${pair};`);
 
   /* Before any box has come there is nothing to have "not come with". */
   const early = 90144;

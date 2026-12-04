@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { getOrder } from '../../../lib/orders';
 import { notifyNewMessage } from '../../../lib/notify';
-import { overHourlyCap, postMessage, threadOpen } from '../../../lib/messages';
+import { overHourlyCap, postMessage, thread, threadOpen } from '../../../lib/messages';
+import { RESERVATION_REPLIES, reservationAnswer, type ReservationReply } from '../../../lib/reservation-replies';
 import { readForm } from '../../../lib/request-body';
 
 export const prerender = false;
@@ -23,12 +24,6 @@ export const prerender = false;
  * same as every other action here, and it is a plain form post so the whole
  * thing works with JavaScript off.
  */
-const SAYS: Record<string, string> = {
-  confirm:
-    'Yes please - I still want the books I reserved. Send me the total and how to pay when you can.',
-  longer:
-    'Could I have a little longer to reply? I still want the books I reserved - please do not put them back on the shelf yet.',
-};
 
 export const POST: APIRoute = async ({ request }) => {
   const form = await readForm(request);
@@ -45,8 +40,8 @@ export const POST: APIRoute = async ({ request }) => {
       },
     });
 
-  const body = SAYS[action];
-  if (!body) return new Response('Bad request', { status: 400 });
+  if (!(action in RESERVATION_REPLIES)) return new Response('Bad request', { status: 400 });
+  const body = RESERVATION_REPLIES[action as ReservationReply];
 
   const order = await getOrder(ref, token);
   if (!order) return new Response('Not found', { status: 404 });
@@ -62,6 +57,10 @@ export const POST: APIRoute = async ({ request }) => {
   if (!order.pay_by || !['requested', 'awaiting_payment'].includes(order.status)) {
     return back('&e=closed');
   }
+
+  /* Said already, and the shop has not answered since: the same words again
+     would only be a second alert to the owner. It landed the first time. */
+  if (reservationAnswer(await thread(order.id)) === action) return back(`&replied=${action}`);
 
   if (await overHourlyCap(order.id)) return back('&e=rate');
 
