@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { emailConfigured, lastEmailError } from './email';
+import { emailConfigured, failedEmailCount, lastEmailError } from './email';
 import { lastNotifyError } from './notify';
 import { stuckNotices } from './shipment-notify';
 import { botConfigured } from './telegram';
@@ -18,14 +18,16 @@ let cache: { at: number; value: WarningInput } | null = null;
 export async function warningInput(opts: { fresh?: boolean } = {}): Promise<WarningInput> {
   const now = Date.now();
   if (!opts.fresh && cache && now - cache.at < 60_000) return { ...cache.value, now };
-  const [emailError, notifyError, stuck] = await Promise.all([
+  const [emailError, failedEmails, notifyError, stuck] = await Promise.all([
     lastEmailError().catch(() => null),
+    failedEmailCount().catch(() => 0),
     lastNotifyError().catch(() => null),
     stuckNotices(env.DB).catch(() => ({ orders: 0, lastError: null })),
   ]);
   const value: WarningInput = {
     emailConfigured: emailConfigured(),
     emailError,
+    failedEmails,
     notifyError,
     stuckOrders: stuck.orders,
     stuckError: stuck.lastError,

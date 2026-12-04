@@ -22,6 +22,7 @@ import { pruneSearches } from '../../src/lib/searches';
 import { pruneAlerts, drainStockAlerts } from '../../src/lib/stock-alerts';
 import { purgeDeletedBooks } from '../../src/lib/book-deletion';
 import { pruneBulkEdits } from '../../src/lib/bulk-undo';
+import { pruneEmailFailures } from '../../src/lib/email';
 import { pruneRequests } from '../../src/lib/book-requests';
 import { prunePreorderInterest } from '../../src/lib/preorders';
 import { pruneCompletedOrders } from '../../src/lib/order-retention';
@@ -405,6 +406,10 @@ export default {
     const interested = await stage('prune pre-order interest', () => prunePreorderInterest(env.DB));
     if (interested) console.log(`forgot ${interested} registration(s) on long-closed pre-orders`);
 
+    // Refused emails kept to resend: thirty days, as the portal says.
+    const unsentGone = await stage('prune failed emails', () => pruneEmailFailures(env.DB));
+    if (unsentGone) console.log(`forgot ${unsentGone} failed email(s) older than thirty days`);
+
     await portalPasses(env);
   },
 
@@ -460,10 +465,11 @@ export default {
     const edits = await pruneBulkEdits(env.DB);
     const asked = await pruneRequests(env.DB);
     const interested = await prunePreorderInterest(env.DB);
+    const unsentGone = await pruneEmailFailures(env.DB);
     await portalPasses(env);
     return Response.json({
       lapsed, unpaid, told, alerts, preorderMail, channel, groups, proofs, completed, searches, destroyed, edits, asked,
-      interested,
+      interested, unsentGone,
     });
   },
 } satisfies ExportedHandler<Env>;

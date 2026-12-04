@@ -148,18 +148,38 @@ async function recordUsage(accepted: boolean, res: Response | null, errorName?: 
  */
 export const emailDryRun = (): boolean => cfg().EMAIL_DRY_RUN === '1';
 
-export async function deliver(msg: Message): Promise<boolean> {
+export interface DeliverOptions {
+  /**
+   * The caller tries again by itself (a queue with its own attempts, or a
+   * button the owner presses and is told the result of), so a failure is not
+   * kept for resending from the portal: that would send it twice.
+   */
+  retriesItself?: boolean;
+}
+
+type Attempt = { ok: true } | { ok: false; reason: string; overLimit: boolean };
+
+/** In a dry run, mail to this domain fails, so the tests can see a failure kept. */
+const DRY_RUN_FAILS = '@fail.invalid';
+
+/** One try at Resend, with the usage and last-error bookkeeping. */
+async function attempt(msg: Message): Promise<Attempt> {
   const { RESEND_API_KEY, ORDER_FROM } = cfg();
 
   if (emailDryRun()) {
+    if (msg.to.toLowerCase().endsWith(DRY_RUN_FAILS)) {
+      console.log(`[email] dry run, refused → ${msg.to}: ${msg.subject}`);
+      return { ok: false, reason: 'Dry run: this test address always fails.', overLimit: false };
+    }
     console.log(`[email] dry run → ${msg.to}: ${msg.subject}`);
-    return true;
+    return { ok: true };
   }
 
   if (!RESEND_API_KEY || !ORDER_FROM) {
     console.log(`[email] skipped (no RESEND_API_KEY/ORDER_FROM) → ${msg.to}: ${msg.subject}`);
-    await recordFailure('No RESEND_API_KEY or ORDER_FROM is set.');
-    return false;
+    const reason = 'No RESEND_API_KEY or ORDER_FROM is set.';
+    await recordFailure(reason);
+    return { ok: false, reason, overLimit: false };
   }
 
   try {
@@ -193,16 +213,159 @@ export async function deliver(msg: Message): Promise<boolean> {
       }
       await recordFailure(reason);
       await recordUsage(false, res, errorName);
-      return false;
+      const overLimit = errorName === 'daily_quota_exceeded' || errorName === 'monthly_quota_exceeded';
+      return { ok: false, reason, overLimit };
     }
     await clearFailure();
     await recordUsage(true, res);
-    return true;
+    return { ok: true };
   } catch (err) {
     console.error(`[email] send threw → ${msg.to}:`, err);
-    await recordFailure(String(err));
-    return false;
+    const reason = String(err);
+    await recordFailure(reason);
+    return { ok: false, reason, overLimit: false };
   }
+}
+
+/**
+ * Keeps a refused email whole, to be seen and sent again from the portal
+ * (Settings › Connections and health › Email). Thirty days is long enough to
+ * notice and short enough not to hoard customers' addresses; older rows go
+ * as each new one is added.
+ */
+async function keepFailed(msg: Message, reason: string, overLimit: boolean): Promise<void> {
+  try {
+    await pruneEmailFailures(env.DB).catch(() => 0);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO email_failures (to_addr, subject, html, body_text, reply_to, order_ref, reason, over_limit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        msg.to,
+        msg.subject,
+        msg.html,
+        msg.text,
+        msg.replyTo ?? null,
+        msg.subject.match(/\bASB-[A-Z0-9]{4,}\b/)?.[0] ?? null,
+        reason.slice(0, 500),
+        overLimit ? 1 : 0,
+      ),
+    ]);
+  } catch (err) {
+    /* never let the record of a failure break a send path */
+    console.error('[email] could not keep the failed email', err);
+  }
+}
+
+export async function deliver(msg: Message, opts: DeliverOptions = {}): Promise<boolean> {
+  const result = await attempt(msg);
+  /* The owner's own copies are not kept: they were told on Telegram or their
+     phone as well, and on a day over the limit half the refusals are these -
+     resending them would spend the next day's allowance on the shop itself. */
+  const toOwner = msg.to.trim().toLowerCase() === ownerAddress().trim().toLowerCase();
+  if (!result.ok && !opts.retriesItself && !toOwner) await keepFailed(msg, result.reason, result.overLimit);
+  return result.ok;
+}
+
+/** Thirty days, then a kept email goes: it holds a customer's address and order link. */
+export async function pruneEmailFailures(db: D1Database): Promise<number> {
+  const done = await db
+    .prepare(`DELETE FROM email_failures WHERE failed_at < unixepoch() - 30 * 86400`)
+    .run();
+  return done.meta.changes ?? 0;
+}
+
+export interface FailedEmail {
+  id: number;
+  to_addr: string;
+  subject: string;
+  order_ref: string | null;
+  reason: string;
+  over_limit: number;
+  failed_at: number;
+  attempts: number;
+  last_try_at: number;
+  /** The order's status now, so a stale email can be dismissed rather than sent. */
+  order_status: string | null;
+}
+
+/** Emails still waiting to be sent again or dismissed, oldest first. */
+export async function failedEmails(limit = 100): Promise<FailedEmail[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT f.id, f.to_addr, f.subject, f.order_ref, f.reason, f.over_limit, f.failed_at,
+            f.attempts, f.last_try_at, o.status AS order_status
+       FROM email_failures f LEFT JOIN orders o ON o.ref = f.order_ref
+      WHERE f.resent_at IS NULL AND f.dismissed_at IS NULL
+      ORDER BY f.failed_at, f.id
+      LIMIT ?`,
+  )
+    .bind(limit)
+    .all<FailedEmail>();
+  return results;
+}
+
+export async function failedEmailCount(): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM email_failures WHERE resent_at IS NULL AND dismissed_at IS NULL`,
+  ).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+export type ResendResult = 'sent' | 'failed' | 'over_limit' | 'gone' | 'busy';
+
+/**
+ * Sends a kept email again, exactly as it was.
+ *
+ * Held for two minutes first, so a double press or a second tab cannot send
+ * it twice. Marked sent only once Resend takes it, so a request cut off
+ * part-way leaves it to come back, rather than looking sent when it was not.
+ */
+export async function resendFailed(id: number): Promise<ResendResult> {
+  const row = await env.DB.prepare(
+    `UPDATE email_failures SET lease_until = unixepoch() + 120, attempts = attempts + 1, last_try_at = unixepoch()
+      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL AND lease_until <= unixepoch()
+      RETURNING to_addr, subject, html, body_text, reply_to`,
+  )
+    .bind(id)
+    .first<{ to_addr: string; subject: string; html: string; body_text: string; reply_to: string | null }>();
+  if (!row) {
+    const still = await env.DB.prepare(
+      `SELECT 1 AS held FROM email_failures WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL`,
+    )
+      .bind(id)
+      .first<{ held: number }>();
+    return still ? 'busy' : 'gone';
+  }
+  const result = await attempt({
+    to: row.to_addr,
+    subject: row.subject,
+    html: row.html,
+    text: row.body_text,
+    ...(row.reply_to ? { replyTo: row.reply_to } : {}),
+  });
+  if (result.ok) {
+    await env.DB.prepare(`UPDATE email_failures SET resent_at = unixepoch(), lease_until = 0 WHERE id = ?`)
+      .bind(id)
+      .run();
+    return 'sent';
+  }
+  await env.DB.prepare(
+    `UPDATE email_failures SET lease_until = 0, reason = ?, over_limit = ? WHERE id = ?`,
+  )
+    .bind(result.reason.slice(0, 500), result.overLimit ? 1 : 0, id)
+    .run();
+  return result.overLimit ? 'over_limit' : 'failed';
+}
+
+/** The owner has dealt with it another way, or it no longer applies. */
+export async function dismissFailed(id: number): Promise<boolean> {
+  const res = await env.DB.prepare(
+    `UPDATE email_failures SET dismissed_at = unixepoch()
+      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL AND lease_until <= unixepoch()`,
+  )
+    .bind(id)
+    .run();
+  return (res.meta.changes ?? 0) > 0;
 }
 
 // ---------------------------------------------------------------------------

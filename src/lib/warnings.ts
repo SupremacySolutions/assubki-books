@@ -18,6 +18,8 @@ export interface WarningInput {
   emailConfigured: boolean;
   /** What the email provider last refused with, or null. */
   emailError: string | null;
+  /** Emails refused and kept to be sent again from Connections and health. */
+  failedEmails?: number;
   /** The last customer notice that could not be delivered, with when. */
   notifyError: { message: string; at: number } | null;
   /** Customers not told their reserved books arrived. */
@@ -45,6 +47,14 @@ export function dashboardBanners(i: WarningInput): Banner[] {
       text: 'Customers are not being emailed: email is not set up.',
       href: '/admin/settings?s=health',
       action: 'Set it up',
+    });
+  } else if (i.failedEmails) {
+    out.push({
+      text:
+        `${i.failedEmails} ${plural(i.failedEmails, 'email', 'emails')} did not go` +
+        (i.emailError ? `. The provider said: “${i.emailError}”` : '. They can be sent again.'),
+      href: '/admin/settings?s=health#failed-emails',
+      action: 'See them',
     });
   } else if (i.emailError) {
     out.push({
@@ -81,7 +91,7 @@ export interface SystemStatus {
 
 export function systemStatus(i: WarningInput): SystemStatus {
   const problems: string[] = [];
-  if (!i.emailConfigured || i.emailError) problems.push('Email');
+  if (!i.emailConfigured || i.emailError || i.failedEmails) problems.push('Email');
   if (i.stuckOrders > 0) problems.push('Arrival notices');
   if (i.notifyError && i.now - i.notifyError.at < NOTIFY_ERROR_FRESH_MS) problems.push('Customer notices');
   if (!i.telegramConfigured) problems.push('Telegram');

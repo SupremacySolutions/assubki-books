@@ -463,7 +463,10 @@ export async function notifyOrderConfirmed(
   input: ConfirmedInput,
 ): Promise<{ email: boolean; telegram: boolean }> {
   const [emailResult, telegramResult] = await Promise.allSettled([
-    deliver({ to: input.email, ...confirmedEmail(input) }),
+    /* Not kept to resend: when neither email nor Telegram goes, confirm.ts
+       puts the order back to be confirmed again, and a kept copy would later
+       send the customer an old total (or one for a cancelled order). */
+    deliver({ to: input.email, ...confirmedEmail(input) }, { retriesItself: true }),
     input.telegramChatId && botConfigured()
       ? sendMessage(input.telegramChatId, confirmedTelegram(input))
       : Promise.resolve(false),
@@ -1549,7 +1552,7 @@ export async function sendBackInStock(
       'We have not held a copy - it is first come. This is the only message you will ' +
       'get about it, and we do not keep your address once it has been used.' +
       contactFooterText('You are getting this because you asked to be told when this book was back.'),
-  });
+  }, { retriesItself: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -1601,5 +1604,5 @@ export async function notifyReviewInvite(input: {
         `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">You can post it with your name or anonymously. We will not ask again about this order.</p>`,
     ),
     text: `How was your order?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview it here: ${link}\n\nWe will not ask again about this order.`,
-  }).catch(() => false);
+  }, { retriesItself: true }).catch(() => false);
 }

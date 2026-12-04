@@ -53,3 +53,16 @@ test('two problems are counted', () => {
   const s = systemStatus({ ...fine, telegramConfigured: false, emailError: 'x' });
   assert.equal(s.text, '2 things to check');
 });
+
+test('emails kept to send again are a banner, pointing at them', () => {
+  const b = dashboardBanners({ ...fine, failedEmails: 3 });
+  assert.equal(b.length, 1);
+  assert.match(b[0].text, /^3 emails did not go\. They can be sent again\./);
+  assert.equal(b[0].href, '/admin/settings?s=health#failed-emails');
+  assert.equal(systemStatus({ ...fine, failedEmails: 1 }).text, 'Email needs a look');
+});
+test('kept emails and a provider error are one banner, not two', () => {
+  const b = dashboardBanners({ ...fine, failedEmails: 1, emailError: 'You have reached your daily email sending quota.' });
+  assert.equal(b.length, 1);
+  assert.match(b[0].text, /^1 email did not go\. The provider said: “You have reached/);
+});
