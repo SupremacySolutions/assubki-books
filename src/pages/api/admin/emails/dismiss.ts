@@ -13,10 +13,10 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (!form) return new Response('Bad request', { status: 400 });
   const id = Number(form.get('id'));
   if (!Number.isSafeInteger(id) || id <= 0) return new Response('Bad request', { status: 400 });
-  await dismissFailed(id);
+  const done = await dismissFailed(id);
   forgetWarningInput();
   return new Response(null, {
     status: 302,
-    headers: { Location: '/admin/settings?s=health&mail_dismissed=1#failed-emails' },
+    headers: { Location: `/admin/settings?s=health&${done ? 'mail_dismissed=1' : 'mail_gone=1'}#failed-emails` },
   });
 };

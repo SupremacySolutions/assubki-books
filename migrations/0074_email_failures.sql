@@ -5,10 +5,11 @@
 -- confirmation refused for being over the free plan's 100 a day was simply
 -- lost, and nobody could say which customers had not heard. Emails that
 -- already retry by themselves (arrival notices, pre-order mailings, stock
--- alerts, book requests, review invites, payment reminders) are not kept here.
+-- alerts, book requests, review invites, payment reminders, order
+-- confirmations) are not kept here, and neither are the owner's own copies.
 --
 -- Rows hold a customer's address and the email's text, so they go after
--- thirty days (email.ts prunes as it adds).
+-- thirty days (pruneEmailFailures, run by the sweeper and on each new row).
 CREATE TABLE IF NOT EXISTS email_failures (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   to_addr      TEXT    NOT NULL,
@@ -24,8 +25,10 @@ CREATE TABLE IF NOT EXISTS email_failures (
   failed_at    INTEGER NOT NULL DEFAULT (unixepoch()),
   attempts     INTEGER NOT NULL DEFAULT 1,
   last_try_at  INTEGER NOT NULL DEFAULT (unixepoch()),
-  -- Set when it finally went, or when the owner dismissed it. Claimed by
-  -- setting resent_at first, so a double press cannot send it twice.
+  -- Held for two minutes while a resend is under way, so a double press
+  -- cannot send it twice and a resend cut off part-way comes back.
+  lease_until  INTEGER NOT NULL DEFAULT 0,
+  -- Set when it finally went, or when the owner dismissed it.
   resent_at    INTEGER,
   dismissed_at INTEGER
 );

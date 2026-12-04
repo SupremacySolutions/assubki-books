@@ -12,7 +12,7 @@ import { env } from 'cloudflare:workers';
 import { d1Usage, compact } from '../../../lib/d1-usage';
 import { webhookHealth, botConfigured, botUsername, ownerOptInLink } from '../../../lib/telegram';
 import { emailUsage, usedAgainstLimits, RESEND_DAILY_LIMIT, RESEND_MONTHLY_LIMIT } from '../../../lib/email-usage';
-import { emailConfigured, emailDryRun, failedEmails, fromAddress, lastEmailError, ownerAddress, type FailedEmail } from '../../../lib/email';
+import { emailConfigured, emailDryRun, failedEmailCount, failedEmails, fromAddress, lastEmailError, ownerAddress, type FailedEmail } from '../../../lib/email';
 import { googleBooksReachable, type ProviderState } from '../../../lib/cover-search';
 import { ownerDevices } from '../../../lib/owner-push';
 import { trafficSummary } from '../../../lib/traffic';
@@ -26,7 +26,7 @@ interface Props {
 }
 const { origin, repaired, repairFailure } = Astro.props;
 
-const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googleBooks, unsent] = await Promise.all([
+const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googleBooks, unsent, unsentTotal] = await Promise.all([
   d1Usage(),
   webhookHealth(origin),
   emailUsage(),
@@ -39,6 +39,7 @@ const [usage, bot, mail, mailError, devices, traffic, settings, ownerLink, googl
     signal: AbortSignal.timeout(6_000),
   }).catch((): ProviderState => 'unavailable'),
   failedEmails().catch((): FailedEmail[] => []),
+  failedEmailCount().catch(() => 0),
 ]);
 
 /* What the last press of Resend / Dismiss did, from the redirect. */
@@ -49,8 +50,10 @@ const mailNote = q.has('mail_sent')
       q.get('mail_failed') ? `${q.get('mail_failed')} failed again - the reason is beside each one.` : '',
       q.get('mail_limit') ? 'Stopped: Resend is refusing for being over the limit. Try again after it resets.' : '',
       q.get('mail_gone') ? 'That one had already been sent or dismissed.' : '',
+      q.get('mail_busy') ? 'That one is being sent right now - give it a minute.' : '',
     ].filter(Boolean).join(' ')
-  : q.has('mail_dismissed') ? 'Dismissed.' : null;
+  : q.has('mail_dismissed') ? 'Dismissed.'
+  : q.has('mail_gone') ? 'That one had already been sent or dismissed.' : null;
 
 const ORDER_STATE: Record<string, string> = {
   requested: 'to confirm',
@@ -283,18 +286,19 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
         <p class="text-[var(--color-ink-soft)]" data-failed-emails="0">
           None. Any email Resend refuses shows here with the reason, to send again once it can go.
           Arrival notices, pre-order mailings, stock alerts and review requests are not listed: they try again by themselves.
+          Nor are order confirmations: one that does not go puts the order back to be confirmed again.
         </p>
       ) : (
         <>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p data-failed-emails={unsent.length}>
-              <span class="font-semibold">{unsent.length} {unsent.length === 1 ? 'email' : 'emails'}</span> did not go.
+              <span class="font-semibold">{unsentTotal} {unsentTotal === 1 ? 'email' : 'emails'}</span> did not go.{unsentTotal > unsent.length && <> The oldest {unsent.length} are shown.</>}
               {unsent.some((u) => u.over_limit) && <> Those refused for the daily limit can go after midnight UTC.</>}
             </p>
-            {unsent.length > 1 && (
+            {unsent.filter((u) => u.order_status !== 'cancelled').length > 1 && (
               <form method="post" action="/api/admin/emails/resend">
                 <input type="hidden" name="all" value="1" />
-                <button type="submit" class="btn btn-primary !py-2 !text-[14px]">Resend all{unsent.length > 25 ? ' (25 at a time)' : ''}</button>
+                <button type="submit" class="btn btn-primary !py-2 !text-[14px]">Resend all{unsentTotal > 25 ? ' (25 at a time)' : ''}</button>
               </form>
             )}
           </div>
@@ -328,7 +332,11 @@ const peak = Math.max(1, ...(usage?.days.map((d) => d.rowsRead) ?? [0]));
               </li>
             ))}
           </ul>
-          <p class="mt-3 text-[12.5px] text-[#626a79]">Each is sent again exactly as it was written. Kept for thirty days.</p>
+          <p class="mt-3 text-[12.5px] text-[#626a79]">
+            Each is sent again exactly as it was written. Resend all leaves out emails for cancelled orders.
+            Kept for thirty days. Order confirmations and copies sent to you are not listed: a confirmation that
+            does not go puts the order back to be confirmed again.
+          </p>
         </>
       )}
     </div>

@@ -235,8 +235,8 @@ async function attempt(msg: Message): Promise<Attempt> {
  */
 async function keepFailed(msg: Message, reason: string, overLimit: boolean): Promise<void> {
   try {
+    await pruneEmailFailures(env.DB).catch(() => 0);
     await env.DB.batch([
-      env.DB.prepare(`DELETE FROM email_failures WHERE failed_at < unixepoch() - 30 * 86400`),
       env.DB.prepare(
         `INSERT INTO email_failures (to_addr, subject, html, body_text, reply_to, order_ref, reason, over_limit)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -259,8 +259,20 @@ async function keepFailed(msg: Message, reason: string, overLimit: boolean): Pro
 
 export async function deliver(msg: Message, opts: DeliverOptions = {}): Promise<boolean> {
   const result = await attempt(msg);
-  if (!result.ok && !opts.retriesItself) await keepFailed(msg, result.reason, result.overLimit);
+  /* The owner's own copies are not kept: they were told on Telegram or their
+     phone as well, and on a day over the limit half the refusals are these -
+     resending them would spend the next day's allowance on the shop itself. */
+  const toOwner = msg.to.trim().toLowerCase() === ownerAddress().trim().toLowerCase();
+  if (!result.ok && !opts.retriesItself && !toOwner) await keepFailed(msg, result.reason, result.overLimit);
   return result.ok;
+}
+
+/** Thirty days, then a kept email goes: it holds a customer's address and order link. */
+export async function pruneEmailFailures(db: D1Database): Promise<number> {
+  const done = await db
+    .prepare(`DELETE FROM email_failures WHERE failed_at < unixepoch() - 30 * 86400`)
+    .run();
+  return done.meta.changes ?? 0;
 }
 
 export interface FailedEmail {
@@ -299,23 +311,31 @@ export async function failedEmailCount(): Promise<number> {
   return row?.n ?? 0;
 }
 
-export type ResendResult = 'sent' | 'failed' | 'over_limit' | 'gone';
+export type ResendResult = 'sent' | 'failed' | 'over_limit' | 'gone' | 'busy';
 
 /**
  * Sends a kept email again, exactly as it was.
  *
- * Claimed first by stamping resent_at, so a double press or a second tab
- * cannot send it twice; handed back with the new reason if it fails again.
+ * Held for two minutes first, so a double press or a second tab cannot send
+ * it twice. Marked sent only once Resend takes it, so a request cut off
+ * part-way leaves it to come back, rather than looking sent when it was not.
  */
 export async function resendFailed(id: number): Promise<ResendResult> {
   const row = await env.DB.prepare(
-    `UPDATE email_failures SET resent_at = unixepoch(), attempts = attempts + 1, last_try_at = unixepoch()
-      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL
+    `UPDATE email_failures SET lease_until = unixepoch() + 120, attempts = attempts + 1, last_try_at = unixepoch()
+      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL AND lease_until <= unixepoch()
       RETURNING to_addr, subject, html, body_text, reply_to`,
   )
     .bind(id)
     .first<{ to_addr: string; subject: string; html: string; body_text: string; reply_to: string | null }>();
-  if (!row) return 'gone';
+  if (!row) {
+    const still = await env.DB.prepare(
+      `SELECT 1 AS held FROM email_failures WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL`,
+    )
+      .bind(id)
+      .first<{ held: number }>();
+    return still ? 'busy' : 'gone';
+  }
   const result = await attempt({
     to: row.to_addr,
     subject: row.subject,
@@ -323,9 +343,14 @@ export async function resendFailed(id: number): Promise<ResendResult> {
     text: row.body_text,
     ...(row.reply_to ? { replyTo: row.reply_to } : {}),
   });
-  if (result.ok) return 'sent';
+  if (result.ok) {
+    await env.DB.prepare(`UPDATE email_failures SET resent_at = unixepoch(), lease_until = 0 WHERE id = ?`)
+      .bind(id)
+      .run();
+    return 'sent';
+  }
   await env.DB.prepare(
-    `UPDATE email_failures SET resent_at = NULL, reason = ?, over_limit = ? WHERE id = ?`,
+    `UPDATE email_failures SET lease_until = 0, reason = ?, over_limit = ? WHERE id = ?`,
   )
     .bind(result.reason.slice(0, 500), result.overLimit ? 1 : 0, id)
     .run();
@@ -336,7 +361,7 @@ export async function resendFailed(id: number): Promise<ResendResult> {
 export async function dismissFailed(id: number): Promise<boolean> {
   const res = await env.DB.prepare(
     `UPDATE email_failures SET dismissed_at = unixepoch()
-      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL`,
+      WHERE id = ? AND resent_at IS NULL AND dismissed_at IS NULL AND lease_until <= unixepoch()`,
   )
     .bind(id)
     .run();

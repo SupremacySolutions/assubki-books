@@ -463,7 +463,10 @@ export async function notifyOrderConfirmed(
   input: ConfirmedInput,
 ): Promise<{ email: boolean; telegram: boolean }> {
   const [emailResult, telegramResult] = await Promise.allSettled([
-    deliver({ to: input.email, ...confirmedEmail(input) }),
+    /* Not kept to resend: when neither email nor Telegram goes, confirm.ts
+       puts the order back to be confirmed again, and a kept copy would later
+       send the customer an old total (or one for a cancelled order). */
+    deliver({ to: input.email, ...confirmedEmail(input) }, { retriesItself: true }),
     input.telegramChatId && botConfigured()
       ? sendMessage(input.telegramChatId, confirmedTelegram(input))
       : Promise.resolve(false),

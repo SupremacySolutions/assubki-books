@@ -34,9 +34,12 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   let ids: number[];
   if (form.get('all') === '1') {
+    /* Not for cancelled orders: those are for the owner to look at one by one. */
     const { results } = await env.DB.prepare(
-      `SELECT id FROM email_failures WHERE resent_at IS NULL AND dismissed_at IS NULL
-        ORDER BY failed_at, id LIMIT ?`,
+      `SELECT f.id FROM email_failures f LEFT JOIN orders o ON o.ref = f.order_ref
+        WHERE f.resent_at IS NULL AND f.dismissed_at IS NULL AND f.lease_until <= unixepoch()
+          AND COALESCE(o.status, '') <> 'cancelled'
+        ORDER BY f.failed_at, f.id LIMIT ?`,
     )
       .bind(PER_PRESS)
       .all<{ id: number }>();
@@ -48,7 +51,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   }
   if (ids.length === 0) return back({ mail_sent: 0 });
 
-  const tally: Record<ResendResult, number> = { sent: 0, failed: 0, over_limit: 0, gone: 0 };
+  const tally: Record<ResendResult, number> = { sent: 0, failed: 0, over_limit: 0, gone: 0, busy: 0 };
   for (const [i, id] of ids.entries()) {
     if (i > 0) await new Promise((r) => setTimeout(r, GAP_MS));
     const result = await resendFailed(id).catch((err) => {
@@ -65,5 +68,6 @@ export const POST: APIRoute = async ({ request, url }) => {
     ...(tally.failed ? { mail_failed: tally.failed } : {}),
     ...(tally.over_limit ? { mail_limit: 1 } : {}),
     ...(tally.gone && ids.length === 1 ? { mail_gone: 1 } : {}),
+    ...(tally.busy && ids.length === 1 ? { mail_busy: 1 } : {}),
   });
 };
