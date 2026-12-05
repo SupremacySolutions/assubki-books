@@ -246,7 +246,8 @@ export function scaleDiscount(
  * for a box.
  *
  * So a shelf order takes shelf copies, and a reservation takes claims on its
- * own shipment. A customer who wants the other kind is placing a different
+ * own shipment - until that shipment arrives, when it is a shelf order too
+ * (see `AddSource`). A customer who wants the other kind is placing a different
  * order, and that time the answer really is a second order - the shop would
  * have given them one at checkout too.
  *
@@ -255,32 +256,60 @@ export function scaleDiscount(
  * the set-pool trigger are what actually stop an oversell.
  */
 /**
- * Whether a reservation's delivery is still taking claims.
+ * Where books added to this order come from.
  *
- * Only the portal asks, and only to decide whether to offer the panel at all:
- * `howToAdd` and the availability read behind it already refuse a book on a
- * closed shipment, so this changes nothing about what may happen - it changes
- * whether the owner is shown a search box that could only ever come back empty.
+ * - `shelf`: an ordinary order, so listed copies off the shelf.
+ * - `claims`: a reservation whose shipment is still open, so claims on that
+ *   shipment's copies still to come.
+ * - `here`: a reservation whose shipment has arrived (or been put away). Its
+ *   books are on the shelf now and it is an ordinary order in all but name, so
+ *   it takes shelf copies - listed ones, and the copies that came in on its own
+ *   shipment, which the owner does not list but are in the warehouse all the
+ *   same. Until 5 December 2026 this case was offered nothing at all: every
+ *   order on the Pakistan shipment lost the "Add books" panel the day it
+ *   arrived, and ASB-A2RS could not have the Tabyeen al-Haqaiq the customer
+ *   asked for.
+ * - `none`: a shipment still being written, or gone. Nothing to offer.
  */
-export async function shipmentTakingClaims(shipmentId: number): Promise<boolean> {
+export type AddSource =
+  | { kind: 'shelf' }
+  | { kind: 'claims'; shipmentId: number }
+  | { kind: 'here'; shipmentId: number }
+  | { kind: 'none' };
+
+export async function addSource(orderShipmentId: number | null): Promise<AddSource> {
+  if (orderShipmentId === null) return { kind: 'shelf' };
   const row = await env.DB.prepare(`SELECT status FROM shipments WHERE id = ?`)
-    .bind(shipmentId)
+    .bind(orderShipmentId)
     .first<{ status: string }>();
-  return row?.status === 'open';
+  if (row?.status === 'open') return { kind: 'claims', shipmentId: orderShipmentId };
+  if (row?.status === 'arrived' || row?.status === 'closed') return { kind: 'here', shipmentId: orderShipmentId };
+  return { kind: 'none' };
 }
 
+/** The shipment whose arrived copies `sellable` should also admit, if any. */
+export const arrivedShipmentOf = (source: AddSource): number | null =>
+  source.kind === 'here' ? source.shipmentId : null;
+
 export function howToAdd(
-  orderShipmentId: number | null,
+  source: AddSource,
   book: Sellable,
 ): { ok: true; fromIncoming: boolean; free: number } | { ok: false; why: 'kind' | 'gone' } {
   const sameKind =
-    orderShipmentId === null ? book.shipment_id === null : book.shipment_id === orderShipmentId;
+    source.kind === 'shelf'
+      ? book.shipment_id === null
+      : source.kind === 'claims'
+        ? book.shipment_id === source.shipmentId
+        : source.kind === 'here'
+          ? book.shipment_id === null || book.shipment_id === source.shipmentId
+          : false;
   if (!sameKind) return { ok: false, why: 'kind' };
 
-  const free = orderShipmentId === null ? book.available : book.reservable;
+  const fromIncoming = source.kind === 'claims';
+  const free = fromIncoming ? book.reservable : book.available;
   if (free < 1) return { ok: false, why: 'gone' };
 
-  return { ok: true, fromIncoming: orderShipmentId !== null, free };
+  return { ok: true, fromIncoming, free };
 }
 
 /**

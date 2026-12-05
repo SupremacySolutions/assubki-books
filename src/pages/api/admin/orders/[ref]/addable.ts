@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { getOrderByRef, getOrderItems } from '../../../../../lib/admin-db';
 import { offersForLine } from '../../../../../lib/multibuy';
 import { sellable } from '../../../../../lib/availability';
-import { canAmend, howToAdd } from '../../../../../lib/amend';
+import { addSource, arrivedShipmentOf, canAmend, howToAdd } from '../../../../../lib/amend';
 import { ftsQuery } from '../../../../../lib/db';
 import { imageUrl, price } from '../../../../../lib/format';
 import { salePrice } from '../../../../../lib/sales';
@@ -56,10 +56,15 @@ export const GET: APIRoute = async ({ params, url }) => {
    * saves is reading a hundred shelf titles to answer a search on a
    * reservation, which would show the owner a list of books they cannot pick.
    */
+  const source = await addSource(order.shipment_id);
+  if (source.kind === 'none') return empty;
+  const shelf = `(b.shipment_id IS NULL AND b.status = 'live')`;
   const scope =
-    order.shipment_id === null
-      ? `b.shipment_id IS NULL AND b.status = 'live'`
-      : 'b.shipment_id = ?2';
+    source.kind === 'shelf'
+      ? shelf
+      : source.kind === 'claims'
+        ? 'b.shipment_id = ?2'
+        : `(${shelf} OR b.shipment_id = ?2)`;
 
   const { results: candidates } = await env.DB.prepare(
     `SELECT b.id, b.title, b.title_ar,
@@ -69,11 +74,11 @@ export const GET: APIRoute = async ({ params, url }) => {
       WHERE books_fts MATCH ?1 AND b.deleted_at IS NULL AND ${scope}
       ORDER BY f.rank LIMIT ${LIMIT}`,
   )
-    .bind(...(order.shipment_id === null ? [match] : [match, order.shipment_id]))
+    .bind(...(source.kind === 'shelf' ? [match] : [match, source.shipmentId]))
     .all<{ id: number; title: string; title_ar: string | null; image_key: string | null }>();
 
   const [priced, lines] = await Promise.all([
-    sellable(candidates.map((b) => b.id)),
+    sellable(candidates.map((b) => b.id), arrivedShipmentOf(source)),
     getOrderItems(order.id),
   ]);
 
@@ -81,7 +86,7 @@ export const GET: APIRoute = async ({ params, url }) => {
   for (const candidate of candidates) {
     const book = priced.get(candidate.id);
     if (!book) continue;
-    const verdict = howToAdd(order.shipment_id, book);
+    const verdict = howToAdd(source, book);
     // Out of stock, or the wrong kind for this order. Both are simply absent:
     // a picker that lists what it will then refuse teaches the owner to ignore
     // it.
@@ -105,6 +110,8 @@ export const GET: APIRoute = async ({ params, url }) => {
       multibuy: offersForLine(book).offers,
       holding: lines.filter((l) => l.book_id === book.id).reduce((n, l) => n + l.qty, 0),
       fromIncoming: verdict.fromIncoming,
+      /* A copy that came in on the order's arrived shipment and was never listed. */
+      spare: source.kind === 'here' && book.shipment_id !== null,
       image: imageUrl(candidate.image_key, 'thumb'),
     });
   }

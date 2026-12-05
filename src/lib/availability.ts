@@ -72,7 +72,18 @@ export interface Sellable {
  * refusal rather than checking a flag, so there is no way to read the row and
  * forget the gate that produced it.
  */
-export async function sellable(ids: number[]): Promise<Map<number, Sellable>> {
+export async function sellable(
+  ids: number[],
+  /**
+   * The portal only: also admit the copies that came in on this shipment,
+   * once it has arrived. An order placed against a delivery that has since
+   * landed is an order for books on the shelf, and the owner adding to it is
+   * adding what is physically in the warehouse - the shipment's own copies as
+   * much as the listed ones. Checkout never passes this, so customers still
+   * cannot buy an arrived shipment's spares (the owner does not list them).
+   */
+  arrivedShipmentId: number | null = null,
+): Promise<Map<number, Sellable>> {
   if (!ids.length) return new Map();
   const placeholders = ids.map(() => '?').join(',');
 
@@ -136,9 +147,12 @@ export async function sellable(ids: number[]): Promise<Map<number, Sellable>> {
                */
               OR EXISTS (SELECT 1 FROM shipments s
                           WHERE s.id = b.shipment_id AND s.status = 'open')
+              OR (b.shipment_id = ?
+                  AND EXISTS (SELECT 1 FROM shipments s
+                               WHERE s.id = b.shipment_id AND s.status IN ('arrived','closed')))
             )`,
   )
-    .bind(...ids)
+    .bind(...ids, arrivedShipmentId)
     .all<Sellable>();
 
   return new Map(results.map((row) => [row.id, row]));

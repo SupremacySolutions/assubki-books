@@ -3,6 +3,8 @@ import { syncChannelSoon } from '../../../../../lib/publish';
 import { env } from 'cloudflare:workers';
 import { getOrderByRef, getOrderItems } from '../../../../../lib/admin-db';
 import {
+  addSource,
+  arrivedShipmentOf,
   canAmend,
   howToAdd,
   planAddition,
@@ -90,7 +92,11 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
    */
   await expireStaleHolds();
 
-  const [items, priced] = await Promise.all([getOrderItems(order.id), sellable([...wanted.keys()])]);
+  const source = await addSource(order.shipment_id);
+  const [items, priced] = await Promise.all([
+    getOrderItems(order.id),
+    sellable([...wanted.keys()], arrivedShipmentOf(source)),
+  ]);
 
   /*
    * Which listing each book counts with for multi-buy - the order's own books
@@ -130,7 +136,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
   for (const [bookId, qty] of wanted) {
     const book = priced.get(bookId);
     if (!book) continue;
-    const verdict = howToAdd(order.shipment_id, book);
+    const verdict = howToAdd(source, book);
     if (!verdict.ok) continue;
 
     const unit = salePrice(book.price_pence, book.sale_percent);
@@ -520,7 +526,7 @@ export const POST: APIRoute = async ({ params, request, url, locals }) => {
       pricePence: i.price_pence_snapshot,
       multibuyPence: i.multibuy_pence,
     })),
-    fromIncoming: order.shipment_id !== null,
+    fromIncoming: source.kind === 'claims',
     subtotalPence: changed?.subtotal_pence ?? plan.subtotalAfter,
     postagePence: changed?.postage_pence ?? postagePence,
     totalPence: changed?.total_pence ?? null,
