@@ -38,6 +38,9 @@ test('order timings apply the portal attention rules and preserve deadline wordi
     { tone: 'overdue', label: 'week set aside ran out' });
   assert.deepEqual(orderTiming('confirm', { ...stamps, expires_at: now + 4 * 3600 }, now),
     { tone: 'waiting', label: '4h left' });
+  // Days, not hours, once it is two days or more away - rounded as the order page rounds them.
+  assert.equal(orderTiming('confirm', { ...stamps, pay_by: now + 135 * 3600 }, now).label, '6 days left');
+  assert.equal(orderTiming('confirm', { ...stamps, pay_by: now + 47 * 3600 }, now).label, '47h left');
   assert.equal(orderTiming('payment', stamps, now).tone, 'overdue');
   assert.equal(orderTiming('post', { ...stamps, paid_at: now - 3 * day }, now).tone, 'waiting');
   assert.equal(orderTiming('post', { ...stamps, paid_at: now - 3 * day - 1 }, now).tone, 'overdue');

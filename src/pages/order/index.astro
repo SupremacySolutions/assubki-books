@@ -979,6 +979,7 @@ if (offerTelegram && telegramLink) {
             hidden={{ ref: order.ref, t: token }}
             open={threadOpen(order.status)}
             canAttach={true}
+            payHint={!cashPayment && !['paid', 'dispatched', 'completed', 'cancelled'].includes(order.status)}
             imagesUsed={imagesUsed}
             proofUrl={(id: number) =>
               `/api/orders/proof?ref=${encodeURIComponent(order.ref)}&t=${encodeURIComponent(token)}&id=${id}`}

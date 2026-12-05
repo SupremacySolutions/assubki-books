@@ -3874,7 +3874,9 @@ async function integrity() {
     'How the shop is doing', 'Visitors', 'Taken', 'Orders', 'Conversion', 'Average order',
     'Returning customers', 'Selling best', 'Looked for, not found', 'Catalogue to tidy',
   ]) {
-    t.ok(dashText.includes(panel), `the dashboard shows "${panel}"`);
+    // "1 new message", "2 new messages": the count decides the plural.
+    const said = panel.startsWith('new ') ? new RegExp(panel.replace(/s$/, 's?')).test(dashText) : dashText.includes(panel);
+    t.ok(said, `the dashboard shows "${panel}"`);
   }
   for (const gone of ['Welcome back', 'How it goes out', 'Taken per shelf', 'Requests waiting', 'Post to channel']) {
     t.ok(!dashText.includes(gone), `and no longer shows "${gone}"`);
@@ -5207,6 +5209,11 @@ async function messages() {
     'the customer is told where proof of payment goes',
   );
   t.ok(!compose.includes('Kept for six months'), "and is not shown the shop's retention policy");
+  // Paying in cash, there is no transfer to prove (ASB-RWY5 was asked, 5 December 2026).
+  const cashOrder = await placeOrder(book.id, 'collection', { paymentPreference: 'cash' });
+  const cashCompose = await html(`/order?ref=${cashOrder.ref}&t=${cashOrder.token}`);
+  t.ok(cashOrder.ref && cashCompose.includes('id="thread"') && !cashCompose.includes('Sent a payment?'),
+    'a customer paying in cash is not asked for a payment screenshot');
   // "Choose File / No file chosen" is the native input's own furniture. Behind
   // a label with sr-only on it, the browser renders none of it.
   t.ok(

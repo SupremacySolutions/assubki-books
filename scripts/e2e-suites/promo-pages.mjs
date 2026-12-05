@@ -104,8 +104,8 @@ export default async function () {
   const average = ((previousPublished.stars + 9) / publishedCount).toFixed(1);
   t.ok(reviewText.includes(`Average rating ${average} ${publishedCount} published`)
     && reviewText.includes(`This month ${previousMonthCount + 3} new`), 'review summary counts published reviews and this month’s submissions');
+  // The "Low rating: ..." hint went on 3 December 2026 (the amber edge says it); the actions stay.
   t.ok(new RegExp(`id="s${pending.id}"[^>]*data-low`).test(reviewPage)
-    && reviewText.includes('Low rating: a short public reply is worth adding')
     && reviewText.includes('Publish with a reply') && /Publish.*Hide/.test(reviewText), 'a low waiting review offers all three moderation actions');
   const publish = await admin('/admin/reviews?view=pending', { id: pending.id, reply: 'We have changed how we pack this set.' });
   const review = await one(`SELECT status, reply FROM shop_reviews WHERE id = ${pending.id}`);
