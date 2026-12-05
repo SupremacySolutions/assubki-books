@@ -75,7 +75,13 @@ export function orderTiming(bucket: Exclude<Bucket, 'needs'>, o: OrderDates, now
   let label = hours < 1 ? 'Just in' : hours < 48 ? `${Math.floor(hours)}h` : `${Math.floor(hours / 24)} days`;
   if (bucket === 'post' && hours >= 24 && hours < 48) label = 'Yesterday';
   if (bucket === 'confirm' && deadline !== null && !lapsed) {
-    label = `${Math.max(1, Math.ceil((deadline - now) / 3600))}h left`;
+    // Hours while it is close, days beyond that - "135h left" made the owner
+    // do the division, and the order page already says "6 more days".
+    const left = deadline - now;
+    const days = Math.ceil(left / 86400);
+    label = left < 48 * 3600
+      ? `${Math.max(1, Math.ceil(left / 3600))}h left`
+      : `${days} days left`;
   }
   if (lapsed) label = o.pay_by ? 'week set aside ran out' : 'hold ran out';
   return { tone, label };
