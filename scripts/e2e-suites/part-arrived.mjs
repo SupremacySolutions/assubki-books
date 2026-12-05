@@ -162,6 +162,9 @@ export default async function () {
     'it is offered listed books off the shelf');
   t.ok(offeredSpare && offeredSpare.spare && offeredSpare.free === 1 && !offeredSpare.fromIncoming,
     `and the spare copy that came in on its own shipment (${JSON.stringify(offeredSpare)})`);
+  /* Checked while that spare copy is still free, so a refusal means "not for sale", not "sold out". */
+  const shopper = await placeOrder(comes.id, 'collection', { ...contact, name: 'Short Box Shopper' });
+  t.ok(!shopper.ref, `customers still cannot buy an arrived shipment's spare copy at checkout (${JSON.stringify(shopper).slice(0, 160)})`);
   const addedBoth = await admin(`/api/admin/orders/${mixed.ref}/add`, {
     [`add_${shelfBook.id}`]: '1', [`add_${comes.id}`]: '1',
   });
@@ -174,8 +177,6 @@ export default async function () {
     'and no line on the order says it is waiting for a delivery');
   const noMore = await admin(`/api/admin/orders/${mixed.ref}/add`, { [`add_${comes.id}`]: '1' });
   t.ok(noMore.location.includes('e=gone'), 'with the spare copies all held, another is refused');
-  const shopper = await placeOrder(comes.id, 'collection', { ...contact, name: 'Short Box Shopper' });
-  t.ok(!shopper.ref, 'customers still cannot buy an arrived shipment\'s copies at checkout');
   await admin(`/api/admin/orders/${mixed.ref}/status`, { status: 'cancelled' });
 
   /*
