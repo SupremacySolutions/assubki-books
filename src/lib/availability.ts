@@ -68,11 +68,23 @@ export interface Sellable {
  * The sellable titles among the ids given, keyed by id.
  *
  * A missing id is the answer to "may this be sold?" - deleted, not live, or on
- * a shipment that has closed to reservations. Callers treat absence as a
+ * a shipment that has closed to reservations (unless the portal named that
+ * shipment in `arrivedShipmentId`). Callers treat absence as a
  * refusal rather than checking a flag, so there is no way to read the row and
  * forget the gate that produced it.
  */
-export async function sellable(ids: number[]): Promise<Map<number, Sellable>> {
+export async function sellable(
+  ids: number[],
+  /**
+   * The portal only: also admit the copies that came in on this shipment,
+   * once it has arrived. An order placed against a delivery that has since
+   * landed is an order for books on the shelf, and the owner adding to it is
+   * adding what is physically in the warehouse - the shipment's own copies as
+   * much as the listed ones. Checkout never passes this, so customers still
+   * cannot buy an arrived shipment's spares (the owner does not list them).
+   */
+  arrivedShipmentId: number | null = null,
+): Promise<Map<number, Sellable>> {
   if (!ids.length) return new Map();
   const placeholders = ids.map(() => '?').join(',');
 
@@ -129,16 +141,22 @@ export async function sellable(ids: number[]): Promise<Map<number, Sellable>> {
                * 48-hour clock, so the half that is here is not released out
                * from under the half still coming.
                *
-               * What this must never admit is a shipment book whose shipment
-               * has arrived or been put away, and it does not - which is also
-               * what shuts new reservations off at arrival, with no second
-               * flag to keep in step.
+               * What checkout must never be admitted is a shipment book
+               * whose shipment has arrived or been put away, and it is not -
+               * which is also what shuts new reservations off at arrival,
+               * with no second flag to keep in step. The branch after this
+               * admits exactly those books, and only for the one shipment the
+               * portal names when adding to an order on it; checkout never
+               * passes arrivedShipmentId.
                */
               OR EXISTS (SELECT 1 FROM shipments s
                           WHERE s.id = b.shipment_id AND s.status = 'open')
+              OR (b.shipment_id = ?
+                  AND EXISTS (SELECT 1 FROM shipments s
+                               WHERE s.id = b.shipment_id AND s.status IN ('arrived','closed')))
             )`,
   )
-    .bind(...ids)
+    .bind(...ids, arrivedShipmentId)
     .all<Sellable>();
 
   return new Map(results.map((row) => [row.id, row]));

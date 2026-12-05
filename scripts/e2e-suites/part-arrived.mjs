@@ -1,5 +1,5 @@
 import {
-  suite, db, one, admin, html, visibleText, makeBook, placeOrder, created,
+  suite, db, one, admin, get, html, visibleText, makeBook, placeOrder, created,
 } from '../lib/e2e-helpers.mjs';
 
 export const name = 'part-arrived';
@@ -144,6 +144,40 @@ export default async function () {
   const came = await one(`SELECT shipment_id AS s, stock, reserved, reserved_incoming AS ri FROM books WHERE id = ${comes.id}`);
   t.ok(came.s === sid && came.stock === 3 && came.reserved === 2 && came.ri === 0,
     `the title that came is untouched: still on the shipment, 3 in, 2 held for its orders (${JSON.stringify(came)})`);
+
+  /*
+   * Adding books once the shipment has arrived. ASB-A2RS, 5 December 2026: the
+   * customer asked for one more title, and every order on the Pakistan
+   * shipment had lost "Add books" the day it arrived - the panel only offered
+   * claims on the delivery, and an arrived delivery has none.
+   */
+  const shelfBook = await makeBook({ title: 'E2E Short Box Shelf Extra', stock: '2' });
+  const picker = async (q) =>
+    ((await (await get(`/api/admin/orders/${mixed.ref}/addable?q=${encodeURIComponent(q)}`)).json()).results ?? []);
+  t.ok(visibleText(await html(`/admin/orders/${mixed.ref}`)).includes('spare copies from its delivery'),
+    'an order on an arrived shipment is offered "Add books" again');
+  const offeredShelf = (await picker('Shelf Extra')).find((b) => b.id === shelfBook.id);
+  const offeredSpare = (await picker('Short Box Comes')).find((b) => b.id === comes.id);
+  t.ok(offeredShelf && !offeredShelf.fromIncoming && !offeredShelf.spare,
+    'it is offered listed books off the shelf');
+  t.ok(offeredSpare && offeredSpare.spare && offeredSpare.free === 1 && !offeredSpare.fromIncoming,
+    `and the spare copy that came in on its own shipment (${JSON.stringify(offeredSpare)})`);
+  /* Checked while that spare copy is still free, so a refusal means "not for sale", not "sold out". */
+  const shopper = await placeOrder(comes.id, 'collection', { ...contact, name: 'Short Box Shopper' });
+  t.ok(!shopper.ref, `customers still cannot buy an arrived shipment's spare copy at checkout (${JSON.stringify(shopper).slice(0, 160)})`);
+  const addedBoth = await admin(`/api/admin/orders/${mixed.ref}/add`, {
+    [`add_${shelfBook.id}`]: '1', [`add_${comes.id}`]: '1',
+  });
+  t.ok(addedBoth.location.includes('added=2'), `both go on (${addedBoth.location})`);
+  const heldNow = await db(`SELECT id, reserved, reserved_incoming AS ri FROM books WHERE id IN (${shelfBook.id}, ${comes.id}) ORDER BY id`);
+  t.ok(heldNow.every((b) => b.reserved === (b.id === comes.id ? 3 : 1) && b.ri === 0),
+    `held off the shelf, not claimed against the delivery (${JSON.stringify(heldNow)})`);
+  t.ok((await one(`SELECT COUNT(*) AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                    WHERE o.ref = '${mixed.ref}' AND oi.from_incoming = 1`)).n === 0,
+    'and no line on the order says it is waiting for a delivery');
+  const noMore = await admin(`/api/admin/orders/${mixed.ref}/add`, { [`add_${comes.id}`]: '1' });
+  t.ok(noMore.location.includes('e=gone'), 'with the spare copies all held, another is refused');
+  await admin(`/api/admin/orders/${mixed.ref}/status`, { status: 'cancelled' });
 
   /*
    * Two titles missing, and one order waiting on both. Pressed title by title

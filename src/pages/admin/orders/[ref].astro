@@ -45,7 +45,7 @@ import {
   AMEND_REFUSAL,
   ADD_REFUSAL,
   NOTE_MAX,
-  shipmentTakingClaims,
+  addSource,
 } from '../../../lib/amend';
 
 // Packing slips are supplied by the Orders list task.
@@ -292,13 +292,14 @@ const addedCount = Number(Astro.url.searchParams.get('added') ?? 0);
 /*
  * Whether books may still go on, which is very nearly the same question.
  *
- * Nearly, because a reservation can only take more of its own shipment, and a
- * shipment that has landed is closed to new claims - the same rule that shuts
- * reservations off at arrival, read here rather than kept in step with a second
- * flag. One small read, and only ever on a reservation.
+ * Nearly, because a reservation takes more of its own shipment while it is
+ * still coming, and shelf copies once it has arrived (`AddSource`). One small
+ * read, and only ever on a reservation.
  */
-const openShipment = order.shipment_id ? await shipmentTakingClaims(order.shipment_id) : true;
-const addable = amendable && openShipment;
+const source = await addSource(order.shipment_id);
+const addable = amendable && source.kind !== 'none';
+/** Books added now are claims on a delivery still to come, not shelf copies. */
+const addsClaims = source.kind === 'claims';
 const told = Astro.url.searchParams.get('told') ?? '';
 /** Whether a total has been quoted yet, which is what postage hangs off. */
 const quoted = order.total_pence !== null;
@@ -502,7 +503,7 @@ const flags = orderFlags({
   problem,
   amendedCount,
   addedCount,
-  againstDelivery: order.shipment_id !== null,
+  againstDelivery: addsClaims,
   told,
   extended,
 });
@@ -571,9 +572,11 @@ const [strip, ...demotedFlags] = flags;
         </summary>
         <p class="mt-3 text-[14px] text-[var(--color-ink-soft)] leading-relaxed max-w-[38rem]">
           Search for a title and choose how many.{' '}
-          {order.shipment_id
+          {addsClaims
             ? 'This is a reservation, so it can take more of this delivery - the copies are claimed against it along with the rest.'
-            : 'The copies come off the shelf the moment you press the button, at today\'s price.'}{' '}
+            : source.kind === 'here'
+              ? 'Its delivery has arrived, so it takes copies off the shelf - listed titles, or spare copies from that delivery - the moment you press the button, at today\'s price.'
+              : 'The copies come off the shelf the moment you press the button, at today\'s price.'}{' '}
           {order.customer_name.split(' ')[0]} is sent the revised list
           {quoted ? ' and the new total' : ''}.
         </p>
@@ -604,9 +607,11 @@ const [strip, ...demotedFlags] = flags;
             data-add-search
           />
           <p class="mt-1 text-[12.5px] text-[#626a79]" id="addSearchNote">
-            {order.shipment_id
+            {addsClaims
               ? 'Only books on this delivery, and only while copies are unclaimed.'
-              : 'Only what is on the shelf now. A title with no copies free is not offered.'}
+              : source.kind === 'here'
+                ? 'What is on the shelf now, and the spare copies from its delivery. A title with no copies free is not offered.'
+                : 'Only what is on the shelf now. A title with no copies free is not offered.'}
           </p>
 
           <ul id="addResults" class="mt-2 empty:hidden divide-y divide-[var(--color-rule-faint)] border border-[var(--color-rule-faint)] rounded-[3px]"></ul>
@@ -1854,7 +1859,7 @@ const [strip, ...demotedFlags] = flags;
           each.className = 'block text-[13px] text-[#626a79]';
           each.textContent =
             `${line.price} each · ${line.free} free` +
-            (line.fromIncoming ? ' · claimed from the delivery' : '');
+            (line.fromIncoming ? ' · claimed from the delivery' : line.spare ? ' · spare from its delivery' : '');
           name.appendChild(each);
 
           const controls = document.createElement('span');
@@ -1926,7 +1931,8 @@ const [strip, ...demotedFlags] = flags;
           const detail = document.createElement('span');
           detail.className = 'block text-[12.5px] text-[#626a79]';
           detail.textContent =
-            `${book.price}${book.wasPrice ? ` (was ${book.wasPrice})` : ''} · ${book.free} free`;
+            `${book.price}${book.wasPrice ? ` (was ${book.wasPrice})` : ''} · ${book.free} free` +
+            (book.spare ? ' · spare from its delivery' : '');
           name.appendChild(detail);
 
           const pick = document.createElement('button');
