@@ -459,10 +459,20 @@ export function shell(heading: string, sub: string, inner: string, preheader: st
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="supported-color-schemes" content="light">
+  <style>
+    /* Phones: the mail app already puts a margin round the message, so the
+       outer gutter and the card's padding shrink to give the text its width
+       back. Clients that ignore this keep the inline desktop values. */
+    @media (max-width: 480px) {
+      .mail-wrap { padding: 12px 10px 20px !important; }
+      .mail-head { padding: 18px 18px 20px !important; }
+      .mail-card { padding: 22px 18px !important; }
+    }
+  </style>
   </head><body style="margin:0;background:#f5f4f0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#101828">
   <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f5f4f0;opacity:0">${escapeHtml(preheader)}${'&nbsp;&zwnj;'.repeat(40)}</div>
-  <div style="max-width:560px;margin:0 auto;padding:28px 22px">
-    <div style="background:#0e2a55;color:#ffffff;padding:20px 24px 22px;border-radius:3px 3px 0 0">
+  <div class="mail-wrap" style="max-width:560px;margin:0 auto;padding:28px 22px">
+    <div class="mail-head" style="background:#0e2a55;color:#ffffff;padding:20px 24px 22px;border-radius:3px 3px 0 0">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
         <tr>
           <td valign="middle" style="padding-right:10px">
@@ -478,10 +488,10 @@ export function shell(heading: string, sub: string, inner: string, preheader: st
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0">
         <tr><td height="1" bgcolor="#2a4a78" style="height:1px;line-height:1px;font-size:0">&nbsp;</td></tr>
       </table>
-      <h1 style="margin:16px 0 0;font-size:20px;font-weight:600;color:#ffffff">${escapeHtml(heading)}</h1>
-      <p style="margin:6px 0 0;color:#c3ccde;font-size:15px">${escapeHtml(sub)}</p>
+      <h1 style="margin:16px 0 0;font-size:20px;line-height:1.3;font-weight:600;color:#ffffff">${escapeHtml(heading)}</h1>
+      <p style="margin:6px 0 0;color:#c3ccde;font-size:15px;line-height:1.45">${escapeHtml(sub)}</p>
     </div>
-    <div style="background:#fff;border:1px solid #ddd9d1;border-top:none;padding:24px;border-radius:0 0 3px 3px">
+    <div class="mail-card" style="background:#fff;border:1px solid #ddd9d1;border-top:none;padding:24px;border-radius:0 0 3px 3px">
       ${inner}
     </div>
     <p style="margin:16px 0 0;font-size:12.5px;color:#636b7a;text-align:center">
@@ -561,7 +571,7 @@ export function textLink(href: string, label: string): string {
 }
 
 export function button(href: string, label: string): string {
-  return `<p style="margin:22px 0 0"><a href="${escapeHtml(href)}" style="background:#184485;color:#fff;padding:11px 20px;border-radius:2px;text-decoration:none;font-size:15px;display:inline-block">${escapeHtml(label)}</a></p>`;
+  return `<p style="margin:24px 0 0"><a href="${escapeHtml(href)}" style="background:#184485;color:#fff;padding:11px 20px;border-radius:2px;text-decoration:none;font-size:15px;display:inline-block">${escapeHtml(label)}</a></p>`;
 }
 
 export function itemRows(
@@ -609,7 +619,7 @@ export function itemRows(
          <td style="padding:6px 0;text-align:right;color:#4a5568">${money(subtotalPence)}</td></tr>`
       : '';
 
-  return `<table style="width:100%;border-collapse:collapse;font-size:15px">${rows}${subtotalRow}${extras}${total}</table>`;
+  return `<table role="presentation" style="width:100%;border-collapse:collapse;font-size:15px;line-height:1.45">${rows}${subtotalRow}${extras}${total}</table>`;
 }
 
 export type DeliveryEvent = 'email.bounced' | 'email.delivery_delayed' | 'email.delivered';

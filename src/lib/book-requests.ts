@@ -187,8 +187,16 @@ export async function notifyRequestGroup(key: string, bookId: number, origin: st
     const delivered = await deliver({
       to: requests[0].email,
       subject,
-      html: shell(subject, listing.title, `<p>السلام عليكم,</p><p>${title} is now in stock.</p>${button(href, 'View the book')}${contactFooter(footer)}`),
-      text: `السلام عليكم,\n\n${listing.title} is now in stock.\n${href}\n\n${contactFooterText(footer)}`,
+      html: shell(
+        subject,
+        listing.title,
+        `<p style="margin:0 0 16px;font-size:15px">السلام عليكم,</p>
+         <p style="margin:0;font-size:15px;line-height:1.6"><strong>${title}</strong> is now in stock.
+           Stock is limited and we have not held a copy for you, so order soon if you still want it.</p>
+         ${button(href, 'View the book')}
+         ${contactFooter(footer)}`,
+      ),
+      text: `السلام عليكم,\n\n${listing.title} is now in stock. Stock is limited and we have not held a copy for you, so order soon if you still want it.\n${href}${contactFooterText(footer)}`,
     }, { retriesItself: true });
     if (delivered) {
       sent++;

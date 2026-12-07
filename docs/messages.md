@@ -86,12 +86,13 @@ Then, unless they have already connected Telegram, a box offering it:
 
 Then a button — `[ View your request ]` — and last:
 
-> We hold these copies until **29 Aug 2026, 14:03**. If we have not
-> heard from you by then the hold lapses and the books return to the shelf -
-> nothing is charged and there is nothing to cancel. No payment is taken on our
-> website at any point.
+> Your copies stay set aside while we put your total together - there is
+> nothing for you to do until you hear from us. Nothing is charged, and no
+> payment is taken on our website at any point.
 
-✅ **Changed:** the date now reads the same friendly way as the rest of the site.
+✅ **Changed:** no longer warns that the hold lapses "if we have not heard from
+you" - the next move is the shop's, and holds are only flagged for the owner,
+never released on their own.
 
 ---
 
@@ -199,9 +200,9 @@ it pre-ticks the cash box — but it is their request, and you decide.
 |---|---|---|
 | **Collecting, paying cash** — and you have a collection address saved | Ready to collect - **ASB-4F7K** | Your books are set aside for you at **12 Evington Road, Leicester LE2 1HN - Saturdays 10am to 4pm**. Get in touch to arrange a time - you can pay when you collect. |
 | **Collecting, paying cash** — no address saved | Ready to collect - **ASB-4F7K** | Your books are set aside for you. Get in touch to arrange a time - you can pay when you collect. |
-| **Collecting, already paid** — address saved | Ready to collect - **ASB-4F7K** | We have received your payment. Your books are set aside for you at **12 Evington Road, Leicester LE2 1HN - Saturdays 10am to 4pm**. |
-| **Collecting, already paid** — no address | Ready to collect - **ASB-4F7K** | We have received your payment. Your books are set aside, ready whenever suits you. |
-| **Being posted** | Payment received - **ASB-4F7K** | We have received your payment. Your books are being packed. |
+| **Collecting, already paid** — address saved | Ready to collect - **ASB-4F7K** | We have received your payment of **£24.50**. Your books are set aside for you at **12 Evington Road, Leicester LE2 1HN - Saturdays 10am to 4pm**. |
+| **Collecting, already paid** — no address | Ready to collect - **ASB-4F7K** | We have received your payment of **£24.50**. Your books are set aside, ready whenever suits you. |
+| **Being posted** | Payment received - **ASB-4F7K** | We have received your payment of **£24.50**. Your books are being packed. |
 
 Every one of these opens with *السلام عليكم **Ali**,* and ends with a
 `[ View your order ]` button.
