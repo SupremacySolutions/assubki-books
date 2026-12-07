@@ -35,16 +35,32 @@ export async function sendPaymentReminder(order: ReminderCopy & {
     if (sent) return true;
   }
 
+  /* Laid out like the confirmation it follows up: the same letterhead line with
+     the amount, and the payment details in the same box, so the customer
+     recognises what they are being reminded of. The paragraphs carried no
+     styling before, so each mail app set them in its own default font. */
+  const { escapeHtml } = email;
+  const due = order.total ? ` · ${order.total}${order.cashPayment ? ' in cash' : ' to pay'}` : '';
+  const box = after
+    ? `<div style="margin:20px 0 0;padding:16px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px">
+         <p style="margin:0 0 8px;font-size:15px;font-weight:600">${order.cashPayment ? 'Paying in cash' : 'How to pay'}</p>
+         <p style="margin:0;font-size:14.5px;color:#4a5568;line-height:1.65;white-space:pre-line">${escapeHtml(after)}</p>
+       </div>`
+    : '';
   return email.deliver({
     to: order.email,
     subject,
     text: `${subject}\n\n${text}\n\n${order.link}` + email.noReplyText(order.link),
     html: email.shell(
-      subject,
-      '',
-      `<p>${email.escapeHtml(line)}</p>` +
-        (after ? `<p style="white-space:pre-line">${email.escapeHtml(after)}</p>` : '') +
+      'A reminder about your order',
+      `Reference ${order.ref}${due}`,
+      // The reference is what they type into their bank, so it never breaks at its hyphen.
+      `<p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line).split(escapeHtml(order.ref)).join(
+        `<strong style="white-space:nowrap">${escapeHtml(order.ref)}</strong>`,
+      )}</p>` +
+        box +
         email.button(order.link, 'View your order') + email.noReply(order.link),
+      line,
     ),
   }, { retriesItself: true });
 }

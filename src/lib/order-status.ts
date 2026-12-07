@@ -594,12 +594,15 @@ export function statusMessage(
     collectionAddress?: string;
     /** See statusLabel: a cash collection is not paid for until they arrive. */
     cashPayment?: boolean;
+    /** What was paid, already formatted, so "received" can say how much. */
+    amount?: string | null;
   } = {
     ref: '',
   },
 ): StatusMessage | null {
   const collecting = isCollection(fulfilment);
-  const { ref, tracking, provider, collectionAddress, cashPayment } = opts;
+  const { ref, tracking, provider, collectionAddress, cashPayment, amount } = opts;
+  const received = `We have received your payment${amount ? ` of ${amount}` : ''}.`;
 
   switch (status) {
     case 'paid':
@@ -620,12 +623,12 @@ export function statusMessage(
       return collecting
         ? {
             subject: `Ready to collect - ${ref}`,
-            line: 'We have received your payment. Your books are set aside, ready whenever suits you.',
+            line: `${received} Your books are set aside, ready whenever suits you.`,
             address: collectionAddress || undefined,
           }
         : {
             subject: `Payment received - ${ref}`,
-            line: 'We have received your payment. Your books are being packed.',
+            line: `${received} Your books are being packed.`,
           };
 
     case 'dispatched':

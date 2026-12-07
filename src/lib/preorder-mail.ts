@@ -140,7 +140,7 @@ export function preorderEmail(book: BookFacts, person: MailPerson, mail: MailCon
     mail.subject,
     `Pre-order: ${book.title}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(first)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(mail.message)}</p>
+     <p style="margin:0 0 20px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(mail.message)}</p>
      ${card}
      ${mail.link ? button(mail.link, 'See it in the shop') : ''}
      <p style="margin:20px 0 0;font-size:13.5px;color:#636b7a;line-height:1.6">${escapeHtml(note)}</p>

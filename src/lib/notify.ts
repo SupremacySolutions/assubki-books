@@ -68,9 +68,6 @@ function customerPlaced(input: PlacedInput) {
   const { order, name, origin } = input;
   const link = `${origin}/order?ref=${order.ref}&t=${order.token}`;
   const optIn = optInLink(order.ref, order.token);
-  const expires = order.expiresAt
-    ? new Date(order.expiresAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-    : null;
 
   /*
    * Three different things can have happened, and the standing wording is only
@@ -95,7 +92,7 @@ function customerPlaced(input: PlacedInput) {
   }[kind];
 
   const closing = {
-    held: `We hold these copies until ${escapeHtml(expires ?? '')}. If we have not heard from you by then the hold lapses and the books return to the shelf - nothing is charged and there is nothing to cancel. No payment is taken on our website at any point.`,
+    held: 'Your copies stay set aside while we put your total together - there is nothing for you to do until you hear from us. Nothing is charged, and no payment is taken on our website at any point.',
     reserved: 'Your reservation does not run out while you wait - it stands until the delivery arrives, however long that takes. We will write the moment it is in, and then keep your copies set aside for you for seven days. No payment is taken on our website at any point.',
     mixed: 'Your whole order goes out in one parcel once everything has arrived, so nothing is sent before then. The reservation does not run out while you wait, and we will write the moment the delivery is in, and then keep your copies set aside for seven days. No payment is taken on our website at any point.',
   }[kind];
@@ -104,8 +101,8 @@ function customerPlaced(input: PlacedInput) {
   // username, and the deep link is the only way the bot is allowed to open a
   // chat at all. Someone already reachable does not need asking again.
   const telegramBlock = optIn && !order.telegramChatId
-    ? `<div style="margin:22px 0 0;padding:16px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px">
-         <p style="margin:0 0 4px;font-size:15px;font-weight:600">Get your payment details on Telegram</p>
+    ? `<div style="margin:20px 0 0;padding:16px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px">
+         <p style="margin:0 0 4px;font-size:15px;font-weight:600;line-height:1.4">Get your payment details on Telegram</p>
          <p style="margin:0 0 12px;font-size:14px;color:#4a5568;line-height:1.55">
            Tap once to connect this order to your Telegram. We will send the total and how to pay
            straight to your chat.
@@ -118,17 +115,17 @@ function customerPlaced(input: PlacedInput) {
     'Request received',
     `Reference ${order.ref}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(name)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6">
+     <p style="margin:0 0 20px;font-size:15px;line-height:1.6">
        ${escapeHtml(opening)}
        <strong>We will reply with the total including postage and how to pay.</strong>
      </p>
      ${itemRows(order.items, order.subtotalPence)}
-     <p style="margin:18px 0 0;font-size:14px;color:#4a5568;line-height:1.6;white-space:pre-line">${
+     <p style="margin:20px 0 0;font-size:14px;color:#4a5568;line-height:1.6;white-space:pre-line">${
        input.fulfilment === 'collection'
          ? 'For collection.'
          : `To be posted to:\n${escapeHtml(input.address ?? '')}`
      }</p>
-     ${input.notes ? `<p style="margin:12px 0 0;font-size:14px;color:#4a5568">Your note: ${escapeHtml(input.notes)}</p>` : ''}
+     ${input.notes ? `<p style="margin:12px 0 0;font-size:14px;color:#4a5568;line-height:1.6">Your note: ${escapeHtml(input.notes)}</p>` : ''}
      ${telegramBlock}
      ${button(link, 'View your request')}
      <p style="margin:20px 0 0;font-size:13.5px;color:#636b7a;line-height:1.6">
@@ -346,7 +343,7 @@ function confirmedEmail(input: ConfirmedInput) {
     'Your order is confirmed',
     `Reference ${input.ref} · ${price(input.totalPence)}${cash ? '' : ' to pay'}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6">
+     <p style="margin:0 0 20px;font-size:15px;line-height:1.6">
        ${
          cash
            ? `Your books are set aside. Here is what they come to - you can pay in cash ${moment}.`
@@ -360,15 +357,15 @@ function confirmedEmail(input: ConfirmedInput) {
        totalLabel,
        input.totalPence,
      )}
-     <div style="margin:22px 0 0;padding:16px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px">
+     <div style="margin:20px 0 0;padding:16px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px">
        <p style="margin:0 0 8px;font-size:15px;font-weight:600">${heading}</p>
        <p style="margin:0;font-size:14.5px;color:#4a5568;line-height:1.65;white-space:pre-line">${escapeHtml(
          input.paymentInstructions,
        )}</p>
        <p style="margin:12px 0 0;font-size:14.5px">${
          cash
-           ? `Quote <strong>${escapeHtml(input.ref)}</strong> ${escapeHtml(moment)}.`
-           : `Please quote <strong>${escapeHtml(input.ref)}</strong> with your payment.`
+           ? `Quote <strong style="white-space:nowrap">${escapeHtml(input.ref)}</strong> ${escapeHtml(moment)}.`
+           : `Please quote <strong style="white-space:nowrap">${escapeHtml(input.ref)}</strong> with your payment.`
        }</p>
      </div>
      ${button(link, 'View your order')}
@@ -546,13 +543,13 @@ export async function notifyOrderAmended(
     'Your order has been amended',
     `Reference ${input.ref}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
+     <p style="margin:0 0 16px;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
      ${
        note
-         ? `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(note)}</p>`
+         ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(note)}</p>`
          : ''
      }
-     <p style="margin:0 0 10px;font-size:13px;color:#636b7a;text-transform:uppercase;letter-spacing:.06em">What is on your order now</p>
+     <p style="margin:20px 0 10px;font-size:13px;color:#636b7a;text-transform:uppercase;letter-spacing:.06em">What is on your order now</p>
      ${itemRows(
        input.items,
        input.subtotalPence,
@@ -562,8 +559,8 @@ export async function notifyOrderAmended(
      )}
      ${
        copy.totalLine
-         ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">${escapeHtml(copy.totalLine)}</p>`
-         : `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">We will send you the total and how to pay as usual.</p>`
+         ? `<p style="margin:20px 0 0;font-size:15px;line-height:1.6">${escapeHtml(copy.totalLine)}</p>`
+         : `<p style="margin:20px 0 0;font-size:15px;line-height:1.6">We will send you the total and how to pay as usual.</p>`
      }
      ${button(link, 'View your order')}
      ${noReply(link)}`,
@@ -692,13 +689,13 @@ export async function notifyBooksAdded(
     'Books added to your order',
     `Reference ${input.ref}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
+     <p style="margin:0 0 16px;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
      ${
        note
-         ? `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(note)}</p>`
+         ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;white-space:pre-line">${escapeHtml(note)}</p>`
          : ''
      }
-     <p style="margin:0 0 10px;font-size:13px;color:#636b7a;text-transform:uppercase;letter-spacing:.06em">What is on your order now</p>
+     <p style="margin:20px 0 10px;font-size:13px;color:#636b7a;text-transform:uppercase;letter-spacing:.06em">What is on your order now</p>
      ${itemRows(
        input.items,
        input.subtotalPence,
@@ -708,8 +705,8 @@ export async function notifyBooksAdded(
      )}
      ${
        copy.totalLine
-         ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">${escapeHtml(copy.totalLine)}</p>`
-         : `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">We will send you the total and how to pay as usual.</p>`
+         ? `<p style="margin:20px 0 0;font-size:15px;line-height:1.6">${escapeHtml(copy.totalLine)}</p>`
+         : `<p style="margin:20px 0 0;font-size:15px;line-height:1.6">We will send you the total and how to pay as usual.</p>`
      }
      ${button(link, 'View your order')}
      ${noReply(link)}`,
@@ -787,28 +784,28 @@ export async function notifyGroupStarted(input: {
     'Your group basket',
     `Reference ${input.code}`,
     `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-     <p style="margin:0 0 18px;font-size:15px;line-height:1.6">
+     <p style="margin:0 0 20px;font-size:15px;line-height:1.6">
        Your group basket is open. Send the first link to everyone adding to it; keep the second for
        yourself - it is the one that sends the order to us when the list is complete.
      </p>
      <p style="margin:0 0 6px;font-size:14px;font-weight:600">The link to share</p>
-     <p style="margin:0 0 18px;font-size:13.5px;color:#4a5568;word-break:break-all">${escapeHtml(input.shareLink)}</p>
+     <p style="margin:0 0 20px;font-size:13.5px;color:#4a5568;line-height:1.5;word-break:break-all">${escapeHtml(input.shareLink)}</p>
      <p style="margin:0 0 6px;font-size:14px;font-weight:600">Your own link - keep this one</p>
-     <p style="margin:0 0 18px;font-size:13.5px;color:#4a5568;word-break:break-all">${escapeHtml(input.organiserLink)}</p>
+     <p style="margin:0 0 20px;font-size:13.5px;color:#4a5568;line-height:1.5;word-break:break-all">${escapeHtml(input.organiserLink)}</p>
      ${button(input.organiserLink, 'Open your group basket')}
      <p style="margin:20px 0 0;font-size:13.5px;color:#636b7a;line-height:1.6">
        Nothing is held or charged while a group basket is being filled. The books are only set aside
        once you send it, and it lasts a week.
      </p>
-     ${noReply(null)}`,
+     ${contactFooter('You are getting this because you started a group basket on our website.')}`,
   );
 
   const text =
     `Your group basket ${input.code}\n\nالسلام عليكم ${input.name},\n\n` +
     `Share this link with everyone adding to it:\n${input.shareLink}\n\n` +
     `Keep this one for yourself - it sends the order when the list is complete:\n${input.organiserLink}\n\n` +
-    `Nothing is held or charged while a group basket is being filled. It lasts a week.\n` +
-    noReplyText(null);
+    `Nothing is held or charged while a group basket is being filled. It lasts a week.` +
+    contactFooterText('You are getting this because you started a group basket on our website.');
 
   return deliver({
     to: input.email,
@@ -1076,6 +1073,7 @@ async function sendStatusChange(input: {
     provider: input.provider,
     collectionAddress: input.collectionAddress,
     cashPayment: input.cashPayment,
+    amount: input.status === 'paid' && !input.cashPayment && input.totalPence ? price(input.totalPence) : null,
   });
   if (!copy) return;
 
@@ -1085,10 +1083,6 @@ async function sendStatusChange(input: {
   // says "Reference …" underneath, so the heading drops it rather than saying
   // it twice in two lines.
   const heading = copy.subject.replace(/ - [A-Z]{3}-[A-Z0-9]+$/, '');
-  const paidLine =
-    input.status === 'paid' && !input.cashPayment && input.totalPence
-      ? `We received ${price(input.totalPence)}.`
-      : null;
   const listed = (input.status === 'paid' || input.status === 'dispatched') && input.items?.length
     ? input.items
     : null;
@@ -1103,16 +1097,16 @@ async function sendStatusChange(input: {
         heading,
         `Reference ${input.ref}`,
         `<p style="margin:0 0 16px;font-size:15px">السلام عليكم ${escapeHtml(input.name)},</p>
-         <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}${paidLine ? ` ${escapeHtml(paidLine)}` : ''}</p>
+         <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(copy.line)}</p>
          ${
            copy.address
-             ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f5f4f0;border-radius:6px;font-size:15px;line-height:1.6;white-space:pre-line"><strong>Collect from</strong><br>${escapeHtml(copy.address)}</p>`
+             ? `<p style="margin:20px 0 0;padding:12px 14px;background:#f5f4f0;border:1px solid #ddd9d1;border-radius:3px;font-size:15px;line-height:1.6;white-space:pre-line"><strong>Collect from</strong><br>${escapeHtml(copy.address)}</p>`
              : ''
          }
          ${copy.after ? `<p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#636b7a">${escapeHtml(copy.after)}</p>` : ''}
          ${
            listed
-             ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0;border-top:1px solid #e6e2d9">${listed
+             ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 0;border-top:1px solid #e6e2d9">${listed
                  .map(
                    (i) =>
                      `<tr><td style="padding:8px 0;border-bottom:1px solid #e6e2d9;font-size:14px">${escapeHtml(i.title)}${i.qty > 1 ? ` <span style="color:#636b7a">× ${i.qty}</span>` : ''}</td></tr>`,
@@ -1132,7 +1126,7 @@ async function sendStatusChange(input: {
            copy.trackingLink
              ? button(copy.trackingLink, 'Track this parcel') + textLink(link, 'View your order')
              : askReview
-               ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6">How was your order? A star rating takes a few seconds and helps other students choose.</p>` +
+               ? `<p style="margin:16px 0 0;font-size:15px;line-height:1.6">How was your order? A star rating takes a few seconds and helps other students choose.</p>` +
                  button(`${link}#review`, 'Review your order') + textLink(link, 'View your order')
                : button(link, 'View your order')
          }
@@ -1140,7 +1134,7 @@ async function sendStatusChange(input: {
          ${noReply(link)}`,
       ),
       text:
-        `${copy.subject}\n\nالسلام عليكم ${input.name},\n\n${copy.line}${paidLine ? ` ${paidLine}` : ''}\n\n` +
+        `${copy.subject}\n\nالسلام عليكم ${input.name},\n\n${copy.line}\n\n` +
         (copy.address ? `Collect from:\n${copy.address}\n\n` : '') +
         (copy.after ? `${copy.after}\n\n` : '') +
         (listed ? listed.map((i) => `- ${i.title}${i.qty > 1 ? ` × ${i.qty}` : ''}`).join('\n') + '\n\n' : '') +
@@ -1165,7 +1159,7 @@ async function sendStatusChange(input: {
       ? Promise.resolve()
       : pushToOrder(input.ref, {
           title: heading,
-          body: copy.line + (paidLine ? ` ${paidLine}` : ''),
+          body: copy.line,
           url: link,
         }),
   ]);
@@ -1605,7 +1599,7 @@ export async function notifyReviewInvite(input: {
        <p style="margin:0;font-size:15px;line-height:1.6">${escapeHtml(line)}</p>` +
         button(link, 'Review your order') +
         (SITE.googleReviewUrl ? textLink(SITE.googleReviewUrl, 'Or review the shop on Google') : '') +
-        `<p style="margin:16px 0 0;font-size:13px;color:#636b7a;line-height:1.6">You can post it with your name or anonymously. We will not ask again about this order.</p>`,
+        `<p style="margin:20px 0 0;font-size:13px;color:#636b7a;line-height:1.6">You can post it with your name or anonymously. We will not ask again about this order.</p>`,
     ),
     text: `How was your order?\n\nالسلام عليكم ${input.name},\n\n${line}\n\nReview it here: ${link}\n\nWe will not ask again about this order.`,
   }, { retriesItself: true }).catch(() => false);
