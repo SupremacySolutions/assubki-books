@@ -90,15 +90,6 @@ const ENTITIES: Record<string, string> = {
 };
 
 /**
- * Flattens to a single line of plain text - for meta descriptions, Telegram
- * blurbs, the feed and the catalogue JSON.
- *
- * Plain text, entities included: the description is stored as HTML, and
- * leaving "&amp;" in here meant every consumer escaped it a second time.
- * Google's snippet for "A Translation & Commentary" read "A Translation
- * &amp; Commentary", and a curly apostrophe came out as "&#8217;".
- */
-/**
  * A description as prose: where a heading or a paragraph ends, so does the
  * sentence.
  *
@@ -118,6 +109,15 @@ export function readableText(html: string | null | undefined): string {
     .reduce((text, part) => (text ? `${text}${/[.!?:;…،؟)\]»"”'–—-]$/.test(text) ? ' ' : '. '}${part}` : part), '');
 }
 
+/**
+ * Flattens to a single line of plain text - for meta descriptions, Telegram
+ * blurbs, the feed and the catalogue JSON.
+ *
+ * Plain text, entities included: the description is stored as HTML, and
+ * leaving "&amp;" in here meant every consumer escaped it a second time.
+ * Google's snippet for "A Translation & Commentary" read "A Translation
+ * &amp; Commentary", and a curly apostrophe came out as "&#8217;".
+ */
 export function stripTags(html: string | null | undefined): string {
   return (html ?? '')
     .replace(/<[^>]+>/g, ' ')

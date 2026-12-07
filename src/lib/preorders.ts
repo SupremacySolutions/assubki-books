@@ -24,7 +24,7 @@ import {
   type ChannelText,
 } from './telegram';
 import { freeSlug, isSlug, slugify } from './slug';
-import { imageUrl, price, stripTags, truncate } from './format';
+import { imageUrl, price, readableText, truncate } from './format';
 import { IMAGE_PRESETS, isPreset, presetSuffix, presetType, type PresetName } from './image-presets';
 
 export type PreorderStatus = 'draft' | 'open' | 'closed';
@@ -527,7 +527,7 @@ export function preorderCaption(p: Preorder, origin: string): ChannelText {
   if (p.volumes && p.volumes > 1) lines.push(esc(`${p.volumes} volume set`));
   lines.push('');
 
-  const blurb = truncate(stripTags(p.description_html), 180);
+  const blurb = truncate(readableText(p.description_html), 180);
   if (blurb) lines.push(esc(blurb), '');
 
   if (p.status === 'open') {
@@ -563,7 +563,7 @@ export function plainPreorderCaption(p: Preorder, origin: string): string {
   if (p.volumes && p.volumes > 1) lines.push(`${p.volumes} volume set`);
   lines.push('');
 
-  const blurb = truncate(stripTags(p.description_html), 180);
+  const blurb = truncate(readableText(p.description_html), 180);
   if (blurb) lines.push(blurb, '');
 
   if (p.status === 'open') {

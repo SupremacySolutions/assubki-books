@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { listBooks } from '../lib/db';
 import { salePrice } from '../lib/sales';
-import { imageUrl, stripTags, truncate } from '../lib/format';
+import { imageUrl, readableText, truncate } from '../lib/format';
 
 export const prerender = false;
 
@@ -45,7 +45,7 @@ export const GET: APIRoute = async ({ site, url }) => {
     // row ID for longer slugs rather than truncating into possible collisions.
     const merchantId = b.slug.length <= 50 ? b.slug : `asb-${b.id}`;
     const pence = salePrice(b.price_pence, b.sale_percent);
-    const description = truncate(stripTags(b.description_html ?? '') || b.title, 4000);
+    const description = truncate(readableText(b.description_html) || b.title, 4000);
     const imagePath = imageUrl(b.image_key, 'detail');
     const image = imagePath ? new URL(imagePath, origin).toString() : null;
 

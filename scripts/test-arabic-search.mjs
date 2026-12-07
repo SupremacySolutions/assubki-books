@@ -113,9 +113,15 @@ test('close spellings: live misses from Sep-Dec 2026 that were on the shelf', ()
     { id: 7, words: foldWords('Sharh al Wiqayah شرح الوقاية') },
     { id: 8, words: foldWords('Tafsir Uthmani English تفسير عثماني') },
   ];
-  // One slip in a five-letter Arabic word: a typo, a swap, a wrong letter.
-  assert.deepEqual(closest('لمهات التنقيح', index), [1]);
+  // One slip in a five-letter Arabic word: a typo, a swap, a wrong letter -
+  // as long as another word matches properly. Both words slipping against the
+  // catalogue's own slip is too far; once the title reads التنقيح it is found.
+  assert.deepEqual(closest('لمهات التنقيح', index), []);
   assert.deepEqual(closest('لمعات التنقيح', index), [1]);
+  const corrected = [{ id: 1, words: foldWords('Lamaat al Tanqih لمعات التنقيح شرح مشكاة المصابيح') }];
+  assert.deepEqual(closest('لمهات التنقيح', corrected), [1]);
+  // A single Arabic word one swap away is another book: al-Kafiyah is not al-Kifayah.
+  assert.deepEqual(closest('الكافية', [{ id: 9, words: foldWords('Fath al Qadir فتح القدير الكفاية') }]), []);
   assert.deepEqual(closest('روح الماعني', index), [2]);
   assert.deepEqual(closest('التبيان الحقائق', index), [3]);
   // A volume number glued on, "with" and "volume" around the title.
@@ -133,6 +139,20 @@ test('close spellings: a four-letter Arabic word is still matched exactly', () =
   const index = [{ id: 1, words: foldWords('Usul al Shashi اصول الشاشي') }];
   assert.deepEqual(closest('اصيل', index), []);
   assert.deepEqual(closest('وصول', index), []);
+});
+
+test('close spellings: a different word is not a typo', () => {
+  // تيسير and تفسير are one letter apart and two different books.
+  const tafsir = [{ id: 1, words: foldWords('Ruh al Maani روح المعاني في تفسير القرآن') }];
+  assert.deepEqual(closest('تيسير القرآن', tafsir), []);
+  // Five-letter words ending "ul"/"us" are whole words, not glued articles.
+  const shelf = [
+    { id: 1, words: foldWords('Sirat Rasul Allah') },
+    { id: 2, words: foldWords('Fusus al Hikam') },
+  ];
+  assert.deepEqual(closest('rasool allah', shelf), [1]);
+  assert.notDeepEqual(foldWords('Fusus'), foldWords('Fusul'));
+  assert.deepEqual(foldWords('nurul'), foldWords('nur'));
 });
 
 test('the query is folded, loses its articles, and drops a lone joining letter', () => {

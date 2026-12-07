@@ -11,7 +11,7 @@ import { getBookAdmin, partCandidates } from '../../../lib/admin-db';
 import { MAX_PARTS } from '../../api/admin/books/[id]/set';
 import { allCategories, categoryCounts, publisherSpellings, setOptionsForOwner, choicesFor, editionsOf } from '../../../lib/db';
 import { CHOICE_NAMES, MAX_CHOICES, MAX_LABEL, MAX_CHOICE_NAME, choiceCount, choicePlural, setOptionLabel } from '../../../lib/choices';
-import { imageUrl, price, stripTags, truncate, htmlToPlainText } from '../../../lib/format';
+import { imageUrl, price, readableText, truncate, htmlToPlainText } from '../../../lib/format';
 import { botConfigured, plainCaption } from '../../../lib/telegram';
 import { backInStock } from '../../../lib/publish';
 import { parseOffers, type Offer } from '../../../lib/multibuy';
@@ -316,7 +316,7 @@ const generatedCaption = book
       title: book.title,
       titleAr: book.title_ar ?? book.title_ur,
       pricePence: book.price_pence,
-      blurb: truncate(stripTags(book.description_html), 180) || null,
+      blurb: truncate(readableText(book.description_html), 180) || null,
       available: book.available,
       volumes: book.volumes,
       url: `${Astro.url.origin}/book/${book.slug}`,

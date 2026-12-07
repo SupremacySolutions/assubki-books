@@ -23,6 +23,23 @@ import { sortOffers, lineCost, offerHeading, offerPrice, offerWas, offersForLine
 
 const { slug } = Astro.params;
 const book = slug ? await bookBySlug(slug) : null;
+
+/*
+ * Addresses Google kept from the shop's first weeks, when a handful of sample
+ * books stood in for the catalogue. Search Console still lists them as "not
+ * found", and the shop does carry these books now, under their own listings -
+ * so a reader who follows one of the old links lands on the real thing. Only
+ * when nothing lives at the address: a listing given one of these slugs wins.
+ * A sample book with no clear counterpart stays a 404.
+ */
+const RETIRED: Record<string, string> = {
+  'sahih-al-bukhari': '/book/sahih-al-bukhari-arabic-complete-set-4-volumes-bushra',
+  'riyad-as-salihin': '/book/riyadh-al-salihin',
+  'al-muwatta-of-imam-malik': '/book/muwatta-imam-malik',
+  // Several editions, each with a different commentary: the reader picks.
+  'mukhtasar-al-quduri': '/catalogue?q=mukhtasar+al+quduri',
+};
+if (!book && slug && Object.hasOwn(RETIRED, slug)) return Astro.redirect(RETIRED[slug], 301);
 if (!book) return Astro.rewrite('/404');
 
 /*

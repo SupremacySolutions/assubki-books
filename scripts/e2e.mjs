@@ -539,6 +539,14 @@ async function legacyUrls() {
   t.ok((await get('/shop')).headers.get('location')?.endsWith('/catalogue'), '/shop reaches the catalogue');
   t.ok((await get('/cart')).headers.get('location')?.endsWith('/basket'), '/cart reaches the basket');
   t.ok((await get('/checkout')).status === 200, '/checkout is NOT swallowed by a legacy redirect');
+
+  // The first weeks' sample books: a retired address reaches today's listing,
+  // unless a real book has the slug now.
+  const taken = await one(`SELECT 1 AS x FROM books WHERE slug = 'al-muwatta-of-imam-malik' AND deleted_at IS NULL`);
+  const retired = await get('/book/al-muwatta-of-imam-malik');
+  t.ok(taken ? retired.status === 200 : retired.status === 301 && retired.headers.get('location')?.endsWith('/book/muwatta-imam-malik'),
+    'an old sample-book address reaches the book the shop sells now');
+  t.ok((await get('/book/no-such-book-anywhere')).status === 404, 'and an unknown book is still a 404');
 }
 
 // ---------------------------------------------------------------------------
@@ -5880,7 +5888,7 @@ async function findable() {
   // Typed as `Book` alone, the price and availability below were never eligible
   // to appear in a search result: Google reads merchant listings off `Product`.
   const row = await one(
-    `SELECT slug, price_pence, (stock - reserved) AS available FROM books
+    `SELECT id, slug, price_pence, (stock - reserved) AS available FROM books
       WHERE status='live' AND id <= 226 LIMIT 1`,
   );
   const page = await html(`/book/${row.slug}`);
@@ -5888,7 +5896,13 @@ async function findable() {
 
   t.ok(Array.isArray(product['@type']) && product['@type'].includes('Product'),
     'a book is typed as a Product, not only a Book');
-  t.ok(product.sku === row.slug, 'and carries an sku');
+  t.ok(product.sku === (row.slug.length <= 50 ? row.slug : `asb-${row.id}`),
+    'and carries an sku Google accepts, the same as the feed\'s id');
+  const long = await one(`SELECT id, slug FROM books WHERE status='live' AND length(slug) > 50 LIMIT 1`);
+  if (long) {
+    const [longProduct] = ld(await html(`/book/${long.slug}`));
+    t.ok(longProduct.sku === `asb-${long.id}`, 'a slug over 50 characters gives way to the row id');
+  }
   t.ok(product.offers?.priceCurrency === 'GBP', 'the offer names its currency');
   t.ok(
     product.offers.availability.endsWith(row.available > 0 ? 'InStock' : 'OutOfStock'),
@@ -6020,7 +6034,9 @@ async function findable() {
     'and described with what is true of it until the owner writes something');
   const nested = await one(
     `SELECT c.path, c.name, p.name AS parent FROM categories c JOIN categories p ON p.id = c.parent_id
-      WHERE instr(lower(c.name), lower(p.name)) = 0 LIMIT 1`,
+      WHERE instr(lower(c.name), lower(p.name)) = 0
+        AND c.name NOT LIKE '%book%' AND c.name NOT GLOB '*[&<>"'']*' AND p.name NOT GLOB '*[&<>"'']*'
+      ORDER BY c.path LIMIT 1`,
   );
   if (nested) {
     const inner = await html(`/catalogue/${nested.path}`);
