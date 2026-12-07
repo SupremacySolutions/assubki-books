@@ -16,6 +16,8 @@
 
 import { foldArabic } from './arabic.ts';
 
+const ARABIC_WORD = /[؀-ۿ]/;
+
 /** Words that say nothing about which book: articles and joining particles. */
 const PARTICLES = new Set([
   'al', 'el', 'ul', 'il', 'ad', 'ar', 'as', 'ash', 'at', 'an', 'az', 'ud', 'ur', 'us', 'ut', 'un',
@@ -24,7 +26,19 @@ const PARTICLES = new Set([
   // lists without it: "كتاب تذكرة الرشيد" for تذكرة الرشيد. (Folded already,
   // so the Urdu "کتاب" arrives as this too.)
   'كتاب',
+  // "With" and "volume", which searches add around a title: "مشكاة المصابيح
+  // مع مظاهر الحق", "جلد 8 السمح المحمود". And the Urdu izafat written as a
+  // word of its own, "tafseer e usmani".
+  'مع', 'جلد', 'e',
 ]);
+
+/*
+ * "Sharh" - commentary, the first word of a great many titles - is written
+ * sharh, sharah, shara and sharha, and the fold below would make those
+ * "sarh", "sara" and "sarha": four letters apart is too short to forgive, so
+ * "shara wiqayah" never reached Sharh al Wiqayah. Spelled one way first.
+ */
+const SHARH = /^shar(?:a|ah|ha|hu)$/;
 
 /** "riyadus", "nurul", "hayatus" - a word with its article glued to the end. */
 const GLUED = /(.{3,})(?:ul|us|ur|ut|ud|un|ush|uz|ud|ul)$/;
@@ -84,6 +98,8 @@ export function foldWords(text: string): string[] {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    // A number typed against a word is two words: "8السمح", "vol2".
+    .replace(/(\p{N})(?=\p{L})|(\p{L})(?=\p{N})/gu, '$1$2 ')
     .split(/\s+/)
     .filter(Boolean);
   for (const raw of words) {
@@ -92,8 +108,9 @@ export function foldWords(text: string): string[] {
     if (/[؀-ۿ]/.test(raw)) {
       w = dropArticle(raw);
     } else {
+      // From five letters: "nurul" is "nur" + "ul" as surely as "riyadus" is.
       const glued = GLUED.exec(raw);
-      w = foldLatin(glued && raw.length > 5 ? glued[1] : raw);
+      w = foldLatin(SHARH.test(raw) ? 'sharh' : glued && raw.length >= 5 ? glued[1] : raw);
     }
     if (w && !PARTICLES.has(w)) out.push(w);
   }
@@ -137,6 +154,15 @@ function wordScore(q: string, t: string): number {
   // Five letters one off is a different word as often as a typo ("sawat",
   // "salat"); from six it is nearly always the same one.
   if (q.length >= 6 && within(q, t, q.length >= 9 ? 2 : 1)) return 1;
+  /*
+   * Arabic is written without its short vowels, so its words are short: a
+   * five-letter Arabic word carries what a nine-letter transliteration does,
+   * and the six-letter floor above meant an Arabic typo was never forgiven.
+   * "لمهات التنقيح" for لمعات, "روح الماعني" for المعاني, "التبيان الحقائق"
+   * for تبيين - each one slip in five letters, each a book on the shelf. Four
+   * letters stays exact: one off there is usually another word.
+   */
+  if (q.length >= 5 && t.length >= 5 && ARABIC_WORD.test(q) && within(q, t, 1)) return 1;
   return 0;
 }
 

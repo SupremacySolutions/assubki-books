@@ -6018,6 +6018,15 @@ async function findable() {
   t.ok(bare.includes('<title>Hadith - Islamic books - '), 'a shelf is titled as books, not just a word');
   t.ok(/<meta name="description" content="\d+ Hadith titles?(, \d+ in stock)?\. Islamic books posted/.test(bare),
     'and described with what is true of it until the owner writes something');
+  const nested = await one(
+    `SELECT c.path, c.name, p.name AS parent FROM categories c JOIN categories p ON p.id = c.parent_id
+      WHERE instr(lower(c.name), lower(p.name)) = 0 LIMIT 1`,
+  );
+  if (nested) {
+    const inner = await html(`/catalogue/${nested.path}`);
+    t.ok(inner.includes(`<title>${nested.name} - ${nested.parent} - Islamic books - `),
+      'a shelf inside another names its parent too ("Hanafi - Fiqh")');
+  }
 
   const blurb = 'Hadith collections and commentaries, from the Sihah Sittah to short forty-hadith primers.';
   await admin('/api/admin/shelves/update', {

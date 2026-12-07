@@ -98,6 +98,26 @@ const ENTITIES: Record<string, string> = {
  * Google's snippet for "A Translation & Commentary" read "A Translation
  * &amp; Commentary", and a curly apostrophe came out as "&#8217;".
  */
+/**
+ * A description as prose: where a heading or a paragraph ends, so does the
+ * sentence.
+ *
+ * `stripTags` turns every tag into a space, so a description written as a
+ * heading over a paragraph - "Kitāb al-Nawāzil – 19 Volumes" then "An
+ * extensive collection..." - came out as one run-on line, "19 Volumes An
+ * extensive", in the snippet under the search result and in the structured
+ * data. This keeps the break: a full stop where the block ended without one.
+ */
+export function readableText(html: string | null | undefined): string {
+  const BREAK = '\uE000';
+  const marked = (html ?? '').replace(/<\/(?:h[1-6]|p|li|div|tr|blockquote|dt|dd)>|<br\s*\/?>/gi, `$&${BREAK}`);
+  return stripTags(marked)
+    .split(BREAK)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .reduce((text, part) => (text ? `${text}${/[.!?:;…،؟)\]»"”'–—-]$/.test(text) ? ' ' : '. '}${part}` : part), '');
+}
+
 export function stripTags(html: string | null | undefined): string {
   return (html ?? '')
     .replace(/<[^>]+>/g, ' ')

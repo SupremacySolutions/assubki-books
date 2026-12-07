@@ -10,7 +10,7 @@ import Rosette from '../../components/Rosette.astro';
 import { bookBySlug, namesakes, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
 import ChoicePicker from '../../components/ChoicePicker.astro';
 import { setOptionLabel } from '../../lib/choices';
-import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY , jsonForScript } from '../../lib/format';
+import { price, availability, imageUrl, readableText, truncate, SITE, buildQuery, RETURN_POLICY , jsonForScript } from '../../lib/format';
 import { SHARE_SIZE } from '../../lib/image-presets';
 import { delivery } from '../../lib/incoming';
 import { liveSale } from '../../lib/sales';
@@ -241,7 +241,7 @@ const setRow = options.length > 1
       }),
     }
   : null;
-const plain = stripTags(book.description_html);
+const plain = readableText(book.description_html);
 
 /*
  * The book's own name, in whichever script it has one.
@@ -259,7 +259,9 @@ const plain = stripTags(book.description_html);
 // off the end entirely.
 const shareDescription = truncate(
   [
-    `${price(nowPence)} · ${pillLabel}${book.publisher ? ` · ${book.publisher}` : ''}`,
+    /* "UK delivery" for a book that can be had: "where to buy in the UK" is
+       one of the most common things people ask Google about these titles. */
+    `${price(nowPence)} · ${pillLabel}${item.available > 0 ? ' · UK delivery' : ''}${book.publisher ? ` · ${book.publisher}` : ''}`,
     /*
      * And in here, once, when the description does not already say it. This is
      * the line under the result as well as the one Telegram shows, so a reader
@@ -313,7 +315,9 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': ['Book', 'Product'],
   name: book.title,
-  sku: book.slug,
+  // Google allows 50 characters; longer slugs take the row id, exactly as the
+  // Merchant feed's g:id does (feed.xml.ts), so the page and the feed agree.
+  sku: book.slug.length <= 50 ? book.slug : `asb-${book.id}`,
   url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
   itemCondition: 'https://schema.org/NewCondition',
   brand: book.publisher ? { '@type': 'Brand', name: book.publisher } : undefined,
