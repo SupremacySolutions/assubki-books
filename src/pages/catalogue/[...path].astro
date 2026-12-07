@@ -246,8 +246,17 @@ if (inStockOnly) {
  * says all three ways).
  */
 const blurb = category?.blurb?.trim() || null;
-const shelfTitle = category
-  ? /book/i.test(category.name) ? category.name : `${category.name} - Islamic books`
+/* A shelf inside another names both - "Hanafi - Fiqh", "Tafsir - Quran" - since
+   that is how it is searched for ("hanafi fiqh books"), and the shelf's own
+   name alone leaves out the half that says what it is. */
+const parentShelf = category?.parent_id
+  ? (await allCategories()).find((c) => c.id === category.parent_id)?.name ?? null
+  : null;
+const shelfName = category && parentShelf && !category.name.toLowerCase().includes(parentShelf.toLowerCase())
+  ? `${category.name} - ${parentShelf}`
+  : category?.name;
+const shelfTitle = shelfName
+  ? /book/i.test(category!.name) ? shelfName : `${shelfName} - Islamic books`
   : null;
 const title = q ? `“${q}”` : (shelfTitle ?? heading);
 const description = category

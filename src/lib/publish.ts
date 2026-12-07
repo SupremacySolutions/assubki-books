@@ -21,7 +21,7 @@ import {
   REPOST_AFTER_SECONDS,
   type ListingPost,
 } from './telegram';
-import { imageUrl, stripTags, truncate } from './format';
+import { imageUrl, readableText, truncate } from './format';
 
 export type PublishResult =
   | 'posted'
@@ -84,7 +84,7 @@ async function buildPost(
     title: book.title,
     titleAr: book.title_ar,
     pricePence: book.price_pence,
-    blurb: truncate(stripTags(book.description_html), 180) || null,
+    blurb: truncate(readableText(book.description_html), 180) || null,
     caption: book.telegram_caption,
     available,
     volumes: book.volumes,

@@ -101,6 +101,60 @@ test('close spellings: a leading "book", and Urdu\'s open ta marbuta', () => {
   assert.deepEqual(closest('کتاب النوازل', index), [3]);
 });
 
+test('close spellings: live misses from Sep-Dec 2026 that were on the shelf', () => {
+  // Titles as the catalogue holds them, including its own slip (التنقيه).
+  const index = [
+    { id: 1, words: foldWords('Lamaat al Tanqih Sharh Mishkaat al Masabih لمعات التنقيه شرح مشكاة المصابيح') },
+    { id: 2, words: foldWords('Ruh al Maaniy fi Tafsir al Quran روح المعانی فی تفسیر القرآن العظیم') },
+    { id: 3, words: foldWords('Tabyin al Haqaaiq Sharh Kanz al Daqaaiq تبيين الحقائق شرح كنز الدقائق') },
+    { id: 4, words: foldWords('Al Samh al Mahmud Sharh Sunan Abu Dawud السمح المحمود شرح سنن أبي داود') },
+    { id: 5, words: foldWords('Mazahir Haqq Sharh Mishkaat al Masabih مظاهر حق شرح مشكاة المصابيح') },
+    { id: 6, words: foldWords('Nur al Iydah wa Najaat al Arwaah نور الإيضاح ونجاة الارواح') },
+    { id: 7, words: foldWords('Sharh al Wiqayah شرح الوقاية') },
+    { id: 8, words: foldWords('Tafsir Uthmani English تفسير عثماني') },
+  ];
+  // One slip in a five-letter Arabic word: a typo, a swap, a wrong letter -
+  // as long as another word matches properly. Both words slipping against the
+  // catalogue's own slip is too far; once the title reads التنقيح it is found.
+  assert.deepEqual(closest('لمهات التنقيح', index), []);
+  assert.deepEqual(closest('لمعات التنقيح', index), [1]);
+  const corrected = [{ id: 1, words: foldWords('Lamaat al Tanqih لمعات التنقيح شرح مشكاة المصابيح') }];
+  assert.deepEqual(closest('لمهات التنقيح', corrected), [1]);
+  // A single Arabic word one swap away is another book: al-Kafiyah is not al-Kifayah.
+  assert.deepEqual(closest('الكافية', [{ id: 9, words: foldWords('Fath al Qadir فتح القدير الكفاية') }]), []);
+  assert.deepEqual(closest('روح الماعني', index), [2]);
+  assert.deepEqual(closest('التبيان الحقائق', index), [3]);
+  // A volume number glued on, "with" and "volume" around the title.
+  assert.deepEqual(closest('جلد 8السمح المحمود علی سنن ابی داؤد', index), [4]);
+  assert.equal(closest('مشكاة المصابيح مع مظاهر الحق باللغة الإنجليزية', index)[0], 5);
+  // Transliterations: a short glued article, the spellings of "sharh", izafat.
+  assert.deepEqual(closest('nurul idah', index), [6]);
+  assert.deepEqual(closest('sharah wiqayah', index), [7]);
+  assert.deepEqual(closest('shara wiqayah', index), [7]);
+  assert.deepEqual(closest('tafseer e usmani', index), [8]);
+});
+
+test('close spellings: a four-letter Arabic word is still matched exactly', () => {
+  // One letter off in four is usually a different word, not a typo.
+  const index = [{ id: 1, words: foldWords('Usul al Shashi اصول الشاشي') }];
+  assert.deepEqual(closest('اصيل', index), []);
+  assert.deepEqual(closest('وصول', index), []);
+});
+
+test('close spellings: a different word is not a typo', () => {
+  // تيسير and تفسير are one letter apart and two different books.
+  const tafsir = [{ id: 1, words: foldWords('Ruh al Maani روح المعاني في تفسير القرآن') }];
+  assert.deepEqual(closest('تيسير القرآن', tafsir), []);
+  // Five-letter words ending "ul"/"us" are whole words, not glued articles.
+  const shelf = [
+    { id: 1, words: foldWords('Sirat Rasul Allah') },
+    { id: 2, words: foldWords('Fusus al Hikam') },
+  ];
+  assert.deepEqual(closest('rasool allah', shelf), [1]);
+  assert.notDeepEqual(foldWords('Fusus'), foldWords('Fusul'));
+  assert.deepEqual(foldWords('nurul'), foldWords('nur'));
+});
+
 test('the query is folded, loses its articles, and drops a lone joining letter', () => {
   assert.equal(ftsQuery('أصول الشاشي'), '"اصول" AND "شاشي"*');
   assert.equal(ftsQuery('كِتَابُ التَّوْحِيدِ'), '"كتاب" AND "توحيد"*');

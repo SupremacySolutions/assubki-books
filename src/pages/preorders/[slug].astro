@@ -11,7 +11,7 @@ import {
   INTEREST_WORDS,
   type InterestResult,
 } from '../../lib/preorders';
-import { imageUrl, price, stripTags, truncate } from '../../lib/format';
+import { imageUrl, price, readableText, truncate } from '../../lib/format';
 import { IMAGE_PRESETS, SHARE_SIZE } from '../../lib/image-presets';
 import { fillsTheBox } from '../../lib/cover-fit';
 
@@ -55,7 +55,7 @@ const description = truncate(
     open
       ? `Pre-order${p.price_pence !== null ? ` · expected ${price(p.price_pence)}` : ''} · register interest, nothing to pay`
       : 'Pre-orders for this book are closed',
-    stripTags(p.description_html),
+    readableText(p.description_html),
   ]
     .filter(Boolean)
     .join(' - '),

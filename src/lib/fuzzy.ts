@@ -16,6 +16,8 @@
 
 import { foldArabic } from './arabic.ts';
 
+const ARABIC_WORD = /[؀-ۿ]/;
+
 /** Words that say nothing about which book: articles and joining particles. */
 const PARTICLES = new Set([
   'al', 'el', 'ul', 'il', 'ad', 'ar', 'as', 'ash', 'at', 'an', 'az', 'ud', 'ur', 'us', 'ut', 'un',
@@ -24,10 +26,63 @@ const PARTICLES = new Set([
   // lists without it: "كتاب تذكرة الرشيد" for تذكرة الرشيد. (Folded already,
   // so the Urdu "کتاب" arrives as this too.)
   'كتاب',
+  // "With" and "volume", which searches add around a title: "مشكاة المصابيح
+  // مع مظاهر الحق", "جلد 8 السمح المحمود". And the Urdu izafat written as a
+  // word of its own, "tafseer e usmani".
+  'مع', 'جلد', 'e',
 ]);
+
+/*
+ * "Sharh" - commentary, the first word of a great many titles - is written
+ * sharh, sharah, shara and sharha, and the fold below would make those
+ * "sarh", "sara" and "sarha": four letters apart is too short to forgive, so
+ * "shara wiqayah" never reached Sharh al Wiqayah. Spelled one way first.
+ */
+const SHARH = /^shar(?:a|ah|ha|hu)$/;
 
 /** "riyadus", "nurul", "hayatus" - a word with its article glued to the end. */
 const GLUED = /(.{3,})(?:ul|us|ur|ut|ud|un|ush|uz|ud|ul)$/;
+
+/*
+ * Five-letter words are only unglued when they are known to be glued. Most
+ * five-letter words that end "ul" or "us" are whole words - rasul, nuzul,
+ * fusul, fusus, qanun - and cutting them to three letters made rasool miss
+ * Sirat Rasul Allah and made Fusus and Fusul the same title.
+ */
+const GLUED_SHORT = new Set(['nurul', 'darul', 'babul', 'ibnul', 'ummul', 'ruhul', 'ahlus', 'abdul']);
+
+/*
+ * The Arabic slips that are typing, not a different word.
+ *
+ * One letter off in five is as often another word as a typo - تفسير and تيسير
+ * are two different books - so only the slips people actually make count:
+ * two letters swapped (الماعني), a long vowel added, dropped or traded
+ * (تبيان for تبيين), or one letter for another that sounds like it to a
+ * reader who learnt the script second (لمهات for لمعات, التنقيه for التنقيح).
+ */
+const SOUND_ALIKE = ['هحعخء', 'اوي', 'تطة', 'سصث', 'دذضظز', 'قك'];
+const LONG_VOWEL = /[اوي]/;
+
+function arabicSlip(a: string, b: string): boolean {
+  const x = [...a];
+  const y = [...b];
+  if (x.length === y.length) {
+    const diff = x.flatMap((ch, i) => (ch === y[i] ? [] : [i]));
+    if (diff.length === 1) {
+      const [i] = diff;
+      return SOUND_ALIKE.some((g) => g.includes(x[i]) && g.includes(y[i]));
+    }
+    return diff.length === 2 && diff[1] === diff[0] + 1 && x[diff[0]] === y[diff[1]] && x[diff[1]] === y[diff[0]];
+  }
+  const [long, short] = x.length > y.length ? [x, y] : [y, x];
+  if (long.length !== short.length + 1) return false;
+  for (let i = 0; i < long.length; i++) {
+    if (long.slice(0, i).join('') + long.slice(i + 1).join('') === short.join('')) {
+      if (LONG_VOWEL.test(long[i])) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * One word reduced to its rough sound.
@@ -84,6 +139,8 @@ export function foldWords(text: string): string[] {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    // A number typed against a word is two words: "8السمح", "vol2".
+    .replace(/(\p{N})(?=\p{L})|(\p{L})(?=\p{N})/gu, '$1$2 ')
     .split(/\s+/)
     .filter(Boolean);
   for (const raw of words) {
@@ -93,7 +150,8 @@ export function foldWords(text: string): string[] {
       w = dropArticle(raw);
     } else {
       const glued = GLUED.exec(raw);
-      w = foldLatin(glued && raw.length > 5 ? glued[1] : raw);
+      const unglue = glued && (raw.length > 5 || GLUED_SHORT.has(raw));
+      w = foldLatin(SHARH.test(raw) ? 'sharh' : unglue ? glued[1] : raw);
     }
     if (w && !PARTICLES.has(w)) out.push(w);
   }
@@ -130,6 +188,8 @@ function within(a: string, b: string, max: number): boolean {
  * 1 a slip of the keyboard, 0 not at all. Short words must match exactly or as
  * a start - "us" one letter off is half the dictionary.
  */
+const ARABIC_SLIP = 0.9;
+
 function wordScore(q: string, t: string): number {
   if (q === t) return 3;
   if (q.length >= 2 && t.startsWith(q)) return 2;
@@ -137,6 +197,19 @@ function wordScore(q: string, t: string): number {
   // Five letters one off is a different word as often as a typo ("sawat",
   // "salat"); from six it is nearly always the same one.
   if (q.length >= 6 && within(q, t, q.length >= 9 ? 2 : 1)) return 1;
+  /*
+   * Arabic is written without its short vowels, so its words are short: a
+   * five-letter Arabic word carries what a nine-letter transliteration does,
+   * and the six-letter floor above meant an Arabic typo was never forgiven.
+   * "لمهات التنقيح" for لمعات, "روح الماعني" for المعاني, "التبيان الحقائق"
+   * for تبيين - each one slip in five letters, each a book on the shelf. Four
+   * letters stays exact: one off there is usually another word. And only the
+   * slips `arabicSlip` allows, so تيسير never finds تفسير. Scored a shade
+   * under a Latin slip: `closest` never lets it carry a match on its own,
+   * since الكافية (al-Kafiyah) and الكفاية (al-Kifayah) are a swap apart and
+   * two different books.
+   */
+  if (q.length >= 5 && t.length >= 5 && ARABIC_WORD.test(q) && arabicSlip(q, t)) return ARABIC_SLIP;
   return 0;
 }
 
@@ -163,6 +236,8 @@ export function closest(query: string, index: Folded[], limit = 48): number[] {
   for (const doc of index) {
     let hits = 0;
     let score = 0;
+    // At least one word has to match better than an Arabic slip.
+    let firm = false;
     for (const w of q) {
       let best = 0;
       for (const t of doc.words) {
@@ -173,9 +248,10 @@ export function closest(query: string, index: Folded[], limit = 48): number[] {
       if (best) {
         hits++;
         score += best;
+        if (best > ARABIC_SLIP) firm = true;
       }
     }
-    if (hits >= needed) scored.push({ id: doc.id, score: score * 10 - doc.words.length / 10 });
+    if (firm && hits >= needed) scored.push({ id: doc.id, score: score * 10 - doc.words.length / 10 });
   }
   return scored
     .sort((a, b) => b.score - a.score)

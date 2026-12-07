@@ -10,7 +10,7 @@ import Rosette from '../../components/Rosette.astro';
 import { bookBySlug, namesakes, relatedBooks, setOptions, choicesFor, choiceAddress, editionsOf } from '../../lib/db';
 import ChoicePicker from '../../components/ChoicePicker.astro';
 import { setOptionLabel } from '../../lib/choices';
-import { price, availability, imageUrl, stripTags, truncate, SITE, buildQuery, RETURN_POLICY , jsonForScript } from '../../lib/format';
+import { price, availability, imageUrl, readableText, truncate, SITE, buildQuery, RETURN_POLICY , jsonForScript } from '../../lib/format';
 import { SHARE_SIZE } from '../../lib/image-presets';
 import { delivery } from '../../lib/incoming';
 import { liveSale } from '../../lib/sales';
@@ -23,6 +23,23 @@ import { sortOffers, lineCost, offerHeading, offerPrice, offerWas, offersForLine
 
 const { slug } = Astro.params;
 const book = slug ? await bookBySlug(slug) : null;
+
+/*
+ * Addresses Google kept from the shop's first weeks, when a handful of sample
+ * books stood in for the catalogue. Search Console still lists them as "not
+ * found", and the shop does carry these books now, under their own listings -
+ * so a reader who follows one of the old links lands on the real thing. Only
+ * when nothing lives at the address: a listing given one of these slugs wins.
+ * A sample book with no clear counterpart stays a 404.
+ */
+const RETIRED: Record<string, string> = {
+  'sahih-al-bukhari': '/book/sahih-al-bukhari-arabic-complete-set-4-volumes-bushra',
+  'riyad-as-salihin': '/book/riyadh-al-salihin',
+  'al-muwatta-of-imam-malik': '/book/muwatta-imam-malik',
+  // Several editions, each with a different commentary: the reader picks.
+  'mukhtasar-al-quduri': '/catalogue?q=mukhtasar+al+quduri',
+};
+if (!book && slug && Object.hasOwn(RETIRED, slug)) return Astro.redirect(RETIRED[slug], 301);
 if (!book) return Astro.rewrite('/404');
 
 /*
@@ -241,7 +258,7 @@ const setRow = options.length > 1
       }),
     }
   : null;
-const plain = stripTags(book.description_html);
+const plain = readableText(book.description_html);
 
 /*
  * The book's own name, in whichever script it has one.
@@ -259,7 +276,9 @@ const plain = stripTags(book.description_html);
 // off the end entirely.
 const shareDescription = truncate(
   [
-    `${price(nowPence)} · ${pillLabel}${book.publisher ? ` · ${book.publisher}` : ''}`,
+    /* "UK delivery" for a book that can be had: "where to buy in the UK" is
+       one of the most common things people ask Google about these titles. */
+    `${price(nowPence)} · ${pillLabel}${item.available > 0 ? ' · UK delivery' : ''}${book.publisher ? ` · ${book.publisher}` : ''}`,
     /*
      * And in here, once, when the description does not already say it. This is
      * the line under the result as well as the one Telegram shows, so a reader
@@ -313,7 +332,9 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': ['Book', 'Product'],
   name: book.title,
-  sku: book.slug,
+  // Google allows 50 characters; longer slugs take the row id, exactly as the
+  // Merchant feed's g:id does (feed.xml.ts), so the page and the feed agree.
+  sku: book.slug.length <= 50 ? book.slug : `asb-${book.id}`,
   url: new URL(`/book/${book.slug}`, Astro.url.origin).toString(),
   itemCondition: 'https://schema.org/NewCondition',
   brand: book.publisher ? { '@type': 'Brand', name: book.publisher } : undefined,

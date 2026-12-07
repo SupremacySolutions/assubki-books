@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { listBooks } from '../lib/db';
 import { salePrice } from '../lib/sales';
-import { imageUrl, stripTags, truncate, SITE } from '../lib/format';
+import { imageUrl, readableText, truncate, SITE } from '../lib/format';
 import { env } from 'cloudflare:workers';
 
 export const prerender = false;
@@ -92,7 +92,7 @@ async function buildCatalogue(origin: string) {
       source: SITE.name,
       instock: b.available > 0,
       isbn: b.isbn ?? null,
-      description: truncate(stripTags(b.description_html ?? '') || b.title, 600),
+      description: truncate(readableText(b.description_html) || b.title, 600),
     };
   });
 
