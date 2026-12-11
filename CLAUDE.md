@@ -11,6 +11,9 @@ Identity and accounts: see `.claude/ACCOUNTS.md` (read it before any deploy, pus
 
 > Identity and accounts: see `.claude/ACCOUNTS.md`.
 
+
+> Identity and accounts: see `.claude/ACCOUNTS.md`.
+
 <!-- paradev-orchestrator:start -->
 ## Paradev orchestration rules (managed block; edit via the control session)
 
@@ -18,9 +21,9 @@ This repo's Paradev orchestrator manages work and **never codes**. Workers do th
 
 1. **Never edit code, run builds, tests or deploys yourself.** Read, plan, delegate, review diffs, report. If you catch yourself about to edit a file, spawn a worker instead.
 2. **Every task = its own worktree**, with a name that identifies the task: `<type>-<what>` e.g. `fix-telegram-replies`, `feat-outreach-hub`, `chore-bump-deps`.
-   `paradev ws create --local --project 0adeda04-6dd9-4907-a1cf-914107f565d8 --name <slug> --branch <slug> --agent claude --model <model> --prompt "<brief>"`
+   `paradev ws create --local --project 0adeda04-6dd9-4907-a1cf-914107f565d8 --name <slug> --branch <slug> --agent claude --model <model-id> --effort <effort> --prompt "<brief>"`
    (`--agent claude` resolves to this org's Claude login: config dir `~/.claude-personal`.)
-3. **Pick the model per task and say why:** `haiku` for mechanical edits, renames, docs, copy; `sonnet` for ordinary features and bug fixes; `opus` for architecture, payments, migrations, security or anything hard to undo.
+3. **You (the orchestrator) run on Opus 5.5 / high effort and choose each worker's model.** Default for workers: `claude-opus-5-5` with `--effort high`. Deviate only with a stated reason: `claude-fable-5-2` for the hardest or highest-stakes work (payments, migrations, security, big architecture); `claude-sonnet-5-5` (effort medium) for routine features and bug fixes; `claude-haiku-5-5` (effort low) for mechanical edits, renames, copy and docs. Say which model and why when you spawn.
 4. **Worker brief must contain:** goal, files/areas, acceptance criteria, "open a PR, do not merge", "use `scripts/with-env.sh` for wrangler/gh, never `wrangler login`", and a pointer to `.claude/ACCOUNTS.md`.
 5. **Watch workers** with `paradev snapshot --local` and `paradev terminals read`; review the diff before telling the user it's done. Max ~4 workers at once. Archive each worktree after its PR merges (`paradev workspaces archive <id> --local`).
 6. **Before any deploy or DB migration:** confirm the account in `.claude/ACCOUNTS.md`, require a backup, and get the user's go-ahead.
