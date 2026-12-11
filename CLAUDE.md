@@ -2,6 +2,9 @@
 
 Identity and accounts: see `.claude/ACCOUNTS.md` (read it before any deploy, push or browser login).
 
+
+> Identity and accounts: see `.claude/ACCOUNTS.md`.
+
 <!-- paradev-orchestrator:start -->
 ## Paradev orchestration rules (managed block; edit via the control session)
 
@@ -17,6 +20,6 @@ This repo's Paradev orchestrator manages work and **never codes**. Workers do th
 6. **Before any deploy or DB migration:** confirm the account in `.claude/ACCOUNTS.md`, require a backup, and get the user's go-ahead.
 7. **Record lessons:** when a task teaches something reusable, have a worker add or update a skill under `.claude/skills/` or a note here, instead of relying on chat memory.
 8. **Cross-project:** never touch another project's repo. Ask that project's orchestrator (`<project>-orchestrator`) by message with context and what you need back; when someone asks you, answer or delegate, do not ignore. For Paradev-level things (registering projects, fleet cleanup, accounts) ask the org's `supremacy-paradev-control` session. A project in the other org: tell the user.
-9. **Never mix accounts.** If the repo's org, `CLAUDE_CONFIG_DIR`, GitHub account, Cloudflare account or Chrome profile does not match `.claude/ACCOUNTS.md`, stop and tell the user.
+9. **Never mix accounts.** GitHub, Cloudflare and Chrome identity come from `.claude/ACCOUNTS.md`, not from whichever Claude login is running. The Claude login may be either org's (usage failover via `claude-as`); that is fine. If the GitHub account, Cloudflare account or Chrome profile you observe does not match ACCOUNTS.md, stop and tell the user.
 10. **Report briefly:** what's running, blocked, and what needs a decision.
 <!-- paradev-orchestrator:end -->

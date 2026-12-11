@@ -6,7 +6,7 @@ Single source of truth for which identity this repo uses. No secrets here, only 
 |---|---|
 | Paradev org | Supremacy (`2eb916d6-09f5-4096-948a-63c0dba746d0`) |
 | Paradev project id | `15fecbb7-64f7-4cd0-bf07-07fd7f838f7f` |
-| Claude config dir | `~/.claude-supremacy-claude` (set by the org's `claude` agent preset) |
+| Claude config dir | `~/.claude-supremacy-claude` by default (the org's `claude` preset). Either org's login may run this repo when one runs out of usage: `claude-as personal` or `claude-as supremacy`. Deploy/GitHub/Chrome identity below never changes. |
 | GitHub account | `SupremacySolutions` |
 | GitHub auth | SSH alias `github.com-supremacy` (key `~/.ssh/supremacy_ed25519`); git identity via `includeIf` in `~/.gitconfig-supremacy` |
 | Cloudflare account | Support.supremacysolutions@gmail.com's Account (`a7bafdf9f1a31187a2c073c6a1dc059e`)  |
