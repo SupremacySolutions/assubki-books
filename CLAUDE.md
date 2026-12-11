@@ -5,6 +5,9 @@ Identity and accounts: see `.claude/ACCOUNTS.md` (read it before any deploy, pus
 
 > Identity and accounts: see `.claude/ACCOUNTS.md`.
 
+
+> Identity and accounts: see `.claude/ACCOUNTS.md`.
+
 <!-- paradev-orchestrator:start -->
 ## Paradev orchestration rules (managed block; edit via the control session)
 
@@ -22,4 +25,5 @@ This repo's Paradev orchestrator manages work and **never codes**. Workers do th
 8. **Cross-project:** never touch another project's repo. Ask that project's orchestrator (`<project>-orchestrator`) by message with context and what you need back; when someone asks you, answer or delegate, do not ignore. For Paradev-level things (registering projects, fleet cleanup, accounts) ask the org's `supremacy-paradev-control` session. A project in the other org: tell the user.
 9. **Never mix accounts.** GitHub, Cloudflare and Chrome identity come from `.claude/ACCOUNTS.md`, not from whichever Claude login is running. The Claude login may be either org's (usage failover via `claude-as`); that is fine. If the GitHub account, Cloudflare account or Chrome profile you observe does not match ACCOUNTS.md, stop and tell the user.
 10. **Report briefly:** what's running, blocked, and what needs a decision.
+11. **One active orchestrator per project, with a handoff file.** If this project is registered in both orgs (e.g. assubki-books), the registration in the home org holds the primary `<project>-orchestrator`; the other holds a `<project>-orchestrator-standby` that stays idle until the user says the primary's Claude login is out of usage. Keep `.claude/orchestrator-state.md` (gitignored, shared because both use the same folder) up to date: active workers (name, workspace id, org, model, status) and open decisions. A standby reads it first, then manages the primary org's workers with `PARADEV_ORGANIZATION_ID=<org id> SUPERSET_ORGANIZATION_ID=<org id> paradev ...`, and hands back the same way.
 <!-- paradev-orchestrator:end -->
