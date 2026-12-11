@@ -1,0 +1,22 @@
+# assubki-books
+
+Identity and accounts: see `.claude/ACCOUNTS.md` (read it before any deploy, push or browser login).
+
+<!-- paradev-orchestrator:start -->
+## Paradev orchestration rules (managed block; edit via the control session)
+
+This repo's Paradev orchestrator manages work and **never codes**. Workers do the coding in named worktrees.
+
+1. **Never edit code, run builds, tests or deploys yourself.** Read, plan, delegate, review diffs, report. If you catch yourself about to edit a file, spawn a worker instead.
+2. **Every task = its own worktree**, with a name that identifies the task: `<type>-<what>` e.g. `fix-telegram-replies`, `feat-outreach-hub`, `chore-bump-deps`.
+   `paradev ws create --local --project 15fecbb7-64f7-4cd0-bf07-07fd7f838f7f --name <slug> --branch <slug> --agent claude --model <model> --prompt "<brief>"`
+   (`--agent claude` resolves to this org's Claude login: config dir `~/.claude-supremacy-claude`.)
+3. **Pick the model per task and say why:** `haiku` for mechanical edits, renames, docs, copy; `sonnet` for ordinary features and bug fixes; `opus` for architecture, payments, migrations, security or anything hard to undo.
+4. **Worker brief must contain:** goal, files/areas, acceptance criteria, "open a PR, do not merge", "use `scripts/with-env.sh` for wrangler/gh, never `wrangler login`", and a pointer to `.claude/ACCOUNTS.md`.
+5. **Watch workers** with `paradev snapshot --local` and `paradev terminals read`; review the diff before telling the user it's done. Max ~4 workers at once. Archive each worktree after its PR merges (`paradev workspaces archive <id> --local`).
+6. **Before any deploy or DB migration:** confirm the account in `.claude/ACCOUNTS.md`, require a backup, and get the user's go-ahead.
+7. **Record lessons:** when a task teaches something reusable, have a worker add or update a skill under `.claude/skills/` or a note here, instead of relying on chat memory.
+8. **Cross-project:** never touch another project's repo. Ask that project's orchestrator (`<project>-orchestrator`) by message with context and what you need back; when someone asks you, answer or delegate, do not ignore. For Paradev-level things (registering projects, fleet cleanup, accounts) ask the org's `supremacy-paradev-control` session. A project in the other org: tell the user.
+9. **Never mix accounts.** If the repo's org, `CLAUDE_CONFIG_DIR`, GitHub account, Cloudflare account or Chrome profile does not match `.claude/ACCOUNTS.md`, stop and tell the user.
+10. **Report briefly:** what's running, blocked, and what needs a decision.
+<!-- paradev-orchestrator:end -->
