@@ -15,7 +15,7 @@ import {
 import type { BookRow } from '../lib/db';
 import { shelfIdOf } from '../lib/home-layout';
 import { liveSale } from '../lib/sales';
-import { classmark } from '../lib/classmarks';
+import { classmark, shelfKind } from '../lib/classmarks';
 import { SITE, imageUrl, hasAddress, phoneE164, RETURN_POLICY , jsonForScript } from '../lib/format';
 import { publishedShopReviews, shopSummary, shownName } from '../lib/shop-reviews';
 import Stars from '../components/Stars.astro';
@@ -88,7 +88,9 @@ for (const section of layout) {
   }
 }
 const newest = rowBooks.get('new') ?? [];
-const top = tree.slice(0, 8);
+// Subjects only: by size alone the Pakistan/India edition shelf led the list
+// of "subjects". Editions are a click away on the catalogue.
+const top = tree.filter((cat) => shelfKind(cat.slug) === 'subject').slice(0, 8);
 /*
  * How many shelves there are in total, not how many are shown - and that means
  * counting the children too, since a subject one level down is still a shelf a
@@ -408,7 +410,7 @@ const drifting = pretty.slice(0, 14);
               <a
                 href="/catalogue"
                 class="text-[14px] text-[var(--color-navy)] hover:underline underline-offset-2 whitespace-nowrap"
-              >All {shelfCount} subjects →</a>
+              >All {shelfCount} shelves →</a>
             </div>
 
             {/* Rows on hairlines, not boxes. A boxed grid gives twenty-six shelves the

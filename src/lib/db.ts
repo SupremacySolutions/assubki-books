@@ -7,6 +7,7 @@
  */
 
 import { env } from 'cloudflare:workers';
+import { byShelfKind } from './classmarks';
 import { tidyPublisher } from './publishers';
 import { catalogueDb, catalogueVersion, forgetCatalogueVersion } from './read-cache';
 import { parseLayout, type HomeSection } from './home-layout';
@@ -598,7 +599,7 @@ export async function categoryTree(language: BookLanguage | null = null): Promis
   // Empty categories are noise in a browse sidebar.
   const prune = (list: CategoryNode[]): CategoryNode[] =>
     list.filter((n) => n.count > 0).map((n) => ({ ...n, children: prune(n.children) }));
-  return prune(roots).sort((a, b) => b.count - a.count);
+  return prune(roots).sort(byShelfKind);
 }
 
 export async function categoryByPath(path: string): Promise<Category | null> {

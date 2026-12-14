@@ -1194,6 +1194,17 @@ body:has(.shipbar:not([hidden])) { padding-bottom: 104px; }
     font-size: 15.5px;
     color: var(--color-ink);
   }
+  /* An <optgroup>'s label, as a quiet heading between the choices. */
+  .asb-sheet-group {
+    margin: 0.85rem 0.85rem 0.25rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--color-rule-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-ink-faint);
+  }
   .asb-sheet-option.is-nested {
     padding-inline-start: 1.9rem;
     font-size: 14.5px;
