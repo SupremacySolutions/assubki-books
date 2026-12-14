@@ -1,0 +1,36 @@
+/* As-Subki TikTok house style: navy night sky, Spectral display, gold numbers. */
+@font-face { font-family: Spectral; font-weight: 400; src: url(/fonts/spectral/files/spectral-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Spectral; font-weight: 600; src: url(/fonts/spectral/files/spectral-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: Spectral; font-weight: 600; src: url(/fonts/spectral/files/spectral-latin-ext-600-normal.woff2) format('woff2'); unicode-range: U+0100-024F, U+1E00-1EFF; }
+@font-face { font-family: Spectral; font-weight: 400; src: url(/fonts/spectral/files/spectral-latin-ext-400-normal.woff2) format('woff2'); unicode-range: U+0100-024F, U+1E00-1EFF; }
+@font-face { font-family: Plex; font-weight: 400; src: url(/fonts/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Plex; font-weight: 500; src: url(/fonts/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: Plex; font-weight: 600; src: url(/fonts/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: Naskh; font-weight: 400; src: url(/fonts/noto-naskh-arabic/files/noto-naskh-arabic-arabic-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Naskh; font-weight: 600; src: url(/fonts/noto-naskh-arabic/files/noto-naskh-arabic-arabic-600-normal.woff2) format('woff2'); }
+
+:root { --pale: #eef2fa; --silver: #c3ccde; --gold: #e6bd63; --navy: #184485; --deep: #0e2a55; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: #06142b; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; color: var(--pale); font-family: Plex, sans-serif; -webkit-font-smoothing: antialiased; }
+#bg { position: absolute; inset: 0; background: radial-gradient(ellipse 90% 60% at 50% 38%, #1f539e 0%, #12356a 38%, #0a1f42 70%, #050f22 100%); }
+#sky { position: absolute; inset: 0; }
+#vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 85% 70% at 50% 45%, transparent 55%, rgba(2,8,20,.55) 100%); }
+.layer { position: absolute; left: 0; right: 0; text-align: center; will-change: transform, opacity; }
+.w { display: inline-block; white-space: pre; }
+.display { font-family: Spectral, serif; font-weight: 600; letter-spacing: -.01em; }
+.ar { font-family: Naskh, serif; direction: rtl; }
+.kicker { font-family: Plex; font-weight: 600; font-size: 32px; letter-spacing: .3em; text-transform: uppercase; color: var(--silver); }
+.gold { color: var(--gold); }
+.pill { display: inline-block; padding: 16px 40px; border-radius: 999px; border: 2px solid rgba(195,204,222,.45); background: rgba(14,42,85,.6); font-weight: 500; font-size: 46px; }
+.cover { position: absolute; border-radius: 10px; box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.12) inset; background-size: cover; background-position: center; }
+
+/* A book spine: shaded like a cylinder, gold bands, volume number. */
+.spines { position: absolute; display: flex; align-items: flex-end; gap: 4px; }
+.spine { position: relative; flex: none; border-radius: 5px 5px 3px 3px; color: var(--gold); font: 600 22px Plex, sans-serif; text-align: center;
+  background: linear-gradient(90deg, rgba(0,0,0,.45) 0%, rgba(255,255,255,.18) 22%, rgba(255,255,255,.05) 45%, rgba(0,0,0,.25) 80%, rgba(0,0,0,.5) 100%), var(--c, #2a3a5a);
+  box-shadow: 0 18px 30px rgba(0,0,0,.45); }
+.spine::before, .spine::after { content: ''; position: absolute; left: 10%; right: 10%; height: 4px; background: var(--gold); opacity: .85; border-radius: 2px; }
+.spine::before { top: 9%; box-shadow: 0 10px 0 var(--gold); }
+.spine::after { bottom: 9%; box-shadow: 0 -10px 0 var(--gold); }
+.spine span { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); }

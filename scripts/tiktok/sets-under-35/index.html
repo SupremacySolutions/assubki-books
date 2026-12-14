@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>As-Subki Books: full sets for £35 or less</title>
+<link rel="stylesheet" href="/shared/kit.css">
+<style>
+  #head { top: 250px; font-size: 104px; line-height: 1.04; }
+  #card { position: absolute; left: 340px; top: 300px; width: 400px; height: 560px; transform-style: preserve-3d; }
+  #card .cover { inset: 0; }
+  .fan { width: 300px; height: 420px; }
+  #price { top: 905px; height: 230px; overflow: hidden; }
+  #price div { position: absolute; left: 0; right: 0; font-family: Spectral, serif; font-weight: 600; font-size: 220px; line-height: 230px; color: var(--gold); }
+  #per { top: 1140px; font-size: 44px; color: var(--pale); font-family: Spectral; }
+  #title { top: 1215px; font-size: 82px; line-height: 1.05; }
+  #native { top: 1310px; font-size: 58px; color: var(--gold); }
+  #by { top: 1405px; font-size: 36px; color: var(--silver); }
+  #dots { top: 1470px; }
+  #dots i { display: inline-block; width: 18px; height: 18px; border-radius: 9px; margin: 0 9px; background: rgba(195,204,222,.3); }
+  .tile { position: absolute; width: 250px; height: 350px; }
+  .badge { position: absolute; left: 50%; bottom: -34px; transform: translateX(-50%); white-space: nowrap; padding: 8px 26px; border-radius: 999px; background: #0e2a55; border: 2px solid var(--gold); color: var(--gold); font: 600 44px Spectral, serif; }
+  .q { top: 1250px; font-size: 80px; line-height: 1.08; padding: 0 70px; }
+  .q-sub { top: 1450px; font-size: 40px; color: var(--silver); }
+  .chev { display: inline-block; width: 40px; height: 40px; border-right: 6px solid var(--gold); border-bottom: 6px solid var(--gold); transform: rotate(45deg); margin-left: 18px; vertical-align: 6px; }
+  #end-logo { position: absolute; left: 390px; top: 470px; width: 300px; height: 300px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <canvas id="sky"></canvas>
+  <div id="world"></div>
+  <div id="vignette"></div>
+</div>
+<script src="/shared/kit.js"></script>
+<script src="/data.js"></script>
+<script>
+(async () => {
+  const { prog, lerp, eOut, eIn, eInOut, eBack, life, clamp, $, el, fmt, set, words, rise, sky, LOGO } = K;
+  const B = window.BOOKS;            // ordered dearest first, so the price only ever rolls down
+  const N = B.length, CAP = Math.max(...B.map((b) => b.price));
+  const world = $('world');
+  const drawSky = sky($('sky'), 23);
+
+  // ---------- timeline ----------
+  const HOOK_END = 2.3;               // fan of covers collapses into the deck
+  const PER = 2.15;                   // one set each; the flip itself takes 0.7 s (feedback: slower flips)
+  const LIST0 = HOOK_END, LIST1 = LIST0 + N * PER;
+  const GRID = [LIST1 - 0.2, LIST1 + 3.6];
+  const END = [GRID[1] - 0.2, GRID[1] + 2.9];
+  window.DURATION = +END[1].toFixed(2);
+
+  // ---------- hook ----------
+  const kick = el('div', 'layer kicker', 'Complete sets', world); kick.style.top = '170px';
+  const head = el('div', 'layer display', `Full sets for<br><span class="gold">${fmt(CAP)}</span> or less`, world); head.id = 'head';
+  const hw = words(head);
+  const fan = B.map((b) => { const c = el('div', 'cover fan', null, world); c.style.backgroundImage = `url(/${b.cover})`; return c; });
+
+  function hookAt(t) {
+    const out = eInOut(prog(t, HOOK_END - 0.5, 0.5));
+    set(kick, 1);
+    kick.textContent = t < LIST0 ? 'Complete sets' : `Full sets · ${fmt(CAP)} or less`;
+    set(head, 1 - eOut(prog(t, HOOK_END - 0.6, 0.35)), `scale(${lerp(1.05, 1, eOut(prog(t, 0, 0.6))) - 0.08 * eOut(prog(t, HOOK_END - 0.6, 0.35))})`);
+    rise(hw, t, -0.9, 0.05, 0.45);   // already readable at frame 0
+    fan.forEach((c, i) => {
+      if (t >= HOOK_END + 0.05) { c.style.display = 'none'; return; }
+      c.style.display = '';
+      const spread = eOut(prog(t, -0.3, 1.4));
+      const k = i - (N - 1) / 2;
+      const ang = k * lerp(3, 9, spread), x = k * lerp(30, 92, spread), y = Math.abs(k) * lerp(6, 24, spread);
+      // collapse: everyone slides to the deck position (the first card stays on top)
+      const cx = lerp(390 + x, 390, out), cy = lerp(720 + y, 440, out); // bottom edge meets the deck card (scale is about the bottom)
+      c.style.zIndex = N - i;
+      c.style.left = cx + 'px'; c.style.top = cy + 'px';
+      c.style.transform = `rotate(${lerp(ang, 0, out)}deg) scale(${lerp(1, 1.33, out)}) translateY(${Math.sin(t * 2 + i) * 6}px)`;
+      c.style.transformOrigin = '50% 100%';
+      c.style.opacity = i === 0 ? 1 : 1 - eIn(prog(t, HOOK_END - 0.2, 0.25));
+    });
+  }
+
+  // ---------- the deck: card flips, price rolls down ----------
+  const card = el('div', null, '<div class="cover"></div>', world); card.id = 'card';
+  const face = card.firstChild;
+  const priceBox = el('div', 'layer', '<div></div><div></div>', world); priceBox.id = 'price';
+  const [pOld, pNew] = priceBox.children;
+  const per = el('div', 'layer', '', world); per.id = 'per';
+  const title = el('div', 'layer display', '', world); title.id = 'title';
+  const native = el('div', 'layer ar', '', world); native.id = 'native';
+  const by = el('div', 'layer', '', world); by.id = 'by';
+  const dots = el('div', 'layer', B.map(() => '<i></i>').join(''), world); dots.id = 'dots';
+
+  function deckAt(t) {
+    const on = t >= LIST0 - 0.01 && t < LIST1 + 0.3;
+    [card, priceBox, per, title, native, by, dots].forEach((e) => (e.style.display = on ? '' : 'none'));
+    if (!on) return;
+    const out = eInOut(prog(t, LIST1 - 0.2, 0.5));
+    const i = Math.min(N - 1, Math.floor((t - LIST0) / PER)), a = LIST0 + i * PER, b = B[i];
+    // flip: first card is already face-up (it came from the fan); later cards flip in over 0.7 s
+    const f = i === 0 ? 1 : prog(t, a, 0.7);
+    const showPrev = f < 0.5 && i > 0; const fb = showPrev ? B[i - 1] : b;
+    const rot = i === 0 ? 0 : (f < 0.5 ? eIn(f * 2) * 90 : (1 - eOut((f - 0.5) * 2)) * -90);
+    face.style.backgroundImage = `url(/${fb.cover})`;
+    card.style.transform = `perspective(1600px) rotateY(${rot}deg) translateY(${Math.sin(t * 1.8) * 10 - out * 200}px) rotateZ(${Math.sin(t * 1.1) * 1.5}deg)`;
+    card.style.opacity = 1 - out;
+    // price and details switch at the flip's midpoint; the new price slams in (as in the top video)
+    const mid = a + 0.35, cur = i === 0 || t >= mid ? b : B[i - 1];
+    pOld.textContent = ''; pNew.textContent = fmt(cur.price);
+    const slam = i === 0 ? eBack(prog(t, a - 0.1, 0.45)) : eBack(prog(t, mid, 0.45));
+    const dip = i === 0 ? 1 : clamp(Math.abs(t - mid) / 0.18);
+    pNew.style.transform = `scale(${t < mid && i > 0 ? lerp(1, 0.6, 1 - dip) : lerp(1.45, 1, clamp(slam, 0, 1.2))})`;
+    pNew.style.opacity = i === 0 ? clamp(prog(t, a - 0.1, 0.15)) : dip;
+    priceBox.style.opacity = 1 - out;
+    per.textContent = `${cur.vols} volumes · ${fmt(Math.round((cur.price / cur.vols) * 100) / 100)} a volume`;
+    title.textContent = cur.title; native.textContent = cur.native; by.textContent = cur.tag;
+    const d = i === 0 ? eOut(prog(t, a + 0.1, 0.4)) : dip;
+    [per, title, native, by].forEach((e) => set(e, d * (1 - out), `translateY(${(1 - d) * 24}px)`));
+    [...dots.children].forEach((dt, k) => { dt.style.background = k <= i ? 'var(--gold)' : 'rgba(195,204,222,.3)'; dt.style.transform = k === i ? `scale(${lerp(1.6, 1.25, eOut(prog(t, a, 0.4)))})` : ''; });
+    set(dots, 1 - out);
+  }
+
+  // ---------- all six + the question ----------
+  const grid = el('div', 'layer', null, world); grid.style.cssText += 'top:0;height:1920px';
+  const tiles = B.map((b, i) => {
+    const c = el('div', 'cover tile', `<div class="badge">${fmt(b.price)}</div>`, grid); c.style.backgroundImage = `url(/${b.cover})`;
+    c.style.left = `${110 + (i % 3) * 300}px`; c.style.top = `${300 + Math.floor(i / 3) * 440}px`; return c;
+  });
+  const q = el('div', 'layer display q', 'Which one is going on <span class="gold">your</span> shelf?', grid); const qw = words(q);
+  const qs = el('div', 'layer q-sub', 'Tell us in the comments<span class="chev"></span>', grid);
+  function gridAt(t) {
+    const [a, b] = GRID; const on = t > a && t < b; grid.style.display = on ? '' : 'none'; if (!on) return;
+    grid.style.opacity = 1 - eIn(prog(t, b - 0.4, 0.4));
+    tiles.forEach((c, i) => {
+      const p = eBack(prog(t, a + 0.1 + i * 0.12, 0.55));
+      c.style.opacity = clamp(prog(t, a + 0.1 + i * 0.12, 0.15));
+      c.style.transform = `perspective(1200px) rotateY(${(1 - clamp(p)) * 70}deg) scale(${lerp(0.6, 1, clamp(p, 0, 1.1))}) translateY(${Math.sin(t * 2 + i) * 6}px)`;
+    });
+    const qa = a + 1.0; set(q, t > qa ? 1 : 0); rise(qw, t, qa, 0.07, 0.45);
+    const sa = qa + 0.8; const sp = eOut(prog(t, sa, 0.4));
+    set(qs, sp, `translateY(${(1 - sp) * 30 + (t > sa ? Math.sin((t - sa) * 6) * 6 : 0)}px)`);
+  }
+
+  // ---------- end card ----------
+  const en = el('div', 'layer', null, world); en.style.cssText += 'top:0;height:1920px';
+  const logo = el('div', null, LOGO, en); logo.id = 'end-logo';
+  const et = el('div', 'layer display', 'As-Subkī Books', en); et.style.cssText += 'top:820px;font-size:100px';
+  const ea = el('div', 'layer ar', 'مكتبة السبكي', en); ea.style.cssText += 'top:950px;font-size:66px;color:var(--silver)';
+  const eu = el('div', 'layer', '<span class="pill" style="background:#eef2fa;color:#0e2a55;font-weight:600">assubkibooks.co.uk</span>', en); eu.style.top = '1090px';
+  const eg = el('div', 'layer', 'Posted across the UK · collect in Leicester', en); eg.style.cssText += 'top:1220px;font-size:38px;color:var(--silver)';
+  function endAt(t) {
+    const [a] = END; const on = t >= a; en.style.display = on ? '' : 'none'; if (!on) return;
+    set(kick, 1 - eOut(prog(t, a, 0.3)));
+    const l = eOut(prog(t, a, 0.9)); logo.style.opacity = clamp(prog(t, a, 0.3));
+    logo.style.transform = `rotate(${(1 - l) * -140 + (t - a) * 6}deg) scale(${lerp(0.3, 1, eBack(prog(t, a, 0.8)))})`;
+    const e1 = eOut(prog(t, a + 0.3, 0.5)); set(et, e1, `translateY(${(1 - e1) * 40}px)`);
+    const e2 = eOut(prog(t, a + 0.45, 0.5)); set(ea, e2, `translateY(${(1 - e2) * 40}px)`);
+    const e3 = eBack(prog(t, a + 0.7, 0.5)); set(eu, clamp(e3), `scale(${Math.max(0.01, e3)})`);
+    set(eg, eOut(prog(t, a + 1.0, 0.5)));
+  }
+
+  window.seek = (t) => { drawSky(t); hookAt(t); deckAt(t); gridAt(t); endAt(t); };
+  await K.fontsReady();
+  window.seek(0);
+  window.ready = true;
+})();
+</script>
+</body>
+</html>

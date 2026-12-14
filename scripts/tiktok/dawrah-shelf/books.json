@@ -1,0 +1,8 @@
+[
+ { "slug": "irshaad-al-saari-li-sharh-sahih-al-bukhari", "vols": 20, "on": "Sahih al-Bukhari", "title": "Irshad al-Sari", "native": "إرشاد الساري" },
+ { "slug": "fath-al-mulhim-bi-sharh-sahih-muslim", "vols": 10, "on": "Sahih Muslim", "title": "Fath al-Mulhim", "native": "فتح الملهم" },
+ { "slug": "badhl-al-majhud-fi-hal-sunan-abi-dawud", "vols": 14, "on": "Sunan Abi Dawud", "title": "Badhl al-Majhud", "native": "بذل المجهود" },
+ { "slug": "maarif-al-sunan-sharh-sunan-al-tirmidhi", "vols": 6, "on": "Jami al-Tirmidhi", "title": "Maarif al-Sunan", "native": "معارف السنن" },
+ { "slug": "awjaz-al-masalik-sharh-muwatta-al-imam-malik", "vols": 18, "on": "Muwatta Imam Malik", "title": "Awjaz al-Masalik", "native": "أوجز المسالك" },
+ { "slug": "nukhab-al-afkar-fi-sharh-maaniy-al-athaar", "vols": 19, "on": "Sharh Maani al-Athar", "title": "Nukhab al-Afkar", "native": "نخب الأفكار" }
+]

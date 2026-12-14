@@ -1,0 +1,12 @@
+{
+  "name": "assubki-tiktok",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic HTML/SVG TikTok renderer (window.seek(t) -> Playwright -> ffmpeg). See .claude/skills/assubki-tiktok-video/SKILL.md",
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/noto-naskh-arabic": "^5.3.0",
+    "@fontsource/spectral": "^5.3.0",
+    "playwright-core": "1.66.0"
+  }
+}
