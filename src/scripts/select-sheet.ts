@@ -64,8 +64,20 @@ function openSheet(select: HTMLSelectElement, trigger: HTMLButtonElement) {
   list.replaceChildren();
   let current: HTMLButtonElement | null = null;
 
+  let group: HTMLOptGroupElement | null = null;
   for (const option of Array.from(select.options)) {
     if (option.disabled) continue;
+    // An <optgroup> becomes a heading above its first choice, as the native
+    // picker shows it - the catalogue lists editions under one.
+    const parent = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
+    if (parent && parent !== group) {
+      const heading = document.createElement('li');
+      heading.setAttribute('role', 'presentation');
+      heading.className = 'asb-sheet-group';
+      heading.textContent = parent.label;
+      list.appendChild(heading);
+    }
+    group = parent;
     const { nested, text, count } = readOption(option);
     const li = document.createElement('li');
     li.setAttribute('role', 'none');

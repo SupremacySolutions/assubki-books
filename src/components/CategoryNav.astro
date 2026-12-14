@@ -1,6 +1,6 @@
 ---
 import type { CategoryNode } from '../lib/db';
-import { classmark } from '../lib/classmarks';
+import { classmark, shelfKind } from '../lib/classmarks';
 
 interface Props {
   tree: CategoryNode[];
@@ -12,6 +12,9 @@ const { tree, activePath = null, query = '' } = Astro.props;
 const href = (path: string) => `/catalogue${path ? `/${path}` : ''}${query}`;
 const isActive = (path: string) => activePath === path;
 const isAncestor = (path: string) => !!activePath && activePath.startsWith(`${path}/`);
+// The tree arrives subjects first (lib/db.ts), so the editions heading goes
+// above the first edition shelf - and only when there is one to head.
+const firstEdition = tree.find((cat) => shelfKind(cat.slug) === 'edition')?.id;
 ---
 
 <nav aria-label="Shelves" class="text-[14.5px]">
@@ -35,6 +38,12 @@ const isAncestor = (path: string) => !!activePath && activePath.startsWith(`${pa
         const open = isActive(cat.path) || isAncestor(cat.path);
         const panelId = `shelf-${cat.slug}`;
         return (
+          <>
+          {cat.id === firstEdition && (
+            <li role="presentation" class="mt-3 mb-1 border-t border-[var(--color-rule-faint)] px-2 pt-3 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--color-ink-faint)]">
+              Editions
+            </li>
+          )}
           <li>
             {/* The name navigates and the chevron expands. Making the whole row
                 do both would mean guessing which the visitor intended. */}
@@ -114,6 +123,7 @@ const isAncestor = (path: string) => !!activePath && activePath.startsWith(`${pa
               </ul>
             )}
           </li>
+          </>
         );
       })
     }

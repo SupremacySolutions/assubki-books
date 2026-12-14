@@ -15,6 +15,7 @@ import { SESSION_COOKIE } from '../../lib/admin-auth';
 import { WANTED } from '../../lib/order-status';
 import { liveSale } from '../../lib/sales';
 import { shelfRedirect } from '../../lib/shelves';
+import { shelfKind } from '../../lib/classmarks';
 
 const { path } = Astro.params;
 const params = Astro.url.searchParams;
@@ -66,6 +67,10 @@ const [tree, result, anyArriving, publishers] = await Promise.all([
   // Narrowed to this shelf, like the shelf counts are to the language.
   publisherCounts(language, categoryPath),
 ]);
+// The phone's subject picker lists editions under their own heading, as the
+// sidebar does (CategoryNav).
+const subjectShelves = tree.filter((cat) => shelfKind(cat.slug) !== 'edition');
+const editionShelves = tree.filter((cat) => shelfKind(cat.slug) === 'edition');
 
 /*
  * The chosen publisher is always offered, even when the shelf or language just chosen
@@ -313,7 +318,7 @@ const description = category
           >
             <option value={`/catalogue${keep}`} selected={!categoryPath}>All titles</option>
             {
-              tree.map((cat) => (
+              subjectShelves.map((cat) => (
                 <>
                   <option value={`/catalogue/${cat.path}${keep}`} selected={categoryPath === cat.path}>
                     {cat.name} ({cat.count})
@@ -329,6 +334,22 @@ const description = category
                 </>
               ))
             }
+            {editionShelves.length > 0 && (
+              <optgroup label="Editions">
+                {editionShelves.map((cat) => (
+                  <>
+                    <option value={`/catalogue/${cat.path}${keep}`} selected={categoryPath === cat.path}>
+                      {cat.name} ({cat.count})
+                    </option>
+                    {cat.children.map((child) => (
+                      <option value={`/catalogue/${child.path}${keep}`} selected={categoryPath === child.path}>
+                        &nbsp;&nbsp;- {child.name} ({child.count})
+                      </option>
+                    ))}
+                  </>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
 
