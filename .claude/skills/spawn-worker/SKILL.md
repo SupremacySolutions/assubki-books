@@ -14,5 +14,5 @@ Project: `assubki-books` (id `0adeda04-6dd9-4907-a1cf-914107f565d8`, org `Mikail
    paradev ws create --local --project 0adeda04-6dd9-4907-a1cf-914107f565d8 --name <slug> --branch <slug> \
      --agent claude --model <model-id> --effort <effort> --prompt "<goal, files, acceptance criteria, open a PR don't merge, read .claude/ACCOUNTS.md>"
    ```
-4. Track: `paradev snapshot --local`, `paradev terminals read --local --workspace <id> --terminal <id>`.
+4. Track: `paradev snapshot`, `paradev terminals read --local --workspace <id> --terminal <id>`.
 5. Review the diff, then tell the user. As soon as the PR is merged or closed (or the task is dropped), check the worktree has nothing uncommitted or unpushed, then remove the worker: `paradev workspaces archive <ws-id> --local`. Never leave a finished worker open.
