@@ -5,7 +5,8 @@ import ListingPreview from '../../../components/admin/ListingPreview.astro';
 import { readiness } from '../../../lib/listing-ready';
 import PoundInput from '../../../components/PoundInput.astro';
 import CoverReview from '../../../components/CoverReview.astro';
-import { getBookAdmin, partCandidates } from '../../../lib/admin-db';
+import { getBookAdmin, partCandidates, setPartsPerBook } from '../../../lib/admin-db';
+import { partName, volumeRefText } from '../../../lib/set-parts';
 /* The endpoint is the authority on how many new part rows one save carries;
    importing it stops this page quietly offering two of an eight-row form. */
 import { MAX_PARTS } from '../../api/admin/books/[id]/set';
@@ -48,6 +49,13 @@ const partCount = siblings.filter((o) => o.id !== wholeId).length;
  * "which of these is the parent". They agree, and the suite checks that they do.
  */
 const parts = siblings.filter((o) => o.id !== wholeId);
+/*
+ * Books of parts: "al Arabiyyah Bayna Yadayk" is 8 volumes as 4 books of 2.
+ * Remembered on the set (migration 0076) so its From and To boxes keep showing
+ * and accepting 2:1 for book 2, part 1. `null` is the ordinary flat set.
+ */
+const partsPerBook = book?.set_id ? await setPartsPerBook(book.set_id) : null;
+const setBooks = partsPerBook ? setTotal / partsPerBook : 0;
 const wholeAvailable = siblings.find((o) => o.id === wholeId)?.available ?? 0;
 /*
  * This page is either the listing or one of its parts, and they need different
@@ -171,6 +179,10 @@ const SET_REFUSALS: Record<string, string> = {
   notthelisting:
     'The parts are managed on the listing they belong to, not on a part. Open that listing and edit them there, beside each other.',
   volumes: 'A set needs between 2 and 200 volumes.',
+  bookpart:
+    'One of those rows names a book or part the set does not have. Write book:part - 2:1 is book 2, part 1 - with the part no higher than the parts per book and the book no higher than the number of books. Book:part only works once "Parts per book" is filled in.',
+  partsperbook:
+    '"Parts per book" has to divide the volumes evenly - 8 volumes can be 4 books of 2 parts, or 2 books of 4, but not books of 3. Leave it blank if the books are not in parts.',
   badaction: 'That form did not say what it wanted to do. Reload the page and try again.',
   ischoices:
     'This listing is sold in choices, so it cannot also be split into volumes. Colours, sizes and bindings are choices; volumes are separate books that make up one work.',
@@ -1712,9 +1724,11 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                   ) : 'another listing'}
                   {book.set_from !== null && (
                     <>
-                      {' '}- {book.set_from === book.set_to
-                        ? `volume ${book.set_from}`
-                        : `volumes ${book.set_from}-${book.set_to}`} of {setTotal}
+                      {' '}- {partsPerBook
+                        ? `${partName(book.set_from, book.set_to ?? book.set_from, partsPerBook)}, of ${setBooks} books in ${partsPerBook} parts each`
+                        : book.set_from === book.set_to
+                          ? `volume ${book.set_from} of ${setTotal}`
+                          : `volumes ${book.set_from}-${book.set_to} of ${setTotal}`}
                     </>
                   )}.
                 </p>
@@ -1767,13 +1781,21 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                   )}
                   <span class="font-medium">Complete set</span>
                   <span class="text-[13px] text-[var(--color-ink-faint)] tabular-nums">
-                    Volumes 1-{setTotal}
+                    Volumes 1-{setTotal}{partsPerBook ? ` - ${setBooks} books of ${partsPerBook} parts` : ''}
                   </span>
                   <span class="tabular-nums font-semibold ml-auto">{price(book.price_pence)}</span>
                   <span class="text-[13px] text-[var(--color-ink-faint)]">
                     can sell {wholeAvailable}
                   </span>
                 </div>
+
+                {partsPerBook && (
+                  /* Said once, above the boxes it is about. */
+                  <p class="mb-2 text-[13px] text-[var(--color-ink-faint)] leading-relaxed max-w-[62ch]">
+                    First and last are written book:part - <span class="tabular-nums">2:1</span> is
+                    book 2, part 1. A plain volume number works too.
+                  </p>
+                )}
 
                 {/* One row of captions for the lot, rather than four above every
                     part. With six parts that was twenty-four labels saying the
@@ -1799,14 +1821,24 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                         form="partsForm" aria-label="What this part is called"
                         class="field !py-1.5 !text-[14px] has-[:checked]:line-through"
                       />
+                      {/* Book:part when the set has parts per book, so the box
+                          has to take a colon - a number box would drop it. */}
                       <input
-                        type="number" min="1" max={setTotal} name={`edit_${o.id}_from`}
-                        value={o.set_from ?? ''} form="partsForm" aria-label="First volume"
+                        {...(partsPerBook
+                          ? { type: 'text', inputmode: 'decimal', maxlength: '7', autocomplete: 'off' }
+                          : { type: 'number', min: '1', max: String(setTotal) })}
+                        name={`edit_${o.id}_from`}
+                        value={o.set_from === null ? '' : volumeRefText(o.set_from, partsPerBook)}
+                        form="partsForm" aria-label={partsPerBook ? 'First, as book:part' : 'First volume'}
                         class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center"
                       />
                       <input
-                        type="number" min="1" max={setTotal} name={`edit_${o.id}_to`}
-                        value={o.set_to ?? ''} form="partsForm" aria-label="Last volume"
+                        {...(partsPerBook
+                          ? { type: 'text', inputmode: 'decimal', maxlength: '7', autocomplete: 'off' }
+                          : { type: 'number', min: '1', max: String(setTotal) })}
+                        name={`edit_${o.id}_to`}
+                        value={o.set_to === null ? '' : volumeRefText(o.set_to, partsPerBook)}
+                        form="partsForm" aria-label={partsPerBook ? 'Last, as book:part' : 'Last volume'}
                         class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center"
                       />
                       <input
@@ -1919,13 +1951,21 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                           class="field !py-1.5 !text-[14px]"
                         />
                         <input
-                          type="number" min="1" max={setTotal} name={`part_${i}_from`} form="partsForm"
-                          placeholder="1" aria-label="First volume"
+                          {...(partsPerBook
+                            ? { type: 'text', inputmode: 'decimal', maxlength: '7', autocomplete: 'off' }
+                            : { type: 'number', min: '1', max: String(setTotal) })}
+                          name={`part_${i}_from`} form="partsForm"
+                          placeholder={partsPerBook ? '1:1' : '1'}
+                          aria-label={partsPerBook ? 'First, as book:part' : 'First volume'}
                           class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center"
                         />
                         <input
-                          type="number" min="1" max={setTotal} name={`part_${i}_to`} form="partsForm"
-                          placeholder={String(setTotal)} aria-label="Last volume"
+                          {...(partsPerBook
+                            ? { type: 'text', inputmode: 'decimal', maxlength: '7', autocomplete: 'off' }
+                            : { type: 'number', min: '1', max: String(setTotal) })}
+                          name={`part_${i}_to`} form="partsForm"
+                          placeholder={volumeRefText(setTotal, partsPerBook)}
+                          aria-label={partsPerBook ? 'Last, as book:part' : 'Last volume'}
                           class="field !py-1.5 !text-[14px] !px-1.5 tabular-nums text-center"
                         />
                         <input
@@ -2120,9 +2160,9 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                       </div>
                     </div>
 
-                    <div class="grid sm:grid-cols-2 gap-4 sm:pl-[38px]">
+                    <div class="grid sm:grid-cols-3 gap-4 sm:pl-[38px]">
                       <div>
-                        <label for="partsVolumes" class="block text-[13.5px] font-medium mb-1.5">
+                        <label for="partsVolumes" class="block sm:min-h-[2.6rem] sm:flex sm:items-end text-[13.5px] font-medium mb-1.5">
                           Volumes in one complete set
                         </label>
                         <div class="flex items-center h-11 rounded-[var(--radius-field)] border border-[var(--color-rule)] bg-white focus-within:border-[var(--color-navy)]">
@@ -2143,8 +2183,29 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                           and on.
                         </p>
                       </div>
+                      {/*
+                        * Books that each come in parts: 8 volumes as 4 books of
+                        * 2. Optional, and blank is the flat set this always
+                        * built. Filled in, the From and To boxes below take
+                        * book:part (2:1) as well as a volume number; it is
+                        * stored as plain volumes either way.
+                        */}
                       <div>
-                        <label for="partsSets" class="block text-[13.5px] font-medium mb-1.5">
+                        <label for="partsPerBook" class="block sm:min-h-[2.6rem] sm:flex sm:items-end text-[13.5px] font-medium mb-1.5">
+                          Parts per book<span class="ml-1 font-normal text-[var(--color-ink-faint)]">(optional)</span>
+                        </label>
+                        <div class="flex items-center h-11 rounded-[var(--radius-field)] border border-[var(--color-rule)] bg-white focus-within:border-[var(--color-navy)]">
+                          <input id="partsPerBook" type="number" name="parts_per_book" min="1" max="100"
+                            placeholder="Blank" form="partsForm"
+                            class="w-full min-w-0 h-full bg-transparent border-0 outline-none px-3 text-[15px] font-semibold tabular-nums" />
+                        </div>
+                        <p data-ppb-hint class="mt-1.5 text-[12.5px] leading-relaxed text-[var(--color-ink-faint)]">
+                          Only if each book comes in parts. 8 volumes as 4 books of 2 parts: put 2,
+                          then write a part as book:part - 2:1 is book 2, part 1.
+                        </p>
+                      </div>
+                      <div>
+                        <label for="partsSets" class="block sm:min-h-[2.6rem] sm:flex sm:items-end text-[13.5px] font-medium mb-1.5">
                           Complete sets you have
                         </label>
                         <div class="flex items-center h-11 rounded-[var(--radius-field)] border border-[var(--color-rule)] bg-white focus-within:border-[var(--color-navy)]">
@@ -2195,6 +2256,15 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                         class="h-11 px-4 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white text-[13.5px] font-medium text-[var(--color-navy)] hover:border-[var(--color-navy)]">
                         Each volume on its own
                       </button>
+                      {/* Only with parts per book: 1:1, 1:2, 2:1 ... one row each. */}
+                      <button type="button" data-preset="parts" hidden
+                        class="h-11 px-4 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white text-[13.5px] font-medium text-[var(--color-navy)] hover:border-[var(--color-navy)]">
+                        Each part on its own
+                      </button>
+                      <button type="button" data-preset="books" hidden
+                        class="h-11 px-4 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-white text-[13.5px] font-medium text-[var(--color-navy)] hover:border-[var(--color-navy)]">
+                        Each book on its own
+                      </button>
                     </div>
 
                     <div class="sm:pl-[38px] space-y-3">
@@ -2215,16 +2285,20 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                             </button>
                           </div>
                           <div class="grid grid-cols-2 sm:grid-cols-[6rem_6rem_minmax(0,1fr)_8rem] gap-2.5">
+                            {/* Text, not number: with parts per book these take
+                                book:part, and a number box throws the colon away -
+                                which is how 2:1 came to be read as 2. The server
+                                parses both forms, so this works without scripting. */}
                             <label class="block">
-                              <span class="block text-[12.5px] text-[var(--color-ink-soft)] mb-1">From volume</span>
-                              <input type="number" name={`part_${i}_from`} min="1" max="200"
-                                placeholder="1" form="partsForm"
+                              <span data-ref-label="from" class="block text-[12.5px] text-[var(--color-ink-soft)] mb-1">From volume</span>
+                              <input type="text" inputmode="decimal" autocomplete="off" maxlength="7"
+                                name={`part_${i}_from`} placeholder="1" form="partsForm"
                                 class="field h-11 !py-0 !text-[15px] tabular-nums" />
                             </label>
                             <label class="block">
-                              <span class="block text-[12.5px] text-[var(--color-ink-soft)] mb-1">To volume</span>
-                              <input type="number" name={`part_${i}_to`} min="1" max="200"
-                                placeholder="2" form="partsForm"
+                              <span data-ref-label="to" class="block text-[12.5px] text-[var(--color-ink-soft)] mb-1">To volume</span>
+                              <input type="text" inputmode="decimal" autocomplete="off" maxlength="7"
+                                name={`part_${i}_to`} placeholder="2" form="partsForm"
                                 class="field h-11 !py-0 !text-[15px] tabular-nums" />
                             </label>
                             <label class="block col-span-2 sm:col-span-1">
@@ -2275,7 +2349,8 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
                       </p>
                       <p data-parts-static class="text-[12.5px] text-[var(--color-ink-faint)] leading-relaxed">
                         Leave a part empty if you need fewer - empty ones are skipped. Every part has
-                        to sit inside the set: with six volumes, none can go up to 7.
+                        to sit inside the set: with six volumes, none can go up to 7. With parts per
+                        book filled in, write a part as book:part - 2:1 is book 2, part 1.
                       </p>
                     </div>
                   </div>
@@ -2565,6 +2640,7 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
           const INFO = '<svg class="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.01"/></svg>';
 
           const volumesEl = builder.querySelector('[name="volumes"][form="partsForm"]');
+          const ppbEl = builder.querySelector('[name="parts_per_book"][form="partsForm"]');
           const setsEl = builder.querySelector('[name="sets"][form="partsForm"]');
           const cards = [...builder.querySelectorAll('[data-part]')];
           const addBtn = builder.querySelector('[data-part-add]');
@@ -2575,7 +2651,57 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
 
           const input = (card, k) => card.querySelector('[name$="_' + k + '"]');
           const money = (pence) => '£' + (pence / 100).toFixed(2);
-          const span = (from, to) => (from === to ? 'Volume ' + from : 'Volumes ' + from + '-' + to);
+
+          /* volume-ref:start
+             A copy of parseVolumeRef, bookPartOf and partName from
+             src/lib/set-parts.ts, which the endpoint uses - this script cannot
+             import it. scripts/portal-tests/set-parts.mjs runs this copy and
+             that one through the same cases, so they cannot drift apart. */
+          const BOOK_PART = /^(\d+)\s*[:./]\s*(\d+)$/;
+          function parseVolumeRef(raw, volumes, partsPerBook) {
+            const text = String(raw ?? '').trim();
+            const pair = text.match(BOOK_PART);
+            if (pair) {
+              if (!partsPerBook) return { ok: false, why: 'bookpart' };
+              const book = Number(pair[1]);
+              const part = Number(pair[2]);
+              const books = Math.floor(volumes / partsPerBook);
+              if (!(book >= 1 && book <= books && part >= 1 && part <= partsPerBook)) {
+                return { ok: false, why: 'bookpart' };
+              }
+              return { ok: true, volume: (book - 1) * partsPerBook + part };
+            }
+            if (!/^\d+$/.test(text)) return { ok: false, why: 'range' };
+            const volume = Number(text);
+            if (!(volume >= 1 && volume <= volumes)) return { ok: false, why: 'range' };
+            return { ok: true, volume };
+          }
+          function bookPartOf(volume, partsPerBook) {
+            return { book: Math.ceil(volume / partsPerBook), part: ((volume - 1) % partsPerBook) + 1 };
+          }
+          function volumeRefText(volume, partsPerBook) {
+            if (!partsPerBook) return String(volume);
+            const { book, part } = bookPartOf(volume, partsPerBook);
+            return book + ':' + part;
+          }
+          function partName(from, to, partsPerBook) {
+            if (!partsPerBook) return from === to ? 'Volume ' + from : 'Volumes ' + from + '-' + to;
+            const a = bookPartOf(from, partsPerBook);
+            const b = bookPartOf(to, partsPerBook);
+            const label = (v) => 'Book ' + v.book + ' Part ' + v.part;
+            if (from === to) return label(a);
+            if (a.part === 1 && b.part === partsPerBook) {
+              return a.book === b.book ? 'Book ' + a.book : 'Books ' + a.book + '-' + b.book;
+            }
+            return label(a) + ' - ' + label(b);
+          }
+          /* volume-ref:end */
+
+          /* Where the volumes of a part are written as book:part, the range
+             reads the same way: 1:1-2:2. */
+          const refSpan = (from, to, ppb) => from === to
+            ? volumeRefText(from, ppb)
+            : volumeRefText(from, ppb) + '-' + volumeRefText(to, ppb);
           const runs = (list) => {
             const out = [];
             for (const n of list) {
@@ -2596,32 +2722,75 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             const n = Number.parseInt(volumesEl.value, 10);
             return n >= 2 && n <= 200 ? n : 0;
           }
+          /* Parts per book: null for a flat set (blank or 1), the number when
+             it divides the volumes, 0 when it is filled in and cannot. Same
+             rule as parsePartsPerBook on the server. */
+          function perBook(vols) {
+            const text = ppbEl.value.trim();
+            if (!text) return null;
+            if (!/^\d+$/.test(text)) return 0;
+            const n = Number(text);
+            if (n <= 1 || !vols) return null;
+            return n <= vols && vols % n === 0 ? n : 0;
+          }
           function sets() {
             return Math.max(0, Math.min(999, Number.parseInt(setsEl.value, 10) || 0));
           }
-          function range(card) {
-            const from = Number.parseInt(input(card, 'from').value, 10);
-            const to = Number.parseInt(input(card, 'to').value, 10);
-            return from >= 1 && to >= from ? { from, to } : null;
+          function range(card, vols, ppb) {
+            const a = parseVolumeRef(input(card, 'from').value, vols || 200, ppb);
+            const b = parseVolumeRef(input(card, 'to').value, vols || 200, ppb);
+            return a.ok && b.ok && b.volume >= a.volume ? { from: a.volume, to: b.volume } : null;
+          }
+
+          /* Why one From or To box is wrong, in the owner's words. */
+          function refError(text, why, vols, ppb) {
+            if (why === 'bookpart' && !ppb) {
+              return '“' + text + '” reads as book:part. Put how many parts each book has in “Parts per book” above first, or write a volume number.';
+            }
+            if (why === 'bookpart') {
+              const books = vols / ppb;
+              return 'There is no ' + text + ': this set is ' + books + ' books of ' + ppb +
+                ' parts, so the book goes up to ' + books + ' and the part up to ' + ppb + '.';
+            }
+            if (/^\d+$/.test(text)) {
+              const n = Number(text);
+              if (n < 1) return 'A part starts at volume 1 or later.';
+              return ppb
+                ? 'This set has ' + vols + ' volumes, so there is no volume ' + n + '. Write book:part, like 2:1, or a volume up to ' + vols + '.'
+                : 'This set has ' + vols + ' volumes, so a part cannot go up to volume ' + n + '.';
+            }
+            return ppb ? 'Write book:part, like 2:1, or a volume number.' : 'Write a volume number, like 3.';
           }
 
           /* What one part says, or what is wrong with it. `quiet` is only
              "not filled in yet": shown once the owner moves on from that part
              or presses the button, never while they are halfway through it. */
-          function read(card, vols) {
+          function read(card, vols, ppb) {
             const v = {};
             for (const k of KEYS) v[k] = input(card, k).value.trim();
             if (!KEYS.some((k) => v[k])) return { blank: true, bad: [] };
-            const from = Number.parseInt(v.from, 10);
-            const to = Number.parseInt(v.to, 10);
-            if (v.from && v.to) {
-              if (!(from >= 1)) return { error: 'A part starts at volume 1 or later.', bad: ['from'] };
-              if (!(to >= from)) {
-                return { error: '“To volume” is lower than “From volume”. Put the lower number first.', bad: ['from', 'to'] };
+            /*
+             * Each box on its own, as the server reads it. These were read with
+             * parseInt, which turned "2:1" into 2 - so 2:1 in From and To came
+             * out as "from 2 to 1" and was refused, and 1:2 quietly meant 1.
+             */
+            const at = {};
+            for (const k of ['from', 'to']) {
+              if (!v[k]) continue;
+              /* Halfway through typing 2:1 is not a mistake yet. */
+              if (/[:./]\s*$/.test(v[k])) {
+                return { error: 'Finish the book:part - 2:1 is book 2, part 1.', bad: [k], quiet: true };
               }
-              if (vols && to > vols) {
-                return { error: 'This set has ' + vols + ' volumes, so a part cannot go up to volume ' + to + '.', bad: ['to'] };
-              }
+              const r = parseVolumeRef(v[k], vols || 200, ppb);
+              if (!r.ok) return { error: refError(v[k], r.why, vols, ppb), bad: [k] };
+              at[k] = r.volume;
+            }
+            const from = at.from;
+            const to = at.to;
+            if (from && to && to < from) {
+              return ppb
+                ? { error: '“To” comes before “From”. Put the earlier book:part first.', bad: ['from', 'to'] }
+                : { error: '“To volume” is lower than “From volume”. Put the lower number first.', bad: ['from', 'to'] };
             }
             const missing = KEYS.filter((k) => !v[k]);
             if (missing.length) {
@@ -2672,38 +2841,82 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
              can be built as they stand. */
           function paint() {
             const vols = total();
+            const perBookRaw = perBook(vols);
+            /* A parts per book that cannot be is reported once, below, and the
+               rows are read as a flat set meanwhile. */
+            const ppb = perBookRaw || null;
+            const ppbBad = perBookRaw === 0;
             const have = sets();
             const shown = cards.filter((c) => !c.hidden);
 
-            // 1. The set, drawn as numbered spines.
+            // 1. The set, drawn as numbered spines - grouped by book when the
+            //    books come in parts, so 2:1 can be seen to be the third.
             builder.querySelector('[data-set-picture]').hidden = !vols;
-            builder.querySelector('[data-set-caption]').textContent = vols
-              ? 'One complete set: ' + vols + ' volumes' + (vols > DRAWN ? ' (the first ' + DRAWN + ' drawn)' : '')
-              : '';
-            spines(builder.querySelector('[data-set-spines]'), Math.min(vols, DRAWN), (node, n) => {
-              node.className = BIG;
-              node.textContent = String(n);
-            });
+            const drawnBooks = ppb ? Math.max(1, Math.floor(DRAWN / ppb)) : 0;
+            builder.querySelector('[data-set-caption]').textContent = !vols
+              ? ''
+              : ppb
+                ? 'One complete set: ' + vols + ' volumes - ' + (vols / ppb) + ' books of ' + ppb + ' parts' +
+                  (vols / ppb > drawnBooks ? ' (the first ' + drawnBooks + ' books drawn)' : '')
+                : 'One complete set: ' + vols + ' volumes' + (vols > DRAWN ? ' (the first ' + DRAWN + ' drawn)' : '');
+            const setSpines = builder.querySelector('[data-set-spines]');
+            if (ppb) {
+              setSpines.className = 'flex flex-wrap items-start gap-3';
+              const groups = [];
+              for (let b = 1; b <= Math.min(vols / ppb, drawnBooks); b++) {
+                const group = el('span', 'flex flex-col items-center gap-1');
+                const row = el('span', 'flex gap-0.5');
+                for (let p = 1; p <= ppb; p++) row.append(el('span', BIG, b + ':' + p));
+                group.append(row, el('span', 'text-[11.5px] text-[var(--color-ink-faint)]', 'Book ' + b));
+                groups.push(group);
+              }
+              setSpines.replaceChildren(...groups);
+            } else {
+              setSpines.className = 'flex flex-wrap items-center gap-1';
+              spines(setSpines, Math.min(vols, DRAWN), (node, n) => {
+                node.className = BIG;
+                node.textContent = String(n);
+              });
+            }
             const volsBad = !vols && (tried || volumesEl.value.trim() !== '');
             volumesEl.parentElement.classList.toggle(ERR, volsBad);
             volumesEl.setAttribute('aria-invalid', String(volsBad));
+            ppbEl.parentElement.classList.toggle(ERR, ppbBad);
+            ppbEl.setAttribute('aria-invalid', String(ppbBad));
+
+            // The From and To boxes say which way they are read.
+            for (const label of builder.querySelectorAll('[data-ref-label]')) {
+              const from = label.dataset.refLabel === 'from';
+              label.textContent = ppb ? (from ? 'From (book:part)' : 'To (book:part)') : (from ? 'From volume' : 'To volume');
+            }
+            for (const card of cards) {
+              input(card, 'from').placeholder = ppb ? '1:1' : '1';
+              input(card, 'to').placeholder = ppb ? '1:' + ppb : '2';
+            }
 
             // 2. Each part: what it covers, and what is wrong with it.
             let firstShown = null;
-            let blocked = !vols;
+            let blocked = !vols || ppbBad;
             const valid = [];
             for (const card of cards) {
-              const r = read(card, vols);
-              const span_ = range(card);
+              const r = read(card, vols, ppb);
+              const span_ = range(card, vols, ppb);
               const fits = span_ && (!vols || span_.to <= vols);
               const summary = card.querySelector('[data-part-summary]');
-              summary.textContent = fits ? span(span_.from, span_.to) + (vols ? ' of ' + vols : '') : 'Choose the volumes';
+              summary.textContent = !fits
+                ? 'Choose the volumes'
+                : ppb
+                  ? partName(span_.from, span_.to, ppb) + ' - ' +
+                    (span_.from === span_.to ? 'volume ' + span_.from : 'volumes ' + span_.from + '-' + span_.to) + ' of ' + vols
+                  : partName(span_.from, span_.to, null) + (vols ? ' of ' + vols : '');
               summary.classList.toggle('text-[var(--color-ink)]', Boolean(fits));
               summary.classList.toggle('text-[var(--color-ink-faint)]', !fits);
               const strip = card.querySelector('[data-part-spines]');
               strip.hidden = !vols || vols > DRAWN;
               spines(strip, vols && vols <= DRAWN ? vols : 0, (node, n) => {
-                node.className = MINI + ' ' + (fits && n >= span_.from && n <= span_.to ? ON : OFF);
+                /* A gap between books, so a part's place in its book shows. */
+                const gap = ppb && n > 1 && (n - 1) % ppb === 0 ? ' ml-1.5' : '';
+                node.className = MINI + ' ' + (fits && n >= span_.from && n <= span_.to ? ON : OFF) + gap;
               });
 
               const show = Boolean(r.error) && (!r.quiet || tried || card.dataset.touched === '1');
@@ -2730,12 +2943,16 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             builder.querySelector('[data-part-full]').hidden = shown.length < cards.length;
             builder.querySelector('[data-part-count]').textContent = shown.length + ' of ' + cards.length;
             builder.querySelector('[data-parts-quick]').hidden = !vols;
-            builder.querySelector('[data-preset="each"]').hidden = vols > cards.length;
+            /* With parts per book, every volume is a part: "Each part on its
+               own" is the same rows, named the way the owner numbers them. */
+            builder.querySelector('[data-preset="each"]').hidden = vols > cards.length || Boolean(ppb);
+            builder.querySelector('[data-preset="parts"]').hidden = !ppb;
+            builder.querySelector('[data-preset="books"]').hidden = !ppb || vols / ppb < 2;
 
             // 3. What goes on the shop, and what one sale does to the shelf.
             builder.querySelector('[data-check-rows]').replaceChildren(
               listing('Complete set', 'This listing', vols ? '1-' + vols : '-', money(setPrice), have),
-              ...valid.map((r) => listing(r.name, 'New', r.from === r.to ? String(r.from) : r.from + '-' + r.to, money(r.pence), have)),
+              ...valid.map((r) => listing(r.name, 'New', refSpan(r.from, r.to, ppb), money(r.pence), have)),
             );
             builder.querySelector('[data-check-empty]').hidden = valid.length > 0;
 
@@ -2794,6 +3011,10 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             let message = firstShown;
             if (!vols && (tried || volumesEl.value.trim() !== '')) {
               message = 'Put how many volumes are in one set: between 2 and 200.';
+            } else if (ppbBad) {
+              message = 'Parts per book has to divide the ' + vols + ' volumes evenly' +
+                (vols % 2 === 0 ? ' - for example 2, for ' + (vols / 2) + ' books of 2 parts' : '') +
+                '. Leave it blank if the books are not in parts.';
             } else if (!message && tried && !valid.length) {
               message = 'Add at least one part, with its volumes and a price.';
             }
@@ -2807,15 +3028,26 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             return !blocked;
           }
 
+          /* The name a part was given by this script, not by the owner, follows
+             its range - and the numbering, so turning on parts per book renames
+             "Volume 3" to "Book 2 Part 1" while a typed title stays as it is. */
+          function autoName(card) {
+            const name = input(card, 'name');
+            if (name.dataset.auto !== '1') return;
+            const vols = total();
+            const ppb = perBook(vols) || null;
+            const r = range(card, vols, ppb);
+            name.value = r ? partName(r.from, r.to, ppb) : '';
+          }
+
           for (const card of cards) {
             const name = input(card, 'name');
             name.dataset.auto = name.value.trim() ? '0' : '1';
             card.addEventListener('input', (event) => {
               if (event.target === name) {
                 name.dataset.auto = name.value.trim() ? '0' : '1';
-              } else if (event.target !== input(card, 'price') && name.dataset.auto === '1') {
-                const r = range(card);
-                name.value = r ? span(r.from, r.to) : '';
+              } else if (event.target !== input(card, 'price')) {
+                autoName(card);
               }
               paint();
             });
@@ -2847,20 +3079,26 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             btn.addEventListener('click', () => {
               const vols = total();
               if (!vols) return;
+              const ppb = perBook(vols) || null;
               const busy = cards.some((c) => KEYS.some((k) => input(c, k).value.trim()));
               if (busy && !window.confirm('Replace the parts you have filled in?')) return;
               const ranges = [];
               if (btn.dataset.preset === 'halves') {
-                const half = Math.ceil(vols / 2);
-                ranges.push([1, half], [half + 1, vols]);
+                /* Books of parts split between books, never through one. */
+                const half = ppb ? Math.ceil(vols / ppb / 2) * ppb : Math.ceil(vols / 2);
+                ranges.push([1, half]);
+                if (half < vols) ranges.push([half + 1, vols]);
+              } else if (btn.dataset.preset === 'books' && ppb) {
+                for (let b = 1; b <= Math.min(vols / ppb, cards.length); b++) ranges.push([(b - 1) * ppb + 1, b * ppb]);
               } else {
+                /* "each" and "parts": one row per volume, up to the rows there are. */
                 for (let n = 1; n <= Math.min(vols, cards.length); n++) ranges.push([n, n]);
               }
               cards.forEach((card, i) => {
                 const r = ranges[i];
-                input(card, 'from').value = r ? String(r[0]) : '';
-                input(card, 'to').value = r ? String(r[1]) : '';
-                input(card, 'name').value = r ? span(r[0], r[1]) : '';
+                input(card, 'from').value = r ? volumeRefText(r[0], ppb) : '';
+                input(card, 'to').value = r ? volumeRefText(r[1], ppb) : '';
+                input(card, 'name').value = r ? partName(r[0], r[1], ppb) : '';
                 input(card, 'name').dataset.auto = '1';
                 input(card, 'price').value = '';
                 delete card.dataset.touched;
@@ -2885,7 +3123,12 @@ const offerRepost = Boolean(book && book.status === 'live' && backInStock(book, 
             });
           }
 
-          volumesEl.addEventListener('input', paint);
+          const renumber = () => {
+            cards.forEach(autoName);
+            paint();
+          };
+          volumesEl.addEventListener('input', renumber);
+          ppbEl.addEventListener('input', renumber);
           setsEl.addEventListener('input', paint);
           partsForm.addEventListener('submit', (event) => {
             tried = true;

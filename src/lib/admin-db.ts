@@ -472,6 +472,19 @@ export async function partCandidates(book: {
   return results;
 }
 
+/**
+ * How a set's owner numbers its volumes: parts per book, or `null` for a flat
+ * set. See migration 0076 and src/lib/set-parts.ts. A value that no longer
+ * divides the volumes is treated as flat rather than trusted.
+ */
+export async function setPartsPerBook(setId: number): Promise<number | null> {
+  const row = await env.DB.prepare('SELECT volumes, parts_per_book FROM book_sets WHERE id = ?')
+    .bind(setId)
+    .first<{ volumes: number; parts_per_book: number | null }>();
+  const n = row?.parts_per_book ?? null;
+  return n && n >= 2 && row!.volumes % n === 0 ? n : null;
+}
+
 export interface BookScope {
   q?: string | null;
   filter?: BookFilter;
