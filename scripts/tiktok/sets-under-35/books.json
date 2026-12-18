@@ -1,0 +1,44 @@
+[
+ {
+  "slug": "tafsir-ibn-kathir",
+  "vols": 6,
+  "title": "Tafsir Ibn Kathir",
+  "native": "تفسير ابن كثير",
+  "tag": "Imam Ibn Kathir"
+ },
+ {
+  "slug": "al-hidayah-sharh-bidayah-al-mubtadi-full-set-4-volumes",
+  "vols": 4,
+  "title": "al-Hidayah",
+  "native": "الهداية",
+  "tag": "Imam al-Marghinani"
+ },
+ {
+  "slug": "ihyaa-ulum-al-din",
+  "vols": 5,
+  "title": "Ihya Ulum al-Din",
+  "native": "إحياء علوم الدين",
+  "tag": "Imam al-Ghazali"
+ },
+ {
+  "slug": "ashraf-al-tafasir",
+  "vols": 6,
+  "title": "Ashraf al-Tafasir",
+  "native": "اشرف التفاسير",
+  "tag": "Mawlana Ashraf Ali Thanwi"
+ },
+ {
+  "slug": "bawadir-al-nawadir",
+  "vols": 4,
+  "title": "Bawadir al-Nawadir",
+  "native": "بوادر النوادر",
+  "tag": "Mawlana Ashraf Ali Thanwi"
+ },
+ {
+  "slug": "fatawa-uthmani",
+  "vols": 4,
+  "title": "Fatawa Uthmani",
+  "native": "فتاوى عثماني",
+  "tag": "Mufti Taqi Uthmani"
+ }
+]

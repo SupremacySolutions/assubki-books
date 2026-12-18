@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>As-Subki Books: 600 stories of the Sahabah</title>
+<link rel="stylesheet" href="/shared/kit.css">
+<style>
+  #kick { top: 150px; }
+  #count { top: 180px; white-space: nowrap; transform-origin: 50% 105px; }
+  #num { font: 600 210px/1 Spectral, serif; color: var(--gold); display: inline-block; min-width: 3.1ch; text-align: right; }
+  #count .lbl { font: 600 84px Spectral, serif; margin-left: 18px; }
+  #ask { top: 425px; font-size: 86px; }
+  #price { top: 255px; font: 600 240px/1 Spectral, serif; color: var(--gold); }
+  #per { top: 515px; font-size: 46px; color: var(--pale); }
+  /* camera: everything on the bookcase moves together */
+  #cam { position: absolute; inset: 0; transform-origin: 540px 1050px; }
+  #case { position: absolute; left: 130px; top: 640px; width: 820px; height: 840px; border-radius: 10px;
+    background: linear-gradient(90deg, rgba(0,0,0,.35), transparent 12%, transparent 88%, rgba(0,0,0,.35)), linear-gradient(#2c1a0e, #1d1009);
+    box-shadow: 0 0 0 22px #6b4423, 0 0 0 26px #4a2d15, 0 40px 90px rgba(0,0,0,.6); }
+  .plank { position: absolute; left: 108px; width: 864px; height: 30px; border-radius: 4px;
+    background: linear-gradient(#9a6a3c, #6b4423 60%, #4a2d15); box-shadow: 0 14px 24px rgba(0,0,0,.55); }
+  .book { position: absolute; width: 216px; height: 302px; border-radius: 4px 8px 8px 4px; background-size: cover; background-position: center;
+    box-shadow: inset 6px 0 8px rgba(0,0,0,.35), 0 18px 34px rgba(0,0,0,.55); transform-origin: 50% 100%; }
+  .tag { position: absolute; right: -26px; top: -26px; width: 104px; height: 104px; border-radius: 50%; background: var(--gold); color: var(--deep);
+    display: flex; align-items: center; justify-content: center; font: 600 34px Spectral, serif; border: 5px solid #f6dc9c; box-shadow: 0 10px 22px rgba(0,0,0,.45); }
+  .dust { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #e9d8b4; }
+  #dim { position: absolute; inset: 0; background: rgba(3,10,26,.72); }
+  /* the hero book that flies out and opens */
+  .hero { position: absolute; width: 216px; height: 302px; perspective: 1400px; }
+  .hero .block { position: absolute; inset: 0; border-radius: 2px 8px 8px 2px; background: #f4ecd8;
+    box-shadow: inset -10px 0 0 -4px #e2d6ba, inset -14px 0 0 -8px #d5c7a6, 0 18px 40px rgba(0,0,0,.5);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; color: #2a1a0c; text-align: center; padding: 0 20px; }
+  .hero .block .n { font: 600 40px/1.2 Naskh, serif; direction: rtl; color: #7a4f12; }
+  .hero .block .h { font: 600 15px Plex, sans-serif; letter-spacing: .22em; margin-top: 10px; color: #6a5a40; }
+  .hero .block .rule { width: 60%; height: 2px; background: #b99858; margin: 12px 0; }
+  .hero .leaf { position: absolute; inset: 3px 4px 3px 0; background: #f8f1e0; border-radius: 0 6px 6px 0; transform-origin: 0 50%;
+    background-image: repeating-linear-gradient(#f8f1e0 0 22px, #e7dcc2 22px 23px); background-position: 0 30px; }
+  .hero .cv { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; }
+  .hero .cv > div { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 2px 8px 8px 2px; }
+  .hero .front { background-size: cover; background-position: center; box-shadow: inset 6px 0 8px rgba(0,0,0,.35); }
+  .hero .back { transform: rotateY(180deg); background: #efe4c8; display: flex; align-items: center; justify-content: center; text-align: center;
+    font: 600 30px/1.15 Spectral, serif; color: #3b2a14; padding: 0 22px; }
+  #name { top: 1245px; font-size: 104px; }
+  #name-k { top: 1210px; }
+  .q { top: 215px; font-size: 88px; line-height: 1.06; padding: 0 60px; }
+  .q-sub { top: 450px; font-size: 42px; color: var(--silver); }
+  .chev { display: inline-block; width: 40px; height: 40px; border-right: 6px solid var(--gold); border-bottom: 6px solid var(--gold); transform: rotate(45deg); margin-left: 18px; vertical-align: 6px; }
+  #end-logo { position: absolute; left: 390px; top: 470px; width: 300px; height: 300px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <canvas id="sky"></canvas>
+  <div id="world"></div>
+  <div id="vignette"></div>
+</div>
+<script src="/shared/kit.js"></script>
+<script src="/data.js"></script>
+<script>
+(async () => {
+  const { prog, lerp, eOut, eIn, eInOut, eBack, life, clamp, $, el, fmt, set, words, rise, sky, LOGO } = K;
+  const B = window.BOOKS, N = B.length;
+  const TOTAL = B.reduce((a, b) => a + b.price, 0), EACH = B[0].price;
+  const STORIES = 100 * N;                          // every title says "100 stories" / "100 narratives"
+  const world = $('world');
+  const drawSky = sky($('sky'), 57);
+
+  // ---------- timeline ----------
+  const LAND = B.map((_, i) => -0.2 + i * 0.4);     // first book is landing at frame 0, the next is mid-air
+  const FLY = 0.75;
+  const PAY = 2.55;                                 // price
+  const MON0 = 5.2, PER = 1.0, MON1 = MON0 + N * PER;   // each book flies out and opens
+  const Q0 = MON1 + 0.1, END = Q0 + 3.4;
+  window.DURATION = +(END + 3.2).toFixed(2);
+
+  const slot = (i) => { const row = i < 3 ? 0 : 1, col = i % 3; const cx = 265 + col * 275, bottom = row ? 1400 : 1010; return { cx, cy: bottom - 151, left: cx - 108, top: bottom - 302 }; };
+
+  // ---------- camera + bookcase ----------
+  const cam = el('div', null, null, world); cam.id = 'cam';
+  el('div', null, null, cam).id = 'case';
+  const planks = [1010, 1400].map((y) => { const p = el('div', 'plank', null, cam); p.style.top = y + 'px'; return p; });
+  const books = B.map((b, i) => {
+    const s = slot(i); const e = el('div', 'book', `<div class="tag">${fmt(b.price)}</div>`, cam);
+    e.style.left = s.left + 'px'; e.style.top = s.top + 'px'; e.style.backgroundImage = `url(/${b.cover})`; return e;
+  });
+  const tags = books.map((e) => e.firstChild);
+  const dust = B.map((_, i) => Array.from({ length: 8 }, (_, k) => el('div', 'dust', null, cam)));
+  const dim = el('div', null, null, world); dim.id = 'dim';
+
+  function landing(t, i) { return t - LAND[i]; }
+  function camAt(t) {
+    // pull out from a close start, tiny shake on each landing, push in for the price, back to 1 for the montage, drift
+    let shake = 0; LAND.forEach((L) => { const d = t - L; if (d > 0 && d < 0.5) shake += Math.exp(-d * 10) * Math.sin(d * 70) * 7; });
+    const s = lerp(1.22, 1, eInOut(prog(t, -0.4, 2.6))) + 0.05 * eInOut(prog(t, PAY, 0.8)) - 0.05 * eInOut(prog(t, MON0 - 0.6, 0.5))
+      - 0.06 * eInOut(prog(t, END - 0.3, 0.6));
+    const ty = lerp(40, 0, eInOut(prog(t, -0.4, 2.6))) + shake;   // keeps the zoomed case clear of the headline
+    cam.style.transform = `translateY(${ty}px) scale(${s}) rotate(${Math.sin(t * 0.7) * 0.6}deg)`;
+    cam.style.opacity = 1 - eIn(prog(t, END + 0.05, 0.4));
+    planks.forEach((p, r) => { let dip = 0; LAND.forEach((L, i) => { if ((i < 3 ? 0 : 1) !== r) return; const d = t - L; if (d > 0 && d < 0.6) dip += Math.exp(-d * 9) * Math.sin(d * 40) * 5; }); p.style.transform = `translateY(${dip}px)`; });
+  }
+
+  function booksAt(t) {
+    books.forEach((e, i) => {
+      const s = slot(i), L = LAND[i], p = prog(t, L - FLY, FLY), side = i % 2 ? 1 : -1;
+      if (p <= 0) { e.style.opacity = 0; return; }
+      e.style.opacity = 1;
+      let x = 0, y = 0, rot = 0, sc = 1, sx = 1, sy = 1, ry = 0;
+      if (p < 1) {
+        // arc in from the side and above, spinning, slowing into the slot
+        const q = eOut(p);
+        const x0 = side * 900, y0 = 60 - (i % 3) * 60, cxp = side * 420, cyp = -330;   // low arc from the side, under the headline
+        x = (1 - q) * (1 - q) * x0 + 2 * (1 - q) * q * cxp; y = (1 - q) * (1 - q) * y0 + 2 * (1 - q) * q * cyp;
+        rot = side * -(1 - q) * 400; ry = (1 - q) * side * 50; sc = lerp(1.5, 1, q);
+      } else {
+        const d = t - L; const sq = d < 0.35 ? Math.exp(-d * 9) * Math.cos(d * 30) : 0;     // squash and settle
+        sy = 1 - sq * 0.12; sx = 1 + sq * 0.08;
+      }
+      // question: a hopping wave along the shelves
+      const hopOn = life(t, Q0 + 0.2, END - 0.1, 0.3, 0.3);
+      const hp = Math.max(0, Math.sin((t - Q0 - i * 0.11) * Math.PI * 2 * 1.1));
+      y -= hopOn * hp * 34;
+      // end: books fly up out of frame one after another
+      const out = eIn(prog(t, END - 0.15 + i * 0.06, 0.55)); y -= out * 1600; rot += out * (side * 40);
+      const hidden = t >= MON0 + i * PER + 0.02 && t < MON0 + i * PER + 1.0;   // the hero copy is out
+      e.style.visibility = hidden ? 'hidden' : 'visible';
+      e.style.transform = `perspective(1200px) translate(${x}px, ${y}px) rotate(${rot}deg) rotateY(${ry}deg) scale(${sc * sx}, ${sc * sy})`;
+      // dust puff on landing
+      dust[i].forEach((dd, k) => {
+        const d = t - L; const on = d > 0 && d < 0.55; dd.style.display = on ? '' : 'none'; if (!on) return;
+        const u = eOut(d / 0.55), dir = k < 4 ? -1 : 1, kk = k % 4;
+        dd.style.left = s.cx + dir * (60 + u * (60 + kk * 30)) + 'px'; dd.style.top = s.top + 302 - 10 - u * (20 + kk * 14) + 'px';
+        dd.style.opacity = (1 - u) * 0.8; dd.style.transform = `scale(${0.6 + u * (1 + kk * 0.3)})`;
+      });
+      // price tags stamp on in a wave after the total
+      const tp = prog(t, PAY + 0.55 + i * 0.07, 0.4);
+      tags[i].style.opacity = clamp(tp * 5); tags[i].style.transform = `scale(${lerp(2.2, 1, clamp(eBack(tp), 0, 1.2))}) rotate(${lerp(-40, 12, eOut(tp))}deg)`;
+    });
+    dim.style.opacity = life(t, MON0 - 0.15, MON1 + 0.15, 0.3, 0.3);
+  }
+
+  // ---------- hook text: counter races as the books land ----------
+  const kick = el('div', 'layer kicker', 'Stories of the Sahabah', world); kick.id = 'kick';
+  const count = el('div', 'layer', '<span id="num">0</span><span class="lbl">stories</span>', world); count.id = 'count';
+  const num = count.querySelector('#num');
+  const ask = el('div', 'layer display', 'What do they cost?', world); ask.id = 'ask';
+  const aw = words(ask);
+  const price = el('div', 'layer', fmt(TOTAL), world); price.id = 'price';
+  const per = el('div', 'layer', `${N} books · ${fmt(EACH)} each`, world); per.id = 'per';
+
+  function textAt(t) {
+    let n = 0; LAND.forEach((L) => (n += 100 * eOut(prog(t, L - 0.05, 0.3))));
+    num.textContent = Math.round(n);
+    const bump = Math.max(0, ...LAND.map((L) => (t > L && t < L + 0.25 ? Math.sin(((t - L) / 0.25) * Math.PI) : 0)));
+    const up = eInOut(prog(t, PAY, 0.45));
+    const qOut = eIn(prog(t, Q0 - 0.1, 0.3));
+    num.style.transform = `scale(${1 + bump * 0.08})`;
+    set(count, 1 - qOut, `translateY(${-82 * up}px) scale(${lerp(1, 0.46, up)})`);
+    set(kick, 1 - up);
+    set(ask, 1 - eOut(prog(t, PAY - 0.05, 0.3)), `translateY(${-40 * eOut(prog(t, PAY - 0.05, 0.3))}px)`);
+    rise(aw, t, -0.9, 0.06, 0.45);                                           // readable at frame 0
+    const sl = prog(t, PAY + 0.2, 0.5);
+    set(price, clamp(sl * 4) * (1 - qOut), `scale(${lerp(1.7, 1, clamp(eBack(sl), 0, 1.2)) + Math.sin(t * 3) * 0.008})`);
+    const pp = eOut(prog(t, PAY + 0.55, 0.4)); set(per, pp * (1 - qOut), `translateY(${(1 - pp) * 26}px)`);
+  }
+
+  // ---------- montage: each book flies out, opens, pages riffle ----------
+  const heroes = [0, 1].map(() => {
+    const h = el('div', 'hero', '<div class="block"><div class="n"></div><div class="rule"></div><div class="h">100 STORIES</div></div><div class="leaf"></div><div class="leaf"></div><div class="leaf"></div><div class="cv"><div class="front"></div><div class="back"></div></div>', world);
+    return { h, n: h.querySelector('.n'), leaves: [...h.querySelectorAll('.leaf')], cv: h.querySelector('.cv'), front: h.querySelector('.front'), back: h.querySelector('.back') };
+  });
+  const nameK = el('div', 'layer kicker', '100 stories of', world); nameK.id = 'name-k';
+  const name = el('div', 'layer display', '', world); name.id = 'name';
+  function montageAt(t) {
+    heroes.forEach((H) => (H.h.style.display = 'none'));
+    set(nameK, 0); set(name, 0);
+    if (t < MON0 - 0.01 || t > MON1 + 0.1) return;
+    for (let i = 0; i < N; i++) {
+      const a = MON0 + i * PER; if (t < a || t > a + 1.02) continue;
+      const H = heroes[i % 2], b = B[i], s = slot(i);
+      H.h.style.display = ''; H.h.style.zIndex = 10 + i;
+      H.front.style.backgroundImage = `url(/${b.cover})`; H.n.textContent = b.native; H.back.textContent = `Hadhrat ${b.title}`;
+      const p1 = eInOut(prog(t, a, 0.28)), p2 = eInOut(prog(t, a + 0.82, 0.19)), p = p1 * (1 - p2);
+      const o = eInOut(prog(t, a + 0.22, 0.28)), c = eInOut(prog(t, a + 0.72, 0.14)), open = o * (1 - c);
+      const sc = lerp(1, 1.78, p);
+      const cx = lerp(s.cx, 540, p) + 108 * sc * open, cy = lerp(s.cy, 885, p);
+      H.h.style.left = cx - 108 + 'px'; H.h.style.top = cy - 151 + 'px';
+      H.h.style.transform = `scale(${sc}) rotate(${(1 - p) * (i % 2 ? 6 : -6) * p1}deg)`;
+      H.cv.style.transform = `rotateY(${-168 * open}deg)`;
+      H.leaves.forEach((lf, k) => { const r = eInOut(prog(t, a + 0.27 + k * 0.05, 0.2)); lf.style.transform = `rotateY(${-(162 - k * 5) * r}deg)`; lf.style.opacity = r > 0.01 && r < 0.97 && c < 0.01 ? 1 : 0; /* riffle, then drop out of sight so both pages read */ });
+      // the name, kinetic, under the open book
+      if (t > a + 0.18 && t < a + 0.98) {
+        const d = life(t, a + 0.18, a + 0.98, 0.22, 0.16);
+        name.textContent = b.title;
+        set(name, d, `translateX(${(1 - d) * (t < a + 0.6 ? 90 : -90)}px)`);
+        set(nameK, d);
+      }
+    }
+  }
+
+  // ---------- question ----------
+  const qg = el('div', 'layer', null, world); qg.style.cssText += 'top:0;height:1920px';
+  const q = el('div', 'layer display q', 'Whose stories would <span class="gold">you</span> read first?', qg); const qw = words(q);
+  const qs = el('div', 'layer q-sub', 'Tell us in the comments<span class="chev"></span>', qg);
+  function questionAt(t) {
+    const on = t > Q0 && t < END + 0.4; qg.style.display = on ? '' : 'none'; if (!on) return;
+    qg.style.opacity = 1 - eIn(prog(t, END - 0.4, 0.3));
+    const qa = Q0 + 0.15; set(q, 1); rise(qw, t, qa, 0.07, 0.45);
+    const sa = qa + 0.9, sp = eOut(prog(t, sa, 0.4));
+    set(qs, sp, `translateY(${(1 - sp) * 30 + (t > sa ? Math.sin((t - sa) * 6) * 6 : 0)}px)`);
+  }
+
+  // ---------- end card ----------
+  const en = el('div', 'layer', null, world); en.style.cssText += 'top:0;height:1920px';
+  const logo = el('div', null, LOGO, en); logo.id = 'end-logo';
+  const et = el('div', 'layer display', 'As-Subkī Books', en); et.style.cssText += 'top:820px;font-size:100px';
+  const ea = el('div', 'layer ar', 'مكتبة السبكي', en); ea.style.cssText += 'top:950px;font-size:66px;color:var(--silver)';
+  const eu = el('div', 'layer', '<span class="pill" style="background:#eef2fa;color:#0e2a55;font-weight:600">assubkibooks.co.uk</span>', en); eu.style.top = '1090px';
+  const eg = el('div', 'layer', 'Posted across the UK · collect in Leicester', en); eg.style.cssText += 'top:1220px;font-size:38px;color:var(--silver)';
+  function endAt(t) {
+    const a = END + 0.5; const on = t >= a; en.style.display = on ? '' : 'none'; if (!on) return;
+    const l = eOut(prog(t, a, 0.9)); logo.style.opacity = clamp(prog(t, a, 0.3));
+    logo.style.transform = `rotate(${(1 - l) * -140 + (t - a) * 6}deg) scale(${lerp(0.3, 1, eBack(prog(t, a, 0.8)))})`;
+    const e1 = eOut(prog(t, a + 0.3, 0.5)); set(et, e1, `translateY(${(1 - e1) * 40}px)`);
+    const e2 = eOut(prog(t, a + 0.45, 0.5)); set(ea, e2, `translateY(${(1 - e2) * 40}px)`);
+    const e3 = eBack(prog(t, a + 0.7, 0.5)); set(eu, clamp(e3), `scale(${Math.max(0.01, e3)})`);
+    set(eg, eOut(prog(t, a + 1.0, 0.5)));
+  }
+
+  window.seek = (t) => { drawSky(t); camAt(t); booksAt(t); textAt(t); montageAt(t); questionAt(t); endAt(t); };
+  await K.fontsReady();
+  window.seek(0);
+  window.ready = true;
+})();
+</script>
+</body>
+</html>

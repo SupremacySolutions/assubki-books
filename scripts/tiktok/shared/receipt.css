@@ -1,0 +1,30 @@
+/* Receipt scene (scripts/tiktok/*-receipt): one book at a time, a line prints on a paper slip, the total counts up. */
+  #head { top: 235px; font-size: 98px; line-height: 1.05; }
+  .fan { width: 250px; height: 350px; }
+  #card { position: absolute; left: 375px; top: 225px; width: 330px; height: 462px; }
+  #card .cover { inset: 0; }
+  #stamp { position: absolute; right: -70px; bottom: -40px; width: 190px; height: 190px; border-radius: 50%; background: var(--gold); color: var(--deep);
+    display: flex; align-items: center; justify-content: center; font: 600 70px Spectral, serif; box-shadow: 0 16px 40px rgba(0,0,0,.45); border: 6px solid #f6dc9c; }
+  #title { top: 715px; font-size: 70px; line-height: 1.05; }
+  #native { top: 795px; font-size: 52px; color: var(--gold); }
+  #by { top: 878px; font-size: 34px; color: var(--silver); }
+  /* the receipt: paper slip with a torn bottom edge */
+  #receipt { position: absolute; left: 150px; top: 960px; width: 740px; padding: 34px 54px 52px; background: #f6f1e4; color: #13284d; border-radius: 6px 6px 0 0;
+    box-shadow: 0 30px 60px rgba(0,0,0,.5); font-family: Plex, sans-serif; transform-origin: 50% 0;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), 96% 100%, 92% calc(100% - 16px), 88% 100%, 84% calc(100% - 16px), 80% 100%, 76% calc(100% - 16px), 72% 100%, 68% calc(100% - 16px), 64% 100%, 60% calc(100% - 16px), 56% 100%, 52% calc(100% - 16px), 48% 100%, 44% calc(100% - 16px), 40% 100%, 36% calc(100% - 16px), 32% 100%, 28% calc(100% - 16px), 24% 100%, 20% calc(100% - 16px), 16% 100%, 12% calc(100% - 16px), 8% 100%, 4% calc(100% - 16px), 0 100%); }
+  #receipt .hd { font-weight: 600; font-size: 26px; letter-spacing: .28em; text-align: center; color: #5a6a86; padding-bottom: 16px; border-bottom: 3px dashed #b9c0cf; }
+  #receipt .ln { display: flex; align-items: baseline; height: 52px; font-size: 36px; font-weight: 500; overflow: hidden; white-space: nowrap; }
+  #receipt .ln:first-of-type { margin-top: 12px; }
+  #receipt .ln .dots { flex: 1; margin: 0 14px; border-bottom: 3px dotted #9aa5ba; transform: translateY(-8px); }
+  #receipt .ln b { font-weight: 600; }
+  #receipt .tot { display: flex; align-items: baseline; margin-top: 12px; padding-top: 14px; border-top: 3px solid #13284d; font-weight: 600; font-size: 40px; letter-spacing: .12em; }
+  #receipt .tot span:last-child { margin-left: auto; font: 600 66px Spectral, serif; letter-spacing: 0; color: #a5741a; }
+  #big { top: 330px; font-family: Spectral, serif; font-weight: 600; font-size: 250px; line-height: 1; color: var(--gold); }
+  #big-k { top: 250px; }
+  #big-s { top: 610px; font-size: 52px; }
+  #big-a { top: 700px; font-size: 40px; color: var(--silver); }
+  .tile { position: absolute; width: 250px; height: 350px; }
+  .q { top: 1150px; font-size: 84px; line-height: 1.08; padding: 0 70px; }
+  .q-sub { top: 1400px; font-size: 40px; color: var(--silver); }
+  .chev { display: inline-block; width: 40px; height: 40px; border-right: 6px solid var(--gold); border-bottom: 6px solid var(--gold); transform: rotate(45deg); margin-left: 18px; vertical-align: 6px; }
+  #end-logo { position: absolute; left: 390px; top: 470px; width: 300px; height: 300px; }
