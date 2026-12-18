@@ -1,0 +1,30 @@
+[
+ {
+  "slug": "al-aqidah-al-tahawiyyah",
+  "title": "al-Aqidah al-Tahawiyyah",
+  "native": "العقيدة الطحاوية",
+  "tag": "The text, with notes",
+  "who": "Mawlana Fahim Hoosen"
+ },
+ {
+  "slug": "al-aqidah-al-tahawiyyah-2",
+  "title": "Creed of Islam",
+  "native": "العقيدة الطحاوية",
+  "tag": "Translation + commentary",
+  "who": "Imam al-Ghaznawi"
+ },
+ {
+  "slug": "sharh-al-aqidah-al-tahawiyyah-bushra",
+  "title": "Sharh al-Aqidah al-Tahawiyyah",
+  "native": "شرح العقيدة الطحاوية",
+  "tag": "Arabic commentary",
+  "who": "Qari Muhammad Tayyib"
+ },
+ {
+  "slug": "sharh-aqidah-al-tahawiyyah",
+  "title": "Sharh Aqidah al-Tahawiyyah",
+  "native": "شرح عقيدة الطحاوية",
+  "tag": "Commentary",
+  "who": "Imam al-Rumi al-Hanafi"
+ }
+]

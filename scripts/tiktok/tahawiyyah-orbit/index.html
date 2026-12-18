@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>As-Subki Books: al-Aqidah al-Tahawiyyah, 4 books</title>
+<link rel="stylesheet" href="/shared/kit.css">
+<style>
+  #kick { top: 150px; }
+  #count { top: 190px; white-space: nowrap; }
+  #num { font: 600 190px/1 Spectral, serif; color: var(--gold); display: inline-block; min-width: 3.2ch; text-align: right; }
+  #count .lbl { font: 600 74px Spectral, serif; margin-left: 16px; }
+  #ask { top: 410px; font-size: 76px; }
+  #cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }
+  #lines { position: absolute; left: 0; top: 0; }
+  .bk { position: absolute; transform-style: preserve-3d; }
+  .bk > .f { position: absolute; inset: 0; border-radius: 4px 9px 9px 4px; background-size: cover; background-position: center; backface-visibility: hidden;
+    box-shadow: inset 6px 0 8px rgba(0,0,0,.3), 0 22px 44px rgba(0,0,0,.55); }
+  .bk > .f.b { transform: rotateY(180deg); }
+  .bk .tag { position: absolute; right: -30px; top: -30px; width: 112px; height: 112px; border-radius: 50%; background: var(--gold); color: var(--deep);
+    display: flex; align-items: center; justify-content: center; font: 600 40px Spectral, serif; border: 5px solid #f6dc9c; box-shadow: 0 10px 22px rgba(0,0,0,.45); transform: translateZ(2px); }
+  .halo { position: absolute; border-radius: 50%; background: radial-gradient(circle, rgba(230,189,99,.35), rgba(230,189,99,0) 70%); }
+  #band { position: absolute; left: 0; right: 0; top: 1090px; height: 430px; background: linear-gradient(rgba(5,15,34,0), rgba(5,15,34,.82) 30%, rgba(5,15,34,.82) 75%, rgba(5,15,34,0)); }
+  #c-title { top: 1150px; font-size: 70px; }
+  #c-ar { top: 1240px; font-size: 54px; color: var(--gold); }
+  #c-tag { top: 1325px; font-size: 40px; color: var(--pale); }
+  #c-who { top: 1380px; font-size: 34px; color: var(--silver); }
+  #ar-head { top: 190px; font-size: 64px; color: var(--gold); }
+  #pill { top: 150px; }
+  #topband { position: absolute; left: 0; right: 0; top: 0; height: 330px; background: linear-gradient(rgba(5,15,34,.9) 55%, rgba(5,15,34,0)); }
+  #pill span { display: inline-block; padding: 12px 34px; border-radius: 999px; border: 2px solid rgba(230,189,99,.6); background: rgba(14,42,85,.7); font: 500 40px Plex, sans-serif; }
+  #pill b { color: var(--gold); font: 600 46px Spectral, serif; margin-left: 10px; }
+  #price { top: 250px; font: 600 240px/1 Spectral, serif; color: var(--gold); }
+  #per { top: 505px; font-size: 46px; }
+  .q { top: 200px; font-size: 86px; line-height: 1.06; padding: 0 60px; }
+  .q-sub { top: 420px; font-size: 42px; color: var(--silver); }
+  .chev { display: inline-block; width: 40px; height: 40px; border-right: 6px solid var(--gold); border-bottom: 6px solid var(--gold); transform: rotate(45deg); margin-left: 18px; vertical-align: 6px; }
+  #end-logo { position: absolute; left: 390px; top: 470px; width: 300px; height: 300px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <canvas id="sky"></canvas>
+  <div id="world"></div>
+  <div id="vignette"></div>
+</div>
+<script src="/shared/kit.js"></script>
+<script src="/data.js"></script>
+<script>
+(async () => {
+  const { prog, lerp, eOut, eIn, eInOut, eBack, life, clamp, $, el, fmt, set, words, rise, sky, LOGO } = K;
+  const B = window.BOOKS, N = B.length;
+  const TOTAL = B.reduce((a, b) => a + b.price, 0);
+  const world = $('world');
+  const drawSky = sky($('sky'), 71);
+
+  // ---------- timeline ----------
+  const FORM = 1.75;                               // fan -> constellation
+  const T0 = 3.0, STOP = 1.75, T1 = T0 + N * STOP; // camera tour, one book per stop
+  const PAY = T1, Q0 = PAY + 2.6, END = Q0 + 3.0;
+  window.DURATION = +(END + 3.0).toFixed(2);
+
+  // constellation: the text at the top, three commentaries in an arc under it
+  const P = [{ x: 540, y: 800, w: 250 }, { x: 250, y: 1190, w: 210 }, { x: 540, y: 1310, w: 210 }, { x: 830, y: 1190, w: 210 }].map((p) => ({ ...p, h: p.w * 1.4 }));
+  const FAN = B.map((_, i) => { const k = i - (N - 1) / 2; return { x: 540 + k * 170, y: 880 + Math.abs(k) * 26, r: k * 7, w: 290 }; });
+
+  // ---------- camera + books ----------
+  const cam = el('div', null, null, world); cam.id = 'cam';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.id = 'lines'; svg.setAttribute('width', 1080); svg.setAttribute('height', 1920); cam.append(svg);
+  const lines = [1, 2, 3].map((i) => { const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('x1', 540); l.setAttribute('y1', P[0].y + P[0].h / 2 - 10); l.setAttribute('x2', P[i].x); l.setAttribute('y2', P[i].y - P[i].h / 2 + 10); l.setAttribute('stroke', '#e6bd63'); l.setAttribute('stroke-width', 5); l.setAttribute('stroke-linecap', 'round'); svg.append(l); return l; });
+  const sparks = [1, 2, 3].map(() => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('r', 9); c.setAttribute('fill', '#fff3cf'); svg.append(c); return c; });
+  const halo = el('div', 'halo', null, cam);
+  const books = B.map((b, i) => {
+    const e = el('div', 'bk', `<div class="f" style="background-image:url(/${b.cover})"></div><div class="f b" style="background-image:url(/${b.cover})"></div><div class="tag">${fmt(b.price)}</div>`, cam);
+    return { e, tag: e.querySelector('.tag') };
+  });
+  const band = el('div', null, null, world); band.id = 'band';
+
+  // camera state: world point (fx, fy) shown at screen (540, sy), scale s
+  const HOME = { fx: 540, fy: 1040, sy: 1070, s: 1.05 };
+  const stopCam = (i) => ({ fx: P[i].x, fy: P[i].y, sy: 820, s: i === 0 ? 1.4 : 1.55 });
+  const mix = (a, b, k) => ({ fx: lerp(a.fx, b.fx, k), fy: lerp(a.fy, b.fy, k), sy: lerp(a.sy, b.sy, k), s: lerp(a.s, b.s, k) });
+  function camState(t) {
+    let c = { ...HOME, s: lerp(1.12, 1.05, eInOut(prog(t, -0.5, 3.2))) };       // slow pull-back while the hook reads
+    for (let i = 0; i < N; i++) { const a = T0 + i * STOP - 0.35; if (t > a) c = mix(c, stopCam(i), eInOut(prog(t, a, 0.6))); }
+    if (t > PAY - 0.1) c = mix(c, HOME, eInOut(prog(t, PAY - 0.1, 0.7)));
+    return c;
+  }
+  function camAt(t) {
+    const c = camState(t);
+    cam.style.transform = `translate(${540 - c.fx * c.s}px, ${c.sy - c.fy * c.s}px) scale(${c.s})`;
+    cam.style.opacity = 1 - eIn(prog(t, END + 0.05, 0.4));
+  }
+
+  function booksAt(t) {
+    books.forEach(({ e, tag }, i) => {
+      const f = FAN[i], p = P[i];
+      const q = eInOut(prog(t, FORM + i * 0.12, 0.8));
+      // fan bob before the move; an arc with a spin into place
+      const bob = Math.sin(t * 2.2 + i) * 8 * (1 - q);
+      let x = lerp(f.x, p.x, q), y = lerp(f.y, p.y, q) - Math.sin(q * Math.PI) * (i ? 160 : 60) + bob;
+      let w = lerp(f.w, p.w, q), r = lerp(f.r * eOut(prog(t, -0.4, 1.2)), 0, q), ry = i ? q * 360 : 0;
+      // land: tiny squash
+      const d = t - (FORM + i * 0.12 + 0.8); const sq = d > 0 && d < 0.35 ? Math.exp(-d * 10) * Math.cos(d * 32) : 0;
+      // tour: the book in focus spins once and lifts
+      const a = T0 + i * STOP; const sp = eInOut(prog(t, a + 0.15, 0.7)); ry += sp * 360;
+      const lift = life(t, a - 0.1, a + STOP - 0.1, 0.3, 0.3); y -= lift * 14;
+      // question: the commentaries sway like a mobile under the text
+      if (i && t > Q0 - 0.2) {
+        const s = life(t, Q0 - 0.2, END, 0.5, 0.3) * 0.22 * Math.sin((t - Q0) * 1.8);
+        const cx = 540, cy = 860, dx = p.x - cx, dy = p.y - cy;
+        x = cx + dx * Math.cos(s) - dy * Math.sin(s); y = cy + dx * Math.sin(s) + dy * Math.cos(s);
+      }
+      // end: up and away
+      const out = eIn(prog(t, END - 0.2 + i * 0.07, 0.55)); y -= out * 1700; r += out * (i % 2 ? 30 : -30);
+      const h = w * 1.4;
+      e.style.width = w + 'px'; e.style.height = h + 'px'; e.style.left = x - w / 2 + 'px'; e.style.top = y - h / 2 + 'px';
+      e.style.zIndex = i === 0 ? 5 : 4;
+      const tourOn = life(t, T0 - 0.4, PAY + 0.1, 0.35, 0.3), focus = life(t, a - 0.35, a + STOP - 0.35, 0.3, 0.3);
+      e.style.opacity = 1 - 0.72 * tourOn * (1 - focus);
+      e.style.transform = `perspective(1400px) rotate(${r}deg) rotateY(${ry}deg) scale(${1 + sq * 0.06}, ${1 - sq * 0.08})`;
+      // price tag stamps on as the camera arrives
+      const tp = prog(t, a + 0.55, 0.4);
+      tag.style.opacity = clamp(tp * 5); tag.style.transform = `translateZ(2px) scale(${lerp(2.3, 1, clamp(eBack(tp), 0, 1.2))}) rotate(${lerp(-40, 10, eOut(tp))}deg)`;
+    });
+    // lines draw from the text to each commentary once they land, sparks run down them
+    lines.forEach((l, k) => {
+      const len = Math.hypot(P[k + 1].x - 540, (P[k + 1].y - P[k + 1].h / 2) - (P[0].y + P[0].h / 2));
+      const dp = eOut(prog(t, FORM + 0.95 + k * 0.1, 0.5)); l.setAttribute('stroke-dasharray', len); l.setAttribute('stroke-dashoffset', len * (1 - dp));
+      const pulse = 0.55 + 0.45 * Math.sin(t * 4 + k) * life(t, PAY, Q0, 0.3, 0.3);
+      l.setAttribute('opacity', 0.75 * pulse * (1 - eIn(prog(t, END - 0.3, 0.3))) * (1 - 0.6 * life(t, T0 - 0.4, PAY + 0.1, 0.35, 0.3)));
+      const u = ((t * 0.55 + k / 3) % 1), sx = lerp(540, P[k + 1].x, u), sy = lerp(P[0].y + P[0].h / 2, P[k + 1].y - P[k + 1].h / 2, u);
+      sparks[k].setAttribute('cx', sx); sparks[k].setAttribute('cy', sy); sparks[k].setAttribute('opacity', dp >= 1 ? Math.sin(u * Math.PI) * (1 - eIn(prog(t, END - 0.3, 0.3))) : 0);
+    });
+    const hl = eOut(prog(t, FORM + 0.6, 0.6)) * (1 - eIn(prog(t, END - 0.3, 0.3)));
+    halo.style.cssText = `left:${540 - 300}px;top:${800 - 300}px;width:600px;height:600px;opacity:${hl * (0.75 + 0.25 * Math.sin(t * 2.4))}`;
+  }
+
+  // ---------- hook text (readable at frame 0) ----------
+  const kick = el('div', 'layer kicker', 'al-Aqidah al-Tahawiyyah', world); kick.id = 'kick';
+  const count = el('div', 'layer', '<span id="num">1,000+</span><span class="lbl">years old</span>', world); count.id = 'count';
+  const num = count.querySelector('#num');
+  const ask = el('div', 'layer display', 'What do <span class="gold">4</span> books on it cost?', world); ask.id = 'ask';
+  const aw = words(ask);
+  const hAr = el('div', 'layer ar', 'العقيدة الطحاوية', world); hAr.style.cssText += 'top:1215px;font-size:92px;color:var(--gold)';
+  const hBy = el('div', 'layer', 'Imam Abu Jaʿfar al-Tahawi · d. 933 CE', world); hBy.style.cssText += 'top:1360px;font-size:40px;color:var(--silver)';
+  // tour header: Arabic title + running total
+  const topband = el('div', null, null, world); topband.id = 'topband';
+  const pill = el('div', 'layer', '<span>Total so far<b></b></span>', world); pill.id = 'pill';
+  const pillB = pill.querySelector('b');
+  // tour caption
+  const cT = el('div', 'layer display', '', world); cT.id = 'c-title';
+  const cA = el('div', 'layer ar', '', world); cA.id = 'c-ar';
+  const cG = el('div', 'layer', '', world); cG.id = 'c-tag';
+  const cW = el('div', 'layer', '', world); cW.id = 'c-who';
+  // payoff
+  const price = el('div', 'layer', fmt(TOTAL), world); price.id = 'price';
+  const per = el('div', 'layer', 'The text + 3 commentaries', world); per.id = 'per';
+
+  function textAt(t) {
+    // years counter races to 1,000 (every value shown is true: the author died in 933 CE)
+    const n = Math.round(lerp(900, 1000, eOut(prog(t, -0.35, 1.0))));
+    num.textContent = n.toLocaleString('en-GB') + '+';
+    num.style.transform = `scale(${1 + 0.06 * Math.sin(clamp((t - 0.55) / 0.3) * Math.PI)})`;
+    const hookOut = eInOut(prog(t, T0 - 0.75, 0.45));
+    set(kick, 1 - eOut(prog(t, T0 - 0.75, 0.35)) + eOut(prog(t, Q0 - 0.2, 0.3)) * 0);
+    set(count, 1 - hookOut, `translateY(${-50 * hookOut}px)`);
+    set(ask, 1 - hookOut, `translateY(${-30 * hookOut}px)`);
+    rise(aw, t, -0.9, 0.06, 0.45);
+    set(hAr, 1 - hookOut, `translateY(${Math.sin(t * 1.6) * 6 + 40 * hookOut}px)`); set(hBy, 1 - hookOut, `translateY(${40 * hookOut}px)`);
+    // tour header + running total
+    const tourOn = life(t, T0 - 0.4, PAY + 0.15, 0.35, 0.3);
+    topband.style.opacity = tourOn;
+    let paid = 0; B.forEach((b, i) => (paid += b.price * eOut(prog(t, T0 + i * STOP + 0.6, 0.4))));
+    pillB.textContent = fmt(Math.round(paid * 2) / 2);
+    set(pill, tourOn);
+    // caption per stop: pushes in from the right, out to the left
+    [cT, cA, cG, cW].forEach((e) => set(e, 0)); band.style.opacity = tourOn;
+    for (let i = 0; i < N; i++) {
+      const a = T0 + i * STOP; if (t < a - 0.05 || t > a + STOP) continue;
+      const b = B[i]; cT.textContent = b.title; cA.textContent = b.native; cG.textContent = b.tag; cW.textContent = b.who;
+      [cT, cA, cG, cW].forEach((e, k) => {
+        const inn = eOut(prog(t, a + 0.05 + k * 0.06, 0.4)), outp = eIn(prog(t, a + STOP - 0.3, 0.25));
+        set(e, inn * (1 - outp), `translateX(${(1 - inn) * 140 - outp * 140}px)`);
+      });
+    }
+    // payoff slam
+    const qOut = eIn(prog(t, Q0 - 0.25, 0.3));
+    const sl = prog(t, PAY + 0.35, 0.5);
+    set(price, clamp(sl * 4) * (1 - qOut), `scale(${lerp(1.7, 1, clamp(eBack(sl), 0, 1.2)) + Math.sin(t * 3) * 0.008})`);
+    const pp = eOut(prog(t, PAY + 0.75, 0.4)); set(per, pp * (1 - qOut), `translateY(${(1 - pp) * 26}px)`);
+  }
+
+  // ---------- question ----------
+  const qg = el('div', 'layer', null, world); qg.style.cssText += 'top:0;height:1920px';
+  const q = el('div', 'layer display q', 'Which aqidah text did <span class="gold">you</span> study first?', qg); const qw = words(q);
+  const qs = el('div', 'layer q-sub', 'Tell us in the comments<span class="chev"></span>', qg);
+  function questionAt(t) {
+    const on = t > Q0 - 0.05 && t < END + 0.1; qg.style.display = on ? '' : 'none'; if (!on) return;
+    qg.style.opacity = 1 - eIn(prog(t, END - 0.4, 0.3));
+    set(q, 1); rise(qw, t, Q0, 0.07, 0.45);
+    const sa = Q0 + 0.9, sp = eOut(prog(t, sa, 0.4));
+    set(qs, sp, `translateY(${(1 - sp) * 30 + (t > sa ? Math.sin((t - sa) * 6) * 6 : 0)}px)`);
+  }
+
+  // ---------- end card ----------
+  const en = el('div', 'layer', null, world); en.style.cssText += 'top:0;height:1920px';
+  const logo = el('div', null, LOGO, en); logo.id = 'end-logo';
+  const et = el('div', 'layer display', 'As-Subkī Books', en); et.style.cssText += 'top:820px;font-size:100px';
+  const ea = el('div', 'layer ar', 'مكتبة السبكي', en); ea.style.cssText += 'top:950px;font-size:66px;color:var(--silver)';
+  const eu = el('div', 'layer', '<span class="pill" style="background:#eef2fa;color:#0e2a55;font-weight:600">assubkibooks.co.uk</span>', en); eu.style.top = '1090px';
+  const eg = el('div', 'layer', 'Posted across the UK · collect in Leicester', en); eg.style.cssText += 'top:1220px;font-size:38px;color:var(--silver)';
+  function endAt(t) {
+    const a = END + 0.45; const on = t >= a; en.style.display = on ? '' : 'none'; if (!on) return;
+    const l = eOut(prog(t, a, 0.9)); logo.style.opacity = clamp(prog(t, a, 0.3));
+    logo.style.transform = `rotate(${(1 - l) * -140 + (t - a) * 6}deg) scale(${lerp(0.3, 1, eBack(prog(t, a, 0.8)))})`;
+    const e1 = eOut(prog(t, a + 0.3, 0.5)); set(et, e1, `translateY(${(1 - e1) * 40}px)`);
+    const e2 = eOut(prog(t, a + 0.45, 0.5)); set(ea, e2, `translateY(${(1 - e2) * 40}px)`);
+    const e3 = eBack(prog(t, a + 0.7, 0.5)); set(eu, clamp(e3), `scale(${Math.max(0.01, e3)})`);
+    set(eg, eOut(prog(t, a + 1.0, 0.5)));
+  }
+
+  window.seek = (t) => { drawSky(t); camAt(t); booksAt(t); textAt(t); questionAt(t); endAt(t); };
+  await K.fontsReady();
+  window.seek(0);
+  window.ready = true;
+})();
+</script>
+</body>
+</html>
