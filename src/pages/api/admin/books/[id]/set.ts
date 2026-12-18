@@ -5,6 +5,7 @@ import { forgetCategoryCounts, forgetHomeRows } from '../../../../../lib/db';
 import { partCandidates } from '../../../../../lib/admin-db';
 import { readForm } from '../../../../../lib/request-body';
 import { choiceTitle, MAX_LABEL } from '../../../../../lib/choices';
+import { parsePartsPerBook, parseVolumeRef } from '../../../../../lib/set-parts';
 
 export const prerender = false;
 
@@ -42,7 +43,13 @@ export const MAX_PARTS = 8;
  * belonging to a part that already exists (`edit_<id>…`). One reader, so a rule
  * about ranges or prices cannot hold on a new part and not on an edited one.
  */
-function readPart(form: FormData, prefix: string, volumes: number) {
+/*
+ * `partsPerBook` is the set's books-of-parts shape (see src/lib/set-parts.ts):
+ * with it, a From or To box may say 2:1 for book 2, part 1. Parsed here as well
+ * as in the builder, because the form is a claim and the builder's script may
+ * not have run at all.
+ */
+function readPart(form: FormData, prefix: string, volumes: number, partsPerBook: number | null = null) {
   const name = String(form.get(`${prefix}_name`) ?? '').trim();
   const fromRaw = String(form.get(`${prefix}_from`) ?? '').trim();
   const toRaw = String(form.get(`${prefix}_to`) ?? '').trim();
@@ -61,14 +68,22 @@ function readPart(form: FormData, prefix: string, volumes: number) {
    */
   if (!name || !fromRaw || !toRaw || !priceRaw) return 'half' as const;
 
-  const from = Number.parseInt(fromRaw, 10);
-  const to = Number.parseInt(toRaw, 10);
-
-  // Refused rather than clamped: a part that runs past the end of the set, or
-  // backwards, is a typo, and quietly correcting it would put a listing on the
-  // shop front that nobody meant.
-  if (!(Number.isInteger(from) && Number.isInteger(to))) return 'range' as const;
-  if (!(from >= 1 && to >= from && to <= volumes)) return 'range' as const;
+  /*
+   * Refused rather than clamped: a part that runs past the end of the set, or
+   * backwards, is a typo, and quietly correcting it would put a listing on the
+   * shop front that nobody meant.
+   *
+   * `parseInt` used to read these, so "2:1" typed into a box became 2 and
+   * "1:2" became 1 - accepted, and meaning something nobody typed. A box now
+   * holds a whole volume number or book:part, and anything else is refused.
+   */
+  const first = parseVolumeRef(fromRaw, volumes, partsPerBook);
+  const last = parseVolumeRef(toRaw, volumes, partsPerBook);
+  if (!first.ok) return first.why;
+  if (!last.ok) return last.why;
+  const from = first.volume;
+  const to = last.volume;
+  if (to < from) return 'range' as const;
 
   const pence = Math.round(Number(priceRaw.replace(/[^0-9.]/g, '')) * 100);
   if (!Number.isFinite(pence) || pence < 0) return 'price' as const;
@@ -337,11 +352,13 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
      */
     if (book.set_part) return fail('notthelisting');
 
-    const set = await env.DB.prepare('SELECT volumes FROM book_sets WHERE id = ?')
+    const set = await env.DB.prepare('SELECT volumes, parts_per_book FROM book_sets WHERE id = ?')
       .bind(book.set_id)
-      .first<{ volumes: number }>();
+      .first<{ volumes: number; parts_per_book: number | null }>();
     if (!set) return fail('notaset');
     const volumes = set.volumes;
+    /* Read from the set, never the form: the shape was decided when it was built. */
+    const partsPerBook = set.parts_per_book && volumes % set.parts_per_book === 0 ? set.parts_per_book : null;
 
     /*
      * The parts as they stand, with what each is holding.
@@ -390,7 +407,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         continue;
       }
 
-      const row = readPart(form, `edit_${part.id}`, volumes);
+      const row = readPart(form, `edit_${part.id}`, volumes, partsPerBook);
       if (row === 'empty') continue;            // untouched by this form
       if (typeof row === 'string') return fail(row);
 
@@ -417,11 +434,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     }
 
     // ----- parts being added ----------------------------------------------
-    const added = Array.from({ length: MAX_PARTS }, (_, i) => readPart(form, `part_${i}`, volumes));
-    const wrongNew = added.find((r) => r === 'half' || r === 'range' || r === 'price');
+    const added = Array.from({ length: MAX_PARTS }, (_, i) => readPart(form, `part_${i}`, volumes, partsPerBook));
+    const wrongNew = added.find((r) => typeof r === 'string' && r !== 'empty');
     if (wrongNew) return fail(wrongNew);
     const fresh = added.filter(
-      (r): r is Exclude<typeof r, 'empty' | 'half' | 'range' | 'price'> => typeof r === 'object',
+      (r): r is Exclude<typeof r, string> => typeof r === 'object',
     );
 
     if (fresh.length) {
@@ -550,6 +567,12 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   const volumes = Math.round(Number(form.get('volumes')) || 0);
   if (!(volumes >= 2 && volumes <= 200)) return fail('volumes');
   const sets = Math.max(0, Math.min(999, Math.round(Number(form.get('sets')) || 0)));
+  /*
+   * Books of parts: 8 volumes as 4 books of 2. Optional - blank is the flat set
+   * this always built - and it has to divide the volumes evenly.
+   */
+  const partsPerBook = parsePartsPerBook(form.get('parts_per_book'), volumes);
+  if (partsPerBook === 'partsperbook') return fail('partsperbook');
 
   /*
    * Eight, not four.
@@ -561,13 +584,13 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
    * exist. Eight covers that with room spare, and an empty row still costs
    * nothing.
    */
-  const rows = Array.from({ length: MAX_PARTS }, (_, i) => readPart(form, `part_${i}`, volumes));
+  const rows = Array.from({ length: MAX_PARTS }, (_, i) => readPart(form, `part_${i}`, volumes, partsPerBook));
   /* Whichever is wrong, said by name. `noparts` is its own answer: "half
      filled in" made no sense at all when every row was empty. */
-  const wrong = rows.find((r) => r === 'half' || r === 'range' || r === 'price');
+  const wrong = rows.find((r) => typeof r === 'string' && r !== 'empty');
   if (wrong) return fail(wrong);
   const parts = rows.filter(
-    (r): r is Exclude<typeof r, 'empty' | 'half' | 'range' | 'price'> => typeof r === 'object',
+    (r): r is Exclude<typeof r, string> => typeof r === 'object',
   );
   if (parts.length === 0) return fail('noparts');
 
@@ -577,9 +600,10 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
    * anywhere in the batch left a set with no volumes and nothing attached.
    */
   const statements = [
-    env.DB.prepare('INSERT INTO book_sets (name, volumes) VALUES (?, ?)').bind(
+    env.DB.prepare('INSERT INTO book_sets (name, volumes, parts_per_book) VALUES (?, ?, ?)').bind(
       book.title.slice(0, 200),
       volumes,
+      partsPerBook,
     ),
     /*
      * This listing becomes the complete set - it already has the cover, the
